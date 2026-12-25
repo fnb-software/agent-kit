@@ -4,8 +4,8 @@ A shared agent workflow that other projects install from git and sync into thems
 
 ## Layout
 
-- `core/`: tool-neutral: the guard rules, the command reader, the project config, the GitHub App wrapper. Nothing here reads a tool's hook input.
-- `adapters/claude/`: Claude Code: the hook entry points around the rules, and `sync.mjs`. Another tool gets a folder of its own beside it.
+- `core/`: tool-neutral: the guard rules, the command reader, the project config, the GitHub App wrapper, the shared rules (`workflow.md`), the agents' texts (`roles/`) and the project file's template (`project.md`). Nothing here reads a tool's hook input, and the texts name a tool only through `{{...}}` placeholders.
+- `adapters/claude/`: Claude Code: the hook entry points around the rules, the agents' frontmatter and tool-specific lines (`roles.mjs`), and `sync.mjs`. Another tool gets a folder of its own beside it.
 - `bin/agent-kit.mjs`: the command.
 - `test/`: the checks. The guard checks sync a throwaway project and run the hooks as installed.
 
@@ -13,7 +13,8 @@ A shared agent workflow that other projects install from git and sync into thems
 
 - `npm test` (about a minute) before every commit; add a case for any behaviour you add or change.
 - Never loosen a guard without saying so in the pull request. A guard that cannot run, load its code or read its config blocks.
-- The kit holds nothing of one project: that goes in the project's `.claude/agent-kit.json`, which `sync` never overwrites.
+- The kit holds nothing of one project: that goes in the project's `.claude/agent-kit.json` and project file (`.claude/rules/agent-kit-project.md`), which `sync` never overwrites.
+- The texts in `core/` are permission rules: dropping or softening one is loosening a guard.
 - A file the installed code needs is listed in `FILES` in `adapters/claude/sync.mjs`. Imports between those files are relative: the folders are copied as they are.
 - No dependencies. Node 20 or later.
 - Every change that reaches a project raises `version` in `package.json`; projects install a tag, `v<version>`.

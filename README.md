@@ -1,19 +1,21 @@
 # agent-kit
 
-A shared agent workflow for projects, installed from git and synced into each one. Version 0.1.0 holds the guard hooks and the GitHub App wrapper, for Claude Code.
+A shared agent workflow for projects, installed from git and synced into each one. Version 0.2.0 holds the four agent roles (`lead`, `implementer`, `code-reviewer`, `consistency-reviewer`), the rules they follow, the guard hooks and the GitHub App wrapper, for Claude Code.
+
+A change goes: the `lead` creates a branch and has `implementer` make it, opens the pull request, has one or two reviewers judge it, then merges it or leaves it for you. Run it with `claude --agent lead`. It needs `gh`, signed in to a GitHub repository.
 
 ## Set up a project
 
 In the project's root:
 
 ```sh
-npm install -D github:fnb-software/agent-kit#v0.1.0
+npm install -D github:fnb-software/agent-kit#v0.2.0
 npx --no agent-kit sync
 ```
 
 `--no` makes `npx` run only what is installed, never fetch a package of that name: run `npm install` first in a fresh clone or worktree.
 
-The tag exists once that version is released. Then fill in `.claude/agent-kit.json` and commit `.claude/`: a fresh clone or worktree has only what is committed, and the hooks run from there, not from `node_modules`.
+The tag exists once that version is released. Then fill in `.claude/agent-kit.json` and the project file, `.claude/rules/agent-kit-project.md` (delete its `Status: not filled in` line: until then every change needs your review), and commit `.claude/`: a fresh clone or worktree has only what is committed, and the hooks run from there, not from `node_modules`.
 
 ## What `sync` writes
 
@@ -22,9 +24,22 @@ The tag exists once that version is released. Then fill in `.claude/agent-kit.js
 | `.claude/agent-kit/` (code and `version.json`) | the kit: replaced on every run |
 | `.claude/hooks/guard-git.mjs`, `guard-browser.mjs`, `.claude/agent-gh.mjs` | the kit: replaced on every run |
 | the two guard entries in `.claude/settings.json` (`Bash\|PowerShell`, `"onFailure": "block"`) | the kit: put right on every run; every other setting is kept |
+| `worktree.baseRef: "head"` in `.claude/settings.json` | added when the project sets none |
+| `.claude/rules/agent-kit.md` (the shared rules), `.claude/agents/{lead,implementer,code-reviewer,consistency-reviewer}.md` | the kit: replaced on every run, unless the project wrote the file itself (below) |
+| `.claude/rules/agent-kit-project.md` (the project file) | the project: created when missing, never rewritten |
 | `.claude/agent-kit.json` | the project: created when missing, never rewritten |
 
 Updates are explicit: install a newer tag, run `npx --no agent-kit sync`, review the diff, commit.
+
+### A project with its own agents
+
+A rules or agent file without the kit's `agent-kit: managed` comment where the kit writes it (first in the rules file, right after the frontmatter in an agent file) is the project's: `sync` leaves it, names it and exits with status 1, having written everything else. Another file under `.claude/agents/` with one of the four names is reported too. To move to the kit's version, move what is particular to the project into the project file, delete or rename the old file, and run `sync` again. A file that keeps the comment is replaced, edits and all.
+
+## The shared rules and the project file
+
+Claude Code loads `.claude/rules/*.md` in every session and in the kit's agents (its built-in Explore and Plan agents do not get them, only the hooks), beside `AGENTS.md` or `CLAUDE.md`, so nothing has to be added to those. A rules section of theirs that repeats the workflow can be removed.
+
+The roles and rules are the same in every project. What differs goes in the project file, under the headings `sync` creates it with: the product, commands and checks, the full check, what a change must bring with it, what each reviewer looks for, what more needs a human, and the lead's pull request reports. It can add to the shared rules, not loosen them. A later version may ask for a new heading: its release says so.
 
 ## `.claude/agent-kit.json`
 
@@ -56,7 +71,7 @@ When the file is missing or wrong, the git guard blocks every shell command and 
 
 ## What the guards do
 
-- **git and gh**: in every session, a `commit`, `merge`, `push` or `gh` write goes through `node .claude/agent-gh.mjs <git|gh> ...`. The guard knows subagents by these exact names: `implementer` may write on its branch, in its worktree, and comment on pull requests; `code-reviewer` and `consistency-reviewer` may only comment on pull requests. Any other subagent only reads. The kit does not ship these agents yet.
+- **git and gh**: in every session, a `commit`, `merge`, `push` or `gh` write goes through `node .claude/agent-gh.mjs <git|gh> ...`. The guard knows subagents by these exact names: `implementer` may write on its branch, in its worktree, and comment on pull requests; `code-reviewer` and `consistency-reviewer` may only comment on pull requests. Any other subagent only reads.
 - **browsers**: Microsoft Edge is never launched; Chrome, Chromium and Brave only with their own `--user-data-dir` and `--disable-sync`.
 
 They read the command text to catch mistakes and are not a sandbox. What gets past them is listed at the top of `core/git-rules.mjs` and `core/browser-rules.mjs`.
