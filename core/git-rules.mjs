@@ -4,6 +4,8 @@
 // GitHub themselves. A tool adapter calls `configure` once, then `refusal` for each command. Tested by `npm test`.
 // It reads the command text to catch mistakes. It is not a sandbox: a script, an alias, a variable holding the command,
 // `curl` on the GitHub API or an edit of this file all get past it. So does another script named agent-gh.mjs.
+// A lead-only script is only seen run by npm, `node --run`, node or its own name: pnpm, yarn, bun, npx and other
+// runners or interpreters get past.
 import { execFileSync } from 'node:child_process';
 import { readFileSync, realpathSync } from 'node:fs';
 import { resolve } from 'node:path';

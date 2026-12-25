@@ -1,5 +1,6 @@
 {
-  "name": "agent-kit",
+  "name": "@fnb-software/agent-kit",
+  "private": true,
   "version": "0.1.0",
   "description": "A shared agent workflow for projects: guard hooks and a GitHub App wrapper, synced into each project.",
   "type": "module",

@@ -59,16 +59,16 @@ for (const agent of ['Explore', 'code-reviewer', 'implementer']) {
   add(false, agent, ['git status; if ($?) { git tag v1 }', '& "C:\\Program Files\\Git\\cmd\\git.exe" tag v1', '$out = gh pr merge 7', 'powershell -Command "git tag v1"'], { tool: 'PowerShell' });
 }
 
-// The token report script writes to GitHub itself: only a dry run is a subagent's.
+// A lead-only script writes to GitHub itself: only a dry run is a subagent's.
 for (const agent of ['Explore', 'code-reviewer', 'consistency-reviewer', 'implementer']) {
-  add(true, agent, ['npm run tokens:pr -- 13 --dry-run', 'npm run -s tokens:pr -- --catch-up --dry-run', 'node devtools/tokens/pr-tokens.mjs 13 --dry-run', 'npm run tokens', 'npm run check:tokens',
-    'node --check devtools/tokens/pr-tokens.mjs', 'cat devtools/tokens/pr-tokens.mjs', 'grep -n tokens:pr AGENTS.md']);
-  add(false, agent, ['npm run tokens:pr -- 13', 'npm run -s tokens:pr -- --catch-up', 'npm run tokens:pr --dry-run -- 13', 'npm --silent run-script tokens:pr -- 13 --force',
-    'node devtools/tokens/pr-tokens.mjs 13', `cd "${slashed(tree)}" && node ./devtools/tokens/pr-tokens.mjs 13`, 'npm run tokens:pr -- 13 --dry-run && npm run tokens:pr -- 13', 'node --run tokens:pr -- 13',
-    'timeout 60 npm run tokens:pr -- 13', 'bash -c "npm run tokens:pr -- 13"']);
+  add(true, agent, ['npm run report:pr -- 13 --dry-run', 'npm run -s report:pr -- --catch-up --dry-run', 'node tools/report/pr-report.mjs 13 --dry-run', 'npm run report', 'npm run check:report',
+    'node --check tools/report/pr-report.mjs', 'cat tools/report/pr-report.mjs', 'grep -n report:pr AGENTS.md']);
+  add(false, agent, ['npm run report:pr -- 13', 'npm run -s report:pr -- --catch-up', 'npm run report:pr --dry-run -- 13', 'npm --silent run-script report:pr -- 13 --force',
+    'node tools/report/pr-report.mjs 13', `cd "${slashed(tree)}" && node ./tools/report/pr-report.mjs 13`, 'npm run report:pr -- 13 --dry-run && npm run report:pr -- 13', 'node --run report:pr -- 13',
+    'timeout 60 npm run report:pr -- 13', 'bash -c "npm run report:pr -- 13"']);
 }
-add(false, 'implementer', ['npm.cmd run tokens:pr -- 13', 'node devtools\\tokens\\pr-tokens.mjs 13'], { tool: 'PowerShell' });
-add(true, null, ['npm run tokens:pr -- 13'], { cwd: main });
+add(false, 'implementer', ['npm.cmd run report:pr -- 13', 'node tools\\report\\pr-report.mjs 13'], { tool: 'PowerShell' });
+add(true, null, ['npm run report:pr -- 13'], { cwd: main });
 
 // Explore and unknown agents write nothing; neither do reviewers, comments apart.
 add(false, 'Explore', [REVIEW, 'git add -A', 'git commit -m x', 'git push -u origin fix-scrum']);
@@ -134,7 +134,7 @@ for (const agent of [null, 'lead']) {
   const main_ = (allowed, commands, extra) => add(allowed, null, commands, { cwd: main, agentType: agent, ...extra });
   main_(true, ['git fetch', 'git pull --ff-only', 'git branch --no-track short origin/master', 'git branch -D fix-scrum', 'git worktree remove ../x', 'git reset --hard origin/master',
     'git merge-base --is-ancestor origin/master origin/fix-scrum', 'tree=$(git merge-tree --write-tree HEAD^1 HEAD^2) && echo "$tree"', 'git log --oneline --merges', 'git stash push -u -m x',
-    'npm run tokens:pr -- 13', 'npm run tokens:pr -- --catch-up', 'node devtools/tokens/pr-tokens.mjs 13', 'npm run check:all',
+    'npm run report:pr -- 13', 'npm run report:pr -- --catch-up', 'node tools/report/pr-report.mjs 13', 'npm run check:all',
     "gh api 'repos/{owner}/{repo}/issues/comments?sort=created&direction=desc&per_page=1' --jq '.[0].created_at'", 'gh api user --jq .login', 'gh pr view 7 --json comments',
     "gh issue list --limit 100 --json number --jq '.[] | {number}'", 'gh pr checkout 7', 'gh run download 1', 'gh repo clone o/r', 'gh auth status', 'gh auth login', 'gh config set editor vim',
     'gh pr merge --help', 'echo git push', 'grep -rn "gh pr merge" .claude', 'git log --grep "unclosed']);
@@ -196,7 +196,7 @@ git(main, 'remote', 'add', 'origin', 'https://github.com/owner/repo.git');
 git(main, 'config', 'user.name', 'the-user');
 git(main, 'config', 'user.email', 'user@example.com');
 git(main, 'config', 'commit.gpgsign', 'false');
-const wrap = (appDir, extra, ...args) => spawnSync(process.execPath, [WRAPPER, ...args], { cwd: tree, encoding: 'utf8', env: { ...process.env, ...extra, FNB_GH_AGENTS_DIR: appDir } });
+const wrap = (appDir, extra, ...args) => spawnSync(process.execPath, [WRAPPER, ...args], { cwd: tree, encoding: 'utf8', env: { ...process.env, ...extra, MY_AGENTS_APP_DIR: appDir } });
 const none = join(root, 'no-app');
 for (const args of [['gh', 'auth', 'token'], ['gh', 'auth', 'status', '--show-token'], ['gh', 'alias', 'list'], ['gh', 'extension', 'list'], ['git', 'config', '--list'],
   ['git', '-c', 'alias.x=!env', 'x'], ['git', 'credential', 'fill'], ['env'], ['token'], []]) {

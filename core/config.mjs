@@ -8,6 +8,9 @@ const only = (object, keys, where) => {
   if (unknown !== undefined) throw new Error(`${where} has an unknown key "${unknown}"`);
 };
 const text = (v) => typeof v === 'string' && v.trim() !== '';
+// The guard compares these with the words of a command, so a value no word can equal would restrict nothing.
+const scriptName = (v) => text(v) && !/\s/.test(v); // not "npm run x"
+const fileName = (v) => text(v) && v === v.trim() && /[^\\/\s]\.[A-Za-z0-9]+$/.test(v); // with its extension
 
 /**
  * `{ githubApp, leadOnlyScripts }`:
@@ -30,8 +33,8 @@ export function loadConfig(path) {
   }
   if (!Array.isArray(leadOnlyScripts)) throw new Error('the project config needs "leadOnlyScripts": a list, empty for none');
   for (const script of leadOnlyScripts) {
-    if (!isObject(script) || !text(script.npmScript) || !text(script.file) || (script.name !== undefined && !text(script.name))) {
-      throw new Error('each of "leadOnlyScripts" needs "npmScript" and "file" (and may have a "name")');
+    if (!isObject(script) || !scriptName(script.npmScript) || !fileName(script.file) || (script.name !== undefined && !text(script.name))) {
+      throw new Error('each of "leadOnlyScripts" needs "npmScript" (the script\'s name alone, no spaces) and "file" (a file name with its extension), and may have a "name"');
     }
     only(script, ['npmScript', 'file', 'name'], 'an entry of "leadOnlyScripts"');
   }

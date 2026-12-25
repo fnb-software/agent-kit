@@ -1,7 +1,7 @@
 // Writes the kit into a project for Claude Code. Managed, rewritten on every run: .claude/agent-kit/ (the code), the two
 // hook entry files and .claude/agent-gh.mjs that load it, and the guard entries of .claude/settings.json. The project's,
 // never rewritten: .claude/agent-kit.json (created when missing) and every other setting.
-import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -13,12 +13,12 @@ const FILES = ['core/agent-gh.mjs', 'core/browser-rules.mjs', 'core/config.mjs',
   'adapters/claude/guard-browser.mjs', 'adapters/claude/guard-git.mjs'];
 const GUARDS = ['guard-git.mjs', 'guard-browser.mjs'];
 const MATCHER = 'Bash|PowerShell';
-const MANAGED = '// Written by `agent-kit sync`, which overwrites it: change the kit, not this file.\n';
+const MANAGED = '// Written by `npx --no agent-kit sync`, which overwrites it: change the kit, not this file.\n';
 const DEFAULT_CONFIG = { githubApp: null, leadOnlyScripts: [] };
 
 const entry = (guard) => `${MANAGED}// A guard that cannot load blocks (exit 2).
 await import('../agent-kit/adapters/claude/${guard}').catch((error) => {
-  process.stderr.write(\`Blocked: ${guard} could not load (\${error.message}). Run \\\`npx agent-kit sync\\\` in your own terminal.\\n\`);
+  process.stderr.write(\`Blocked: ${guard} could not load (\${error.message}). Run \\\`npm install\\\`, then \\\`npx --no agent-kit sync\\\`, in your own terminal.\\n\`);
   process.exit(2);
 });
 `;
@@ -53,6 +53,13 @@ export function withGuards(settings) {
   return result;
 }
 
+/** A folder's path as the file system has it, comparable on Windows whatever case it was typed in. */
+function real(path) {
+  let found = resolve(path);
+  try { found = realpathSync.native(found); } catch { /* not there: compared as written */ }
+  return process.platform === 'win32' ? found.toLowerCase() : found;
+}
+
 function write(path, content) {
   mkdirSync(dirname(path), { recursive: true });
   writeFileSync(path, content);
@@ -62,7 +69,7 @@ function write(path, content) {
 export function sync(target) {
   if (!existsSync(target) || !statSync(target).isDirectory()) throw new Error(`${target} is not a folder`);
   // There, .claude/ holds the user's own settings: the hooks would look for their files in every project and block.
-  if (resolve(target) === resolve(homedir())) throw new Error(`${target} is your home folder, not a project: nothing was written`);
+  if (real(target) === real(homedir())) throw new Error(`${target} is your home folder, not a project: nothing was written`);
   const { version } = JSON.parse(readFileSync(join(KIT, 'package.json'), 'utf8'));
   const claude = join(target, '.claude');
 
@@ -96,6 +103,15 @@ export function sync(target) {
     problems.push(`${configPath}: ${error.message}. The git guard blocks every command until this is fixed.`);
   }
   if (settings.disableAllHooks) problems.push(`${settingsPath} has "disableAllHooks": the guards do not run.`);
+  const localPath = join(claude, 'settings.local.json');
+  if (existsSync(localPath)) {
+    try {
+      const local = JSON.parse(readFileSync(localPath, 'utf8').replace(/^\uFEFF/, ''));
+      if (local?.disableAllHooks) problems.push(`${localPath} has "disableAllHooks": the guards do not run.`);
+    } catch (error) {
+      problems.push(`${localPath} cannot be read (${error.message}), so it was not checked for "disableAllHooks".`);
+    }
+  }
   lines.push('Commit .claude/: a fresh clone or worktree has only what is committed.');
   return { lines, problems };
 }

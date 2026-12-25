@@ -22,6 +22,6 @@ try {
     process.exitCode = 2;
   }
 } catch (error) {
-  process.stderr.write(`Blocked: the git guard failed (${error.message}). If .claude/agent-kit.json is missing or wrong, fix it with the file tools, or run \`npx agent-kit sync\` in your own terminal to create a missing one.\n`);
+  process.stderr.write(`Blocked: the git guard failed (${error.message}). If .claude/agent-kit.json is missing or wrong, fix it with the file tools, or, to create a missing one, run \`npm install\` then \`npx --no agent-kit sync\` in your own terminal.\n`);
   process.exitCode = 2;
 }

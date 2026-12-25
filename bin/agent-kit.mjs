@@ -4,7 +4,7 @@ import { sync } from '../adapters/claude/sync.mjs';
 
 const [command, dir = '.', ...more] = process.argv.slice(2);
 if (command !== 'sync' || more.length || dir.startsWith('-')) {
-  process.stderr.write('usage: agent-kit sync [project folder, default the current one]\n');
+  process.stderr.write('usage: npx --no agent-kit sync [project folder, default the current one]\n');
   process.exit(1);
 }
 try {

@@ -81,7 +81,7 @@ check(JSON.stringify(merged.hooks.PreToolUse.slice(0, 2)) === JSON.stringify([ed
 check(read(own, '.claude/agent-kit.json') === config, 'an existing config should not be touched');
 check(read(own, '.claude/hooks/mine.mjs') === 'mine\n' && read(own, 'AGENTS.md') === "the project's\n", "the project's own files should not be touched");
 check(hook(own, 'guard-git.mjs', 'npm run report', { agent_id: 'a', agent_type: 'implementer' }).status === 2, "the project's lead-only script should be refused to a subagent");
-check(hook(own, 'guard-git.mjs', 'npm run tokens:pr', { agent_id: 'a', agent_type: 'implementer' }).status === 0, "another project's script should not be refused");
+check(hook(own, 'guard-git.mjs', 'npm run report:pr', { agent_id: 'a', agent_type: 'implementer' }).status === 0, "another project's script should not be refused");
 const text = read(own, '.claude/settings.json').replace(/\n/g, '\r\n');
 writeFileSync(join(own, '.claude/settings.json'), text);
 run('sync', own);
@@ -97,9 +97,19 @@ check(run('sync', join(root, 'absent')).status === 1 && !existsSync(join(root, '
 const home = folder('home');
 const atHome = spawnSync(process.execPath, [BIN, 'sync', home], { encoding: 'utf8', env: { ...process.env, HOME: home, USERPROFILE: home } });
 check(atHome.status === 1 && !existsSync(join(home, '.claude')), 'the home folder should be refused');
+// The same folder typed in another case (on Windows; elsewhere there is no such folder).
+const recased = spawnSync(process.execPath, [BIN, 'sync', home.toUpperCase()], { encoding: 'utf8', env: { ...process.env, HOME: home, USERPROFILE: home } });
+check(recased.status === 1 && !existsSync(join(home, '.claude')), `the home folder should be refused in any case: ${recased.stdout}${recased.stderr}`);
 check(run().status === 1 && run('sync', '--help').status === 1, 'a wrong usage should be refused');
 const off = folder('off', { '.claude/settings.json': '{"disableAllHooks":true}' });
 check(run('sync', off).status === 1, 'sync should say that hooks are disabled');
+for (const [name, content, said] of [['off-local', '{"disableAllHooks":true}', 'disableAllHooks'], ['bad-local', '{', 'cannot be read']]) {
+  const dir = folder(name, { '.claude/settings.local.json': content });
+  const done = run('sync', dir);
+  check(done.status === 1 && done.stderr.includes('settings.local.json') && done.stderr.includes(said), `${name}: sync should report settings.local.json: ${done.stderr}`);
+  check(read(dir, '.claude/settings.local.json') === content, `${name}: settings.local.json should not be touched`);
+}
+check(run('sync', folder('on-local', { '.claude/settings.local.json': '{"env":{}}' })).status === 0, 'a settings.local.json without the key should pass');
 
 // A missing or broken config blocks every command, in every session, and stops the wrapper.
 const broken = {
@@ -108,6 +118,9 @@ const broken = {
   'a misspelt entry': '{"githubApp":null,"leadOnlyScripts":[{"npm":"x","file":"x.mjs"}]}',
   'an entry without file': '{"githubApp":null,"leadOnlyScripts":[{"npmScript":"x"}]}',
   'a path as app': '{"githubApp":"../x","leadOnlyScripts":[]}',
+  ...Object.fromEntries([['a trailing space in npmScript', 'x ', 'x.mjs'], ['a command as npmScript', 'npm run x', 'x.mjs'], ['a file without extension', 'x', 'tools/x'],
+    ['a space around the file', 'x', 'x.mjs '], ['a folder as file', 'x', 'x.mjs/'], ['an extension alone', 'x', 'tools/.mjs']]
+    .map(([name, npmScript, file]) => [name, JSON.stringify({ githubApp: null, leadOnlyScripts: [{ npmScript, file }] })])),
 };
 const bad = folder('bad');
 run('sync', bad);
