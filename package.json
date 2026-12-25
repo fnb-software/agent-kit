@@ -1,0 +1,21 @@
+{
+  "name": "agent-kit",
+  "version": "0.1.0",
+  "description": "A shared agent workflow for projects: guard hooks and a GitHub App wrapper, synced into each project.",
+  "type": "module",
+  "bin": {
+    "agent-kit": "bin/agent-kit.mjs"
+  },
+  "files": [
+    "adapters",
+    "bin",
+    "core"
+  ],
+  "scripts": {
+    "test": "node test/check-git.mjs && node test/check-browser.mjs && node test/check-sync.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "repository": "github:fnb-software/agent-kit"
+}

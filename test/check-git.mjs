@@ -1,0 +1,268 @@
+// Feeds sample hook inputs to the installed .claude/hooks/guard-git.mjs, in a throwaway repository, and checks what it blocks;
+// then tries the installed .claude/agent-gh.mjs there, without the app's files and with made-up ones.
+import { spawn, spawnSync, execFileSync } from 'node:child_process';
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { delimiter, join } from 'node:path';
+import { fixture } from './fixture.mjs';
+
+const project = fixture();
+const HOOK = join(project, '.claude/hooks/guard-git.mjs');
+const WRAPPER = join(project, '.claude/agent-gh.mjs');
+const root = mkdtempSync(join(tmpdir(), 'guard-git-'));
+const main = join(root, 'main');
+const tree = join(root, 'tree');   // the implementer's worktree, on the lead's branch
+const fresh = join(root, 'fresh'); // a worktree as Claude Code creates it, not switched yet
+const slashed = (p) => p.replaceAll('\\', '/');
+const git = (dir, ...args) => execFileSync('git', ['-C', dir, '-c', 'user.name=check', '-c', 'user.email=check@example.com', '-c', 'commit.gpgsign=false', ...args], { stdio: 'pipe' });
+
+execFileSync('git', ['init', '-q', '-b', 'master', main]);
+git(main, 'commit', '-q', '--allow-empty', '-m', 'start');
+git(main, 'update-ref', 'refs/remotes/origin/trunk', 'HEAD');
+git(main, 'symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/trunk');
+git(main, 'branch', '--no-track', 'fix-scrum', 'master');
+git(main, 'branch', 'trunk');
+git(main, 'worktree', 'add', '-q', tree, 'fix-scrum');
+git(main, 'worktree', 'add', '-q', '-b', 'worktree-agent-1', fresh);
+writeFileSync(join(tree, 'good.md'), '<!-- agent -->\nReport\n');
+writeFileSync(join(tree, 'bad.md'), 'merge\n');
+
+const AS_APP = 'node .claude/agent-gh.mjs';
+const COMMENT = "gh pr comment 7 --body-file - <<'REVIEW'\n<!-- agent -->\n## code-reviewer\nRun `git push` then \"gh pr merge\"\nREVIEW";
+const REVIEW = `${AS_APP} ${COMMENT}`;
+const cases = [];
+const add = (allowed, agent, commands, extra = {}) => { for (const command of commands) cases.push({ allowed, agent, command, ...extra }); };
+
+// A command without git or gh is never judged.
+add(true, 'Explore', ['npm run typecheck', 'echo git push', 'grep -rn "git commit" devtools', 'ls # git push']);
+
+// Reading is open to every subagent.
+for (const agent of ['Explore', 'code-reviewer', 'implementer']) {
+  add(true, agent, ['git status -sb', 'git diff origin/master...fix-scrum | head', 'git log --oneline -5 && git rev-parse HEAD', 'git -C . show HEAD:AGENTS.md',
+    'git fetch', 'git fetch origin master', 'git branch -a', 'git branch -vv', 'git branch --contains HEAD', 'git remote -v', 'git config --get user.name', 'git worktree list',
+    'git stash list', 'git cherry origin/master HEAD', 'git show-branch', 'git notes', 'git notes list', 'git notes show HEAD', 'git notes --ref x show', 'git --version', 'gh pr view 7 --json comments', 'gh pr diff 7', 'gh pr list --label x', 'gh issue view 3', 'gh api repos/{owner}/{repo}/pulls/7',
+    'gh api -X GET search/issues -f q=x', 'gh api --paginate "repos/{owner}/{repo}/issues/comments?since=x" --jq ".[] | .body"', 'gh auth status']);
+  add(false, agent, ['git push --force origin fix-scrum', 'git push origin master', 'git reset --hard origin/master', 'git rebase master', 'git branch new-one',
+    'git branch -D fix-scrum', 'git switch -c new-one', 'git checkout -b new-one', 'git tag v1', 'git stash', 'git stash pop', 'git config user.name x', 'git clean -fd',
+    'git fetch origin master:fix-scrum', 'git pull', 'git cherry-pick HEAD', 'git update-ref refs/heads/x HEAD', 'git remote add x y', 'git worktree add ../x',
+    'gh pr create --base master', 'gh pr edit 7 --add-label x', 'gh pr merge 7 --squash', 'gh pr close 7', 'gh pr review 7 --approve', 'gh pr checkout 7',
+    'gh issue create --title x', 'gh issue comment 3 --body "<!-- agent --> x"', 'gh label create x --force', 'gh api -X DELETE repos/o/r/git/refs/heads/x',
+    'gh api repos/o/r/issues -f title=x', 'gh api -XPATCH repos/o/r/pulls/7', 'gh api graphql -f query=x', 'gh repo edit --visibility public']);
+  // However the command is dressed up.
+  add(false, agent, ['cd . && git rebase x', 'echo ok; gh pr merge 7', 'true || git tag v1', 'ls\ngit tag v1', 'echo "$(git tag v1)"', 'echo `git tag v1`',
+    '(git tag v1)', 'bash -c "git tag v1"', 'GIT_DIR=.git git tag v1', 'env git tag v1', '/usr/bin/git tag v1', 'git.exe tag v1', 'timeout 10 git tag v1',
+    'if true; then git tag v1; fi', 'git log > out.txt; git tag v1', "bash <<'X'\ngit tag v1\nX", 'eval "gh pr merge 7"', 'cmd //c "git tag v1"',
+    'git -c alias.x="!git push" x', 'git status "unclosed']);
+  add(false, agent, ['git notes add -m x', 'git notes remove HEAD', 'sudo -u x git tag v1', 'sudo -nu x git tag v1', 'env -C . git tag v1', 'env -u X git tag v1',
+    'env -S "git tag v1"', 'timeout -s KILL 10 git tag v1', 'nice -n 5 git tag v1', 'ls | xargs -I {} git tag {}', 'stdbuf -o L git tag v1', 'watch git tag v1',
+    'watch -n 5 "git tag v1"', "sudo -u x bash -c 'git tag v1'"]);
+  add(false, agent, ['git status; if ($?) { git tag v1 }', '& "C:\\Program Files\\Git\\cmd\\git.exe" tag v1', '$out = gh pr merge 7', 'powershell -Command "git tag v1"'], { tool: 'PowerShell' });
+}
+
+// The token report script writes to GitHub itself: only a dry run is a subagent's.
+for (const agent of ['Explore', 'code-reviewer', 'consistency-reviewer', 'implementer']) {
+  add(true, agent, ['npm run tokens:pr -- 13 --dry-run', 'npm run -s tokens:pr -- --catch-up --dry-run', 'node devtools/tokens/pr-tokens.mjs 13 --dry-run', 'npm run tokens', 'npm run check:tokens',
+    'node --check devtools/tokens/pr-tokens.mjs', 'cat devtools/tokens/pr-tokens.mjs', 'grep -n tokens:pr AGENTS.md']);
+  add(false, agent, ['npm run tokens:pr -- 13', 'npm run -s tokens:pr -- --catch-up', 'npm run tokens:pr --dry-run -- 13', 'npm --silent run-script tokens:pr -- 13 --force',
+    'node devtools/tokens/pr-tokens.mjs 13', `cd "${slashed(tree)}" && node ./devtools/tokens/pr-tokens.mjs 13`, 'npm run tokens:pr -- 13 --dry-run && npm run tokens:pr -- 13', 'node --run tokens:pr -- 13',
+    'timeout 60 npm run tokens:pr -- 13', 'bash -c "npm run tokens:pr -- 13"']);
+}
+add(false, 'implementer', ['npm.cmd run tokens:pr -- 13', 'node devtools\\tokens\\pr-tokens.mjs 13'], { tool: 'PowerShell' });
+add(true, null, ['npm run tokens:pr -- 13'], { cwd: main });
+
+// Explore and unknown agents write nothing; neither do reviewers, comments apart.
+add(false, 'Explore', [REVIEW, 'git add -A', 'git commit -m x', 'git push -u origin fix-scrum']);
+add(false, 'general-purpose', [REVIEW, 'git commit -m x']);
+for (const agent of ['code-reviewer', 'consistency-reviewer', 'implementer']) {
+  add(true, agent, [REVIEW, `${AS_APP} gh pr comment 7 --body "<!-- agent -->\nfine"`, `${AS_APP} gh pr comment 7 --body-file good.md`, `cd "${slashed(tree)}" && node "${slashed(WRAPPER)}" ${COMMENT}`]);
+  add(false, agent, [`${AS_APP} gh pr comment 7 --body merge`, `${AS_APP} gh pr comment 7 --body-file - <<'X'\nmerge\nX`, `${AS_APP} gh pr comment 7 --body-file bad.md`, `${AS_APP} gh pr comment 7 --body-file none.md`,
+    `echo merge | ${AS_APP} gh pr comment 7 --body-file -`, `${AS_APP} gh pr comment 7 --edit-last --body "<!-- agent -->"`, `${AS_APP} gh pr comment 7 -R o/r --body "<!-- agent -->"`, `${AS_APP} gh pr comment 7`, `${REVIEW}\ngh pr merge 7`]);
+}
+add(true, 'code-reviewer', [`${AS_APP} gh pr comment 7 --body @'\n<!-- agent -->\ngit push\n'@`], { tool: 'PowerShell' });
+add(false, 'code-reviewer', ['git add -A', 'git commit -m x', 'git switch fix-scrum', 'git merge origin/master']);
+
+// The same commands as the app: what the implementer is refused stays refused behind the wrapper.
+const app = (command) => command.replace(/\bgit(?=(?: -C "[^"]*"| --git-dir=\S+)? (commit|merge|push)\b)/g, `${AS_APP} git`);
+const implementer = (allowed, commands, extra) => add(allowed, 'implementer', commands.map(app), extra);
+
+// The implementer commits and pushes on the lead's branch, in its worktree, and merges the base into it.
+implementer(true, ['git add -A', 'git rm good.md', 'git mv a b', 'git restore --staged .', 'git checkout -- good.md', 'git checkout --theirs -- good.md',
+  'git commit -m "Fix the scrum"', "git commit -F - <<'M'\nFix\n\ngit push --force\nM", 'git add -A && git commit -m x && git push -u origin fix-scrum',
+  'git push origin fix-scrum', 'git push origin HEAD', 'git push -u origin HEAD:refs/heads/fix-scrum', 'git fetch && git merge origin/master', 'git merge --no-edit origin/trunk',
+  'git merge --abort']);
+implementer(false, ['git push', 'git push origin other', 'git push origin fix-scrum:master', 'git push origin +fix-scrum', 'git push -f origin fix-scrum',
+  'git push --delete origin fix-scrum', 'git push --tags origin fix-scrum', 'git push upstream fix-scrum', 'git commit --amend -m x', 'git merge origin/other', 'git merge',
+  'git switch master', 'git switch trunk', 'git checkout master', 'git checkout origin/master', 'git switch --detach fix-scrum', 'git switch unknown', 'git checkout -f fix-scrum',
+  `git -C "${slashed(main)}" commit -m x`, `cd "${slashed(main)}" && git add -A`, 'cd "$ELSEWHERE" && git commit -m x', 'git --git-dir=../main/.git commit -m x']);
+// A variable or a wrapper that points git at another tree.
+const elsewhere = slashed(join(main, '.git'));
+implementer(false, [`GIT_DIR="${elsewhere}" git commit -m x`, `GIT_WORK_TREE="${slashed(main)}" git add -A`, `GIT_COMMON_DIR="${elsewhere}" git commit -m x`,
+  `GIT_INDEX_FILE="${elsewhere}/index" git add -A`, `export GIT_DIR="${elsewhere}"; git commit -m x`, `env GIT_DIR="${elsewhere}" git commit -m x`,
+  `GIT_DIR="${elsewhere}"; export GIT_DIR && git commit -m x`, `export GIT_DIR="${elsewhere}"; bash -c "git commit -m x"`, `env -C "${slashed(main)}" git add -A`,
+  `sudo -D "${slashed(main)}" git add -A`]);
+implementer(false, [`$env:GIT_DIR='${elsewhere}'; git commit -m x`, `$env:GIT_WORK_TREE = '${slashed(main)}'; git add -A`, `Set-Item env:GIT_DIR '${elsewhere}'; git commit -m x`], { tool: 'PowerShell' });
+implementer(true, ['GIT_EDITOR=true git merge origin/master', 'timeout -s KILL 60 git push origin fix-scrum', 'ls | xargs -I {} git add {}', `GIT_DIR="${elsewhere}" git log -1`]);
+implementer(true, ['git switch fix-scrum', 'git checkout fix-scrum'], { cwd: fresh });
+implementer(false, ['git commit -m x', 'git push -u origin worktree-agent-1', 'git merge origin/master', 'git switch master && git commit -m x'], { cwd: fresh });
+implementer(false, ['git add -A', 'git commit -m x', 'git push origin master', 'git switch fix-scrum'], { cwd: main });
+
+// A commit, merge, push or comment without the wrapper would be the user's.
+add(false, 'implementer', ['git commit -m x', "git commit -F - <<'M'\nFix\nM", 'git merge origin/master', 'git merge --abort', 'git push -u origin fix-scrum', 'git -C . commit -m x',
+  `git add -A && ${AS_APP} git commit -m x && git push -u origin fix-scrum`, `${AS_APP} git commit -m x && git commit -m y`, 'bash -c "git commit -m x"', 'timeout 60 git push origin fix-scrum']);
+add(false, 'implementer', ['git commit -m x', '& git push -u origin fix-scrum'], { tool: 'PowerShell' });
+add(false, 'implementer', [`cd "${slashed(tree)}" && git commit -m x`]);
+for (const agent of ['code-reviewer', 'consistency-reviewer', 'implementer']) {
+  add(false, agent, [COMMENT, 'gh pr comment 7 --body "<!-- agent -->\nfine"', 'gh pr comment 7 --body-file good.md', `${AS_APP} gh pr view 7 && ${COMMENT}`]);
+}
+
+// The same judgement through the wrapper that acts as the GitHub App, however it is called.
+for (const agent of ['code-reviewer', 'consistency-reviewer', 'implementer']) {
+  add(true, agent, [REVIEW, `${AS_APP} gh pr view 7`, `${AS_APP} whoami`, `cd "${slashed(tree)}" && node "${slashed(WRAPPER)}" gh pr comment 7 --body-file good.md`]);
+  add(false, agent, [`${AS_APP} gh pr comment 7 --body merge`, `${AS_APP} gh pr comment 7 --body-file bad.md`, `${AS_APP} gh pr merge 7 --squash`, `${AS_APP} gh pr create --base master`,
+    `${AS_APP} gh pr edit 7 --add-label x`, `${AS_APP} gh label create x`, `${AS_APP} gh api -X DELETE repos/o/r/git/refs/heads/x`, `${AS_APP} git push origin master`,
+    `${AS_APP} git push -f origin fix-scrum`, `${AS_APP} git reset --hard`, `${AS_APP} "$PROGRAM" pr merge 7`, `${AS_APP} bash -c "gh pr merge 7"`, `${REVIEW}\n${AS_APP} gh pr merge 7`,
+    `node --no-warnings ./.claude/agent-gh.mjs gh pr merge 7`, `.claude/agent-gh.mjs gh pr merge 7`, `env node .claude/agent-gh.mjs gh pr merge 7`, `bash -c "${AS_APP} gh pr merge 7"`]);
+}
+add(true, 'implementer', [`${AS_APP} git commit -m x`, `${AS_APP} git merge origin/master`, `git add -A && ${AS_APP} git commit -m x && ${AS_APP} git push -u origin fix-scrum`]);
+add(false, 'implementer', [`${AS_APP} git commit --amend -m x`, `${AS_APP} git -C "${slashed(main)}" commit -m x`, `cd "${slashed(main)}" && node "${slashed(WRAPPER)}" git commit -m x`]);
+add(false, 'code-reviewer', [`${AS_APP} git commit -m x`, `${AS_APP} git push -u origin fix-scrum`]);
+add(false, 'Explore', [REVIEW]);
+
+// The main session, `claude --agent lead` (which gives it an agent_type but no agent_id) included: whatever it writes, as long as
+// a commit, merge, push or gh write goes through the wrapper. Nothing else is restricted.
+for (const agent of [null, 'lead']) {
+  const main_ = (allowed, commands, extra) => add(allowed, null, commands, { cwd: main, agentType: agent, ...extra });
+  main_(true, ['git fetch', 'git pull --ff-only', 'git branch --no-track short origin/master', 'git branch -D fix-scrum', 'git worktree remove ../x', 'git reset --hard origin/master',
+    'git merge-base --is-ancestor origin/master origin/fix-scrum', 'tree=$(git merge-tree --write-tree HEAD^1 HEAD^2) && echo "$tree"', 'git log --oneline --merges', 'git stash push -u -m x',
+    'npm run tokens:pr -- 13', 'npm run tokens:pr -- --catch-up', 'node devtools/tokens/pr-tokens.mjs 13', 'npm run check:all',
+    "gh api 'repos/{owner}/{repo}/issues/comments?sort=created&direction=desc&per_page=1' --jq '.[0].created_at'", 'gh api user --jq .login', 'gh pr view 7 --json comments',
+    "gh issue list --limit 100 --json number --jq '.[] | {number}'", 'gh pr checkout 7', 'gh run download 1', 'gh repo clone o/r', 'gh auth status', 'gh auth login', 'gh config set editor vim',
+    'gh pr merge --help', 'echo git push', 'grep -rn "gh pr merge" .claude', 'git log --grep "unclosed']);
+  main_(true, [`${AS_APP} git commit -m x`, `${AS_APP} git merge --ff-only origin/master`, `${AS_APP} git -C "${slashed(tree)}" push -u origin fix-scrum`, `${AS_APP} git push origin --delete fix-scrum`,
+    `${AS_APP} gh pr create --base master --head fix-scrum --title x --body-file - <<'PR'\n<!-- agent -->\ngit push\nPR`, `${AS_APP} gh pr edit 7 --add-label x`, `${AS_APP} gh pr comment 7 --body x`,
+    `${AS_APP} gh pr merge 7 --squash --match-head-commit abc && git pull --ff-only`, `${AS_APP} gh issue create --title x`, `${AS_APP} gh issue close 3 --comment $'<!-- agent -->\\nSuperseded.'`,
+    `${AS_APP} gh label create x --force`, `${AS_APP} gh api -X DELETE repos/o/r/git/refs/heads/x`, `${AS_APP} whoami`, `node "${slashed(WRAPPER)}" gh pr merge 7`]);
+  main_(false, ['git commit -m x', 'git commit -am x', "git commit -F - <<'M'\nFix\nM", 'git merge origin/master', 'git push', 'git push --force origin master', `git -C "${slashed(tree)}" push origin fix-scrum`,
+    'git -c user.name=x commit -m x', `cd "${slashed(tree)}" && git commit -m x`, 'git add -A && git commit -m x', 'bash -c "git push origin fix-scrum"', 'timeout 60 git push', 'git commit -m "unclosed',
+    'gh pr create --base master', 'gh pr edit 7 --add-label x', 'gh pr comment 7 --body "<!-- agent --> x"', 'gh pr merge 7 --squash', 'gh -R o/r pr close 7', 'gh pr review 7 --approve', 'gh pr ready 7',
+    'gh issue create --title x', 'gh issue edit 3 --add-label x', 'gh issue comment 3 --body x', 'gh issue close 3', 'gh label create x --force', 'gh repo edit --visibility public', 'gh run rerun 1',
+    'gh workflow run x', 'gh release create v1', 'gh api -X DELETE repos/o/r/git/refs/heads/x', 'gh api repos/o/r/issues -f title=x', 'echo "$(gh pr merge 7)"',
+    `${AS_APP} gh pr view 7 && gh pr merge 7`, `${AS_APP} git commit -m x && git push`]);
+  main_(false, ['git commit -m x', '& git push origin fix-scrum', 'gh pr merge 7', 'powershell -Command "git push"'], { tool: 'PowerShell' });
+  main_(true, [`${AS_APP} git commit -m @'\nFix\n'@`, 'git fetch; if ($?) { git pull --ff-only }'], { tool: 'PowerShell' });
+}
+
+// `$'...'`, where `\'` does not close the string: read as bash reads it, for the main session and subagents alike.
+const CLOSE = "gh issue close 3 --comment $'<!-- agent -->\\nIt\\'s done.'";
+const JQ = "gh pr view 7 --json body --jq $'.body | split(\"\\'\")'";
+add(true, null, [`${AS_APP} ${CLOSE}`, JQ, "echo $'it\\'s' && git status", "echo \\$'a\\' ; git status", "echo $$'a\\' ; git status"], { cwd: main });
+add(false, null, [CLOSE, "echo $'it\\'s' && git push", "echo $'a\\\\' ; git push", "echo \\$'a\\' ; git push ; echo '", "echo $$'a\\' ; git push ; echo '",
+  "bash -c $'git push \\'origin\\''", "$'git' push", "git commit -m $'unclosed\\'"], { cwd: main });
+for (const agent of ['code-reviewer', 'implementer']) {
+  add(true, agent, [JQ, `${AS_APP} gh pr comment 7 --body $'<!-- agent -->\\nIt\\'s fine.'`]);
+  add(false, agent, [CLOSE, `${AS_APP} ${CLOSE}`, `${AS_APP} gh pr comment 7 --body $'merge\\n<!-- agent -->'`, "echo $'\\'' ; git tag v1 #'", "bash -c $'git tag \\'v1\\''", "$'git' tag v1"]);
+}
+
+const run = ({ agent, agentType, command, tool = 'Bash', cwd = tree }) => new Promise((done) => {
+  const child = spawn(process.execPath, [HOOK], { stdio: ['pipe', 'ignore', 'pipe'] });
+  let error = '';
+  child.stderr.on('data', (d) => { error += d; });
+  child.on('close', (code) => done({ code, error }));
+  const input = { hook_event_name: 'PreToolUse', tool_name: tool, tool_input: { command }, cwd };
+  child.stdin.end(typeof command === 'string' ? JSON.stringify(agent ? { ...input, agent_id: 'a1', agent_type: agent } : { ...input, agent_type: agentType ?? undefined }) : 'not json');
+});
+
+let failures = 0;
+const fail = (text) => { failures++; console.log(`FAIL ${text}`); };
+// A blocked main session has to learn from the refusal how to run its command.
+const refusal = (await run({ command: 'gh pr merge 7', cwd: main })).error;
+for (const said of [`${AS_APP} gh pr merge`, `node "${slashed(WRAPPER)}"`, 'gh pr close 7 -R owner/repo', 'outside Claude Code']) {
+  if (!refusal.includes(said)) fail(`the main session's refusal should say ${said}: ${refusal}`);
+}
+const unread = (await run({ command: 'gh pr comment 7 --body "unclosed', cwd: main })).error;
+if (!unread.includes('quoted heredoc')) fail(`an unreadable command's refusal should say how to pass the text: ${unread}`);
+const queue = [...cases, { allowed: false, agent: null, command: null }];
+const total = queue.length;
+await Promise.all(Array.from({ length: 6 }, async () => {
+  while (queue.length) {
+    const c = queue.shift();
+    const { code, error } = await run(c);
+    if (code !== (c.allowed ? 0 : 2)) fail(`${c.agent ?? 'main session'} should be ${c.allowed ? 'allowed' : 'blocked'}: ${JSON.stringify(c.command)} (exit ${code}) ${error.trim()}`);
+  }
+}));
+
+// The wrapper itself: what it refuses, the user's account without the app's files, the bot's name with them.
+git(main, 'remote', 'add', 'origin', 'https://github.com/owner/repo.git');
+git(main, 'config', 'user.name', 'the-user');
+git(main, 'config', 'user.email', 'user@example.com');
+git(main, 'config', 'commit.gpgsign', 'false');
+const wrap = (appDir, extra, ...args) => spawnSync(process.execPath, [WRAPPER, ...args], { cwd: tree, encoding: 'utf8', env: { ...process.env, ...extra, FNB_GH_AGENTS_DIR: appDir } });
+const none = join(root, 'no-app');
+for (const args of [['gh', 'auth', 'token'], ['gh', 'auth', 'status', '--show-token'], ['gh', 'alias', 'list'], ['gh', 'extension', 'list'], ['git', 'config', '--list'],
+  ['git', '-c', 'alias.x=!env', 'x'], ['git', 'credential', 'fill'], ['env'], ['token'], []]) {
+  if (wrap(none, {}, ...args).status !== 1) fail(`the wrapper should refuse: ${args.join(' ')}`);
+}
+const author = () => execFileSync('git', ['-C', tree, 'log', '-1', '--format=%an <%ae>|%cn <%ce>'], { encoding: 'utf8' }).trim();
+const user = wrap(none, {}, 'git', 'commit', '-q', '--allow-empty', '-m', 'as the user');
+if (user.status !== 0 || author() !== 'the-user <user@example.com>|the-user <user@example.com>' || !user.stderr.includes("user's own account")) {
+  fail(`without the app's files the wrapper should commit as the user and say so (${author()}) ${user.stderr}`);
+}
+// A cached token stands for one GitHub gave, so nothing here reaches the network.
+const fake = join(root, 'app');
+mkdirSync(fake);
+writeFileSync(join(fake, 'app-id.txt'), '1\n');
+writeFileSync(join(fake, 'private-key.pem'), 'not a key');
+writeFileSync(join(fake, 'cache.json'), JSON.stringify({ appId: '1', repo: 'owner/repo', token: 'fake-token', expires: new Date(Date.now() + 3600_000).toISOString(), name: 'app[bot]', email: '2+app[bot]@users.noreply.github.com' }));
+const bot = wrap(fake, {}, 'git', 'commit', '-q', '--allow-empty', '-m', 'as the app');
+const signed = 'app[bot] <2+app[bot]@users.noreply.github.com>';
+if (bot.status !== 0 || author() !== `${signed}|${signed}`) fail(`with the app's files the wrapper should commit as its bot (${author()}) ${bot.stderr}`);
+if (`${bot.stdout}${bot.stderr}${wrap(fake, {}, 'whoami').stdout}`.includes('fake-token')) fail('the wrapper printed the token');
+
+// The two paths that carry the token, tried with stand-ins that only record whether they got it. No network.
+const bin = join(root, 'bin');
+mkdirSync(bin);
+const seen = join(root, 'seen.json');
+// `gh` is a copy of node, which the preloaded script answers for; the wrapper's own node is left alone.
+copyFileSync(process.execPath, join(bin, process.platform === 'win32' ? 'gh.exe' : 'gh'));
+writeFileSync(join(root, 'fake-gh.cjs'), `if (/^gh(\\.exe)?$/i.test(require('node:path').basename(process.execPath))) {
+  require('node:fs').writeFileSync(process.env.SEEN, JSON.stringify({ token: process.env.GH_TOKEN === 'fake-token', other: 'GITHUB_TOKEN' in process.env }));
+  process.exit(0);
+}`);
+// `git push probe::x` runs git-remote-probe with the push's environment: it asks git for credentials as a push over HTTPS would.
+const ask = (host) => `printf 'protocol=https\\nhost=${host}\\n\\n' | git credential fill 2>/dev/null | grep -qx 'password=fake-token'`;
+writeFileSync(join(bin, 'git-remote-probe'), `#!/bin/sh
+{ ${ask('github.com')} && echo token || echo none
+  ${ask('example.com')} && echo token || echo none
+  git remote get-url --push origin; } > "$SEEN"
+exit 1
+`);
+chmodSync(join(bin, 'git-remote-probe'), 0o755);
+writeFileSync(join(root, 'gitconfig'), '[credential]\n\thelper = "!f() { echo username=the-user; echo password=users-own; }; f"\n');
+const pathKey = Object.keys(process.env).find((k) => k.toUpperCase() === 'PATH') ?? 'PATH';
+const probe = (...args) => {
+  rmSync(seen, { force: true });
+  const done = wrap(fake, {
+    [pathKey]: `${bin}${delimiter}${process.env[pathKey]}`, SEEN: slashed(seen), GH_TOKEN: 'someone-elses', GITHUB_TOKEN: 'someone-elses',
+    NODE_OPTIONS: `--require "${slashed(join(root, 'fake-gh.cjs'))}"`, GIT_CONFIG_GLOBAL: join(root, 'gitconfig'), GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_COUNT: '0', GIT_ASKPASS: '', SSH_ASKPASS: '',
+  }, ...args);
+  if (`${done.stdout}${done.stderr}`.includes('fake-token')) fail(`the wrapper printed the token: ${args.join(' ')}`);
+  return { ...done, seen: existsSync(seen) ? readFileSync(seen, 'utf8') : '' };
+};
+const gh = probe('gh', 'pr', 'view', '7');
+if (gh.status !== 0 || gh.seen !== '{"token":true,"other":false}') fail(`gh should get the app's token as GH_TOKEN and no GITHUB_TOKEN (${gh.seen}) ${gh.stderr}`);
+for (const origin of ['https://github.com/owner/repo.git', 'git@github.com:owner/repo.git', 'ssh://git@github.com/owner/repo.git']) {
+  git(main, 'remote', 'set-url', 'origin', origin);
+  const push = probe('git', 'push', 'probe::x', 'HEAD');
+  if (push.seen !== 'token\nnone\nhttps://github.com/owner/repo.git\n' || push.stderr.includes('agent-gh:')) {
+    fail(`with origin ${origin}, a push should have the token for github.com alone, over HTTPS (${JSON.stringify(push.seen)}) ${push.stderr}`);
+  }
+}
+git(main, 'remote', 'set-url', 'origin', 'https://github.com/owner/repo.git');
+git(main, 'config', 'url.git@github.com:.pushInsteadOf', 'https://github.com/');
+if (!probe('git', 'push', 'probe::x', 'HEAD').stderr.includes('unavailable for this push')) fail('the wrapper should warn when origin is still pushed to over SSH');
+rmSync(root, { recursive: true, force: true });
+
+rmSync(project, { recursive: true, force: true });
+
+console.log(failures ? `${failures} failure(s)` : `Git guard: ${total} hook inputs allowed or blocked as expected, and the GitHub App wrapper behaves.`);
+process.exit(failures ? 1 : 0);
