@@ -1,12 +1,14 @@
 // Writes the kit into a project for Claude Code. Managed, rewritten on every run: .claude/agent-kit/ (the code), the two
-// hook entry files and .claude/agent-gh.mjs that load it, and the guard entries of .claude/settings.json. The project's,
-// never rewritten: .claude/agent-kit.json (created when missing) and every other setting.
-import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+// hook entry files and .claude/agent-gh.mjs that load it, the guard entries of .claude/settings.json, the shared rules and
+// the agent files (see roles.mjs; one the project wrote itself is left and reported). The project's, never rewritten:
+// .claude/agent-kit.json and the project file (both created when missing) and every other setting.
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import { loadConfig } from '../../core/config.mjs';
+import { MARK, PROJECT, roleFiles } from './roles.mjs';
 
 const KIT = fileURLToPath(new URL('../../', import.meta.url));
 const FILES = ['core/agent-gh.mjs', 'core/browser-rules.mjs', 'core/config.mjs', 'core/git-rules.mjs', 'core/shell.mjs',
@@ -28,7 +30,7 @@ const json = (value) => `${JSON.stringify(value, null, 2)}\n`;
 const isGuard = (hook, guard) => [hook?.command, ...(Array.isArray(hook?.args) ? hook.args : [])]
   .some((w) => typeof w === 'string' && w.replaceAll('\\', '/').includes(`.claude/hooks/${guard}`));
 
-/** The project's settings with the two guard hooks, and everything else as it was. */
+/** The project's settings with the two guard hooks and, if it set none, worktrees starting from HEAD; all else as it was. */
 export function withGuards(settings) {
   if (!isObject(settings)) throw new Error('it is not a JSON object');
   const result = structuredClone(settings);
@@ -50,6 +52,9 @@ export function withGuards(settings) {
   if (!ours) groups.push(ours = { matcher: MATCHER, hooks: [] });
   ours.hooks.push(...GUARDS.map((guard) => ({ type: 'command', command: 'node', args: [`\${CLAUDE_PROJECT_DIR}/.claude/hooks/${guard}`], onFailure: 'block' })));
   result.hooks.PreToolUse = groups.filter((g) => g === ours || !emptied.has(g));
+  // The lead's steps count on it. A project's own value is its own.
+  result.worktree ??= {};
+  if (isObject(result.worktree)) result.worktree.baseRef ??= 'head';
   return result;
 }
 
@@ -58,6 +63,21 @@ function real(path) {
   let found = resolve(path);
   try { found = realpathSync.native(found); } catch { /* not there: compared as written */ }
   return process.platform === 'win32' ? found.toLowerCase() : found;
+}
+
+/** The project's own files under .claude/agents/ that take one of the names of the kit's agents. */
+function namesakes(target, agents) {
+  const folder = join(target, '.claude', 'agents');
+  if (!existsSync(folder)) return [];
+  const ours = new Set(agents.map((a) => join(target, a.path)));
+  return readdirSync(folder, { recursive: true })
+    .map((file) => join(folder, file))
+    .filter((path) => path.endsWith('.md') && !ours.has(path) && statSync(path).isFile())
+    .flatMap((path) => {
+      const [, head = ''] = /^\uFEFF?---\r?\n([\s\S]*?)\r?\n---/.exec(readFileSync(path, 'utf8')) ?? [];
+      const [, name] = /^name:[ \t]*["']?([\w-]+)/m.exec(head) ?? [];
+      return agents.some((a) => a.name === name) ? [{ path, name }] : [];
+    });
 }
 
 function write(path, content) {
@@ -84,6 +104,9 @@ export function sync(target) {
     throw new Error(`${settingsPath} cannot be updated (${error.message}): nothing was written`);
   }
 
+  // Composed before anything is written, so that a fault in the kit's texts leaves the project as it was.
+  const { managed, seeded } = roleFiles();
+
   const installed = join(claude, 'agent-kit');
   rmSync(installed, { recursive: true, force: true });
   for (const file of FILES) write(join(installed, file), readFileSync(join(KIT, file)));
@@ -94,6 +117,24 @@ export function sync(target) {
 
   const lines = [`agent-kit ${version} written to ${claude}`];
   const problems = [];
+  for (const file of managed) {
+    const path = join(target, file.path);
+    if (existsSync(path) && !readFileSync(path, 'utf8').includes(MARK)) {
+      problems.push(`${path} is the project's own and was left as it is, so the kit's version is not in use. To take the kit's: move what is particular to this project into ${PROJECT}, delete or rename the file, and run sync again.`);
+    } else write(path, file.content);
+  }
+  for (const { path, name } of namesakes(target, managed.filter((f) => f.name))) {
+    problems.push(`${path} is also an agent named "${name}": only one of the two is used. Rename or delete it.`);
+  }
+  for (const file of seeded) {
+    const path = join(target, file.path);
+    if (!existsSync(path)) {
+      write(path, file.content);
+      lines.push(`Created ${path}: fill it in. Until then, every change needs a human review.`);
+    } else if (/^Status: not filled in/m.test(readFileSync(path, 'utf8'))) {
+      lines.push(`${path} is not filled in: every change needs a human review.`);
+    }
+  }
   const configPath = join(claude, 'agent-kit.json');
   if (!existsSync(configPath)) {
     write(configPath, json(DEFAULT_CONFIG));

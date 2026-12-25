@@ -1,4 +1,4 @@
-// Checks `agent-kit sync`: a fresh project, a re-run, a project with its own settings and config, and that the installed
+// Checks `agent-kit sync`: a fresh project, a re-run, a project with its own settings, config and agents, and that the installed
 // guards block when their config or code is missing or broken.
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -49,6 +49,47 @@ check(hook(fresh, 'guard-browser.mjs', 'ls').status === 0, 'the installed browse
 const whoami = spawnSync(process.execPath, [join(fresh, '.claude/agent-gh.mjs'), 'whoami'], { cwd: fresh, encoding: 'utf8' });
 check(whoami.status === 0 && whoami.stdout.trim() === "the user's own account" && whoami.stderr.includes('no githubApp'), `with no app the wrapper should act as the user and say so: ${whoami.stdout}${whoami.stderr}`);
 
+// The agents, the shared rules and the project file.
+const ROLES = ['lead', 'implementer', 'code-reviewer', 'consistency-reviewer'];
+const managedFiles = ['.claude/rules/agent-kit.md', ...ROLES.map((r) => `.claude/agents/${r}.md`)];
+const projectFile = '.claude/rules/agent-kit-project.md';
+for (const role of ROLES) {
+  const text = read(fresh, `.claude/agents/${role}.md`);
+  check(text.startsWith(`---\nname: ${role}\ndescription: `), `${role}: the frontmatter should come first`);
+  check(text.includes('agent-kit: managed') && text.includes('.claude/rules/agent-kit-project.md'), `${role}: it should be marked and name the project file`);
+}
+for (const file of [...managedFiles, projectFile]) check(!/\{\{|\r/.test(read(fresh, file)), `${file}: no placeholder or CR should be left`);
+const opus = (role) => read(fresh, `.claude/agents/${role}.md`).split('\n---\n')[0].includes('\nmodel: opus');
+check(opus('code-reviewer') && opus('consistency-reviewer') && read(fresh, '.claude/agents/implementer.md').includes('\nmodel: sonnet\n'), 'reviewers and implementer should be on different models');
+check(read(fresh, '.claude/agents/code-reviewer.md').includes('## code-reviewer (<your model>)') && read(fresh, '.claude/agents/consistency-reviewer.md').includes('- Rule: <the rule broken>'), 'each reviewer should have its own report layout');
+// The rules the workflow must never lose.
+const workflow = read(fresh, '.claude/rules/agent-kit.md');
+for (const rule of ['Never commit or push to the base branch directly', 'never force-push', 'No agent approves on its own', 'When a human must review',
+  '<!-- agent -->', 'a `merge` comment', 'Status: not filled in', 'it cannot loosen one', 'Never launch Microsoft Edge']) {
+  check(workflow.includes(rule), `the shared rules should say "${rule}"`);
+}
+check(read(fresh, projectFile).includes('\nStatus: not filled in.\n') && first.stdout.includes('needs a human review'), 'a new project file should say it is not filled in');
+check(JSON.parse(read(fresh, '.claude/settings.json')).worktree.baseRef === 'head', 'worktrees should start from HEAD by default');
+// A managed file is put back; the project file is the project's.
+writeFileSync(join(fresh, '.claude/agents/lead.md'), `${read(fresh, '.claude/agents/lead.md')}edited\n`);
+const lead = read(fresh, '.claude/agents/lead.md').replace(/edited\n$/, '');
+writeFileSync(join(fresh, projectFile), 'ours\n');
+const resync = run('sync', fresh);
+check(resync.status === 0 && read(fresh, '.claude/agents/lead.md') === lead && read(fresh, projectFile) === 'ours\n' && !resync.stdout.includes('not filled in'), `sync should restore a managed file and keep the project file: ${resync.stdout}${resync.stderr}`);
+
+// A project's own agents and rules are left, and said.
+const mine = '---\nname: implementer\ndescription: mine\n---\nmine\n';
+const theirs = folder('theirs', { '.claude/agents/implementer.md': mine, '.claude/rules/agent-kit.md': 'my rules\n', '.claude/agents/other.md': '---\nname: other\n---\n' });
+const kept = run('sync', theirs);
+check(kept.status === 1 && kept.stderr.includes('implementer.md is the project') && kept.stderr.includes('agent-kit.md is the project') && !kept.stderr.includes('other.md'), `sync should say which files it left: ${kept.stderr}`);
+check(read(theirs, '.claude/agents/implementer.md') === mine && read(theirs, '.claude/rules/agent-kit.md') === 'my rules\n', "the project's own agent files should not be overwritten");
+check(read(theirs, '.claude/agents/lead.md').includes('agent-kit: managed'), 'the other agents should still be written');
+bothWired(JSON.parse(read(theirs, '.claude/settings.json')), 'a project with its own agents');
+// So is another file that takes an agent's name.
+const twin = folder('twin', { '.claude/agents/team/review.md': '---\nname: code-reviewer\n---\n' });
+const doubled = run('sync', twin);
+check(doubled.status === 1 && doubled.stderr.includes('review.md is also an agent named "code-reviewer"'), `sync should report a namesake: ${doubled.stderr}`);
+
 // A second run changes nothing, and clears what an older version left in the managed folder.
 const before = snapshot(fresh);
 writeFileSync(join(fresh, '.claude/agent-kit/core/gone.mjs'), 'old\n');
@@ -74,6 +115,8 @@ const own = folder('own', {
   'AGENTS.md': 'the project\'s\n',
 });
 check(run('sync', own).status === 0, 'sync into a project with settings should pass');
+const based = folder('based', { '.claude/settings.json': '{"worktree":{"baseRef":"fresh"}}' });
+check(run('sync', based).status === 0 && JSON.parse(read(based, '.claude/settings.json')).worktree.baseRef === 'fresh', "a project's own worktree setting should be kept");
 const merged = JSON.parse(read(own, '.claude/settings.json'));
 bothWired(merged, 'existing settings');
 check(JSON.stringify(merged.permissions) === '{"allow":["Bash(ls:*)"]}' && merged.env.X === '1' && merged.hooks.SessionStart.length === 1, 'other settings should be kept');
