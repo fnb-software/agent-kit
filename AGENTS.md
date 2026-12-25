@@ -21,11 +21,12 @@ A shared agent workflow that other projects install from git and sync into thems
 
 ## Review
 
-As in rugby-career's `AGENTS.md`, "How changes ship".
-
-- Every pull request is reviewed by a model other than the one that wrote it, each reviewer posting its own report as a comment. A change to documentation alone has one reviewer (consistency); anything else has two (correctness, and consistency), as do instructions on review, merging, git and `gh` writes or tool permissions. When in doubt, two.
+- Every pull request is reviewed by a model other than the one that wrote it, each reviewer posting its own report as a comment. A change to documentation alone has one reviewer, for correctness and these rules. Anything else has two, one for correctness and one for the rules, as do instructions on review, merging, git and `gh` writes or tool permissions. When in doubt, two.
 - Each finding, and each thing not verified or not addressed, is 🔴 **Blocking**, 🟠 **Major** or 🟡 **Minor**.
-- A human must review, and only their `merge` merges:
-  - always, a change to a guard or to what it relies on: `core/`, `adapters/`, `bin/`, `package.json`, `AGENTS.md`, or a check removed, skipped or loosened;
-  - and whenever there is doubt: a reviewer asks, a finding is dismissed or left open, something is not verified, a check fails or cannot run, or an agent made a choice its brief left open.
-- Otherwise, such as a README corrected to match the code or a stricter check, a reviewed change can be merged.
+- A human must review, and only their `merge` merges, for any one of these, judged by what the diff does:
+  - a change to a guard or to what it relies on: `core/`, `adapters/`, `bin/`, `package.json`;
+  - a change to `AGENTS.md`, `.claude/`, CI or secrets, or a check removed, skipped or loosened;
+  - a change to dependencies, the build or how the kit is published or installed;
+  - a new architectural decision, or a change to the format of a project's config;
+  - doubt: a reviewer asks, a finding is dismissed or left open, something is not verified, a check fails or cannot run, an agent made a choice its brief left open, or the user asked to see it.
+- Without any of these, such as a README corrected to match the code or a new or stricter check, a reviewed change can be merged. When unsure, it needs a human.
