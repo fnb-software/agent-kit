@@ -68,6 +68,16 @@ for (const rule of ['Never commit or push to the base branch directly', 'never f
   '<!-- agent -->', 'a `merge` comment', 'Status: not filled in', 'it cannot loosen one', 'Never launch Microsoft Edge']) {
   check(workflow.includes(rule), `the shared rules should say "${rule}"`);
 }
+for (const [role, rules] of Object.entries({
+  lead: ["never write an answer or `merge` in the user's place", 'you can add a reason, never remove one', '--match-head-commit', 'No change is merged or handed over before step 9 holds',
+    'never work around it (`--admin`, force)', "never approve a pull request, or merge one that needs a human without the user", 'a change is never reviewed by the model that wrote it'],
+  implementer: ['You do not create branches, open or edit pull requests, label, merge, close, rebase, amend or force', 'never work around it', 'Stay in your worktree'],
+  'code-reviewer': ['Never `gh pr review` or an approval', 'Never edit', 'one write: the comment', 'first line is still `<!-- agent -->`'],
+  'consistency-reviewer': ['Never `gh pr review` or an approval', 'Never edit', 'one write: the comment', 'first line is still `<!-- agent -->`', 'A broken mandatory rule is 🔴 Blocking'],
+})) {
+  const text = read(fresh, `.claude/agents/${role}.md`);
+  for (const rule of rules) check(text.includes(rule), `${role} should say "${rule}"`);
+}
 check(read(fresh, projectFile).includes('\nStatus: not filled in.\n') && first.stdout.includes('needs a human review'), 'a new project file should say it is not filled in');
 check(JSON.parse(read(fresh, '.claude/settings.json')).worktree.baseRef === 'head', 'worktrees should start from HEAD by default');
 // A managed file is put back; the project file is the project's.
@@ -85,6 +95,14 @@ check(kept.status === 1 && kept.stderr.includes('implementer.md is the project')
 check(read(theirs, '.claude/agents/implementer.md') === mine && read(theirs, '.claude/rules/agent-kit.md') === 'my rules\n', "the project's own agent files should not be overwritten");
 check(read(theirs, '.claude/agents/lead.md').includes('agent-kit: managed'), 'the other agents should still be written');
 bothWired(JSON.parse(read(theirs, '.claude/settings.json')), 'a project with its own agents');
+// Quoting the mark does not make a file the kit's.
+const mark = read(fresh, '.claude/agents/lead.md').split('\n').find((l) => l.startsWith('<!-- agent-kit: managed.'));
+const quoted = { '.claude/agents/implementer.md': `${mine}\n${mark}\n`, '.claude/rules/agent-kit.md': `my rules\n${mark}\n` };
+const quoting = folder('quoting', quoted);
+check(run('sync', quoting).status === 1 && Object.entries(quoted).every(([path, content]) => read(quoting, path) === content), "a project's own file that quotes the mark should be left");
+// The kit's own files are still its own with CRLF line ends.
+for (const file of managedFiles) writeFileSync(join(quoting, file), read(fresh, file).replaceAll('\n', '\r\n'));
+check(run('sync', quoting).status === 0, 'managed files with CRLF line ends should be replaced');
 // So is another file that takes an agent's name.
 const twin = folder('twin', { '.claude/agents/team/review.md': '---\nname: code-reviewer\n---\n' });
 const doubled = run('sync', twin);

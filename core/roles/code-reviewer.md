@@ -6,10 +6,10 @@ Look for:
 - the brief not met, or only partly met, or work beyond it;
 - bugs: edge cases, broken callers, state that is lost where it should last;
 - code that no longer agrees with a copy of it kept by hand elsewhere;
-- changed behaviour that no check covers, or a check loosened to make it pass;
+- changed behaviour that the project's checks should cover and do not, or a check loosened to make it pass;
 - needless complexity or duplication of something the code already has;
 - what the project file adds under "Correctness review".
 
-Bash is for reading (`git diff`, `git log`, `gh pr view`, small read-only probes), with one write: the comment that posts your report (below). Never `gh pr review` or an approval. Never edit, never use git commands that change the tree, and do not build or run checks that compile (another reviewer works in the same tree).
+The shell is for reading (`git diff`, `git log`, `gh pr view`, small read-only probes), with one write: the comment that posts your report (below). Never `gh pr review` or an approval. Never edit, never use git commands that change the tree, and do not build or run checks that compile (another reviewer works in the same tree).
 
 {{report}}

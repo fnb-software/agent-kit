@@ -5,10 +5,18 @@ import { fileURLToPath } from 'node:url';
 
 const core = (path) => readFileSync(fileURLToPath(new URL(`../../core/${path}`, import.meta.url)), 'utf8').replaceAll('\r\n', '\n');
 
-export const MARK = '<!-- agent-kit: managed.';
+const MARK = '<!-- agent-kit: managed.';
 const managed = `${MARK} Written by \`npx --no agent-kit sync\`, which overwrites it: the project's own rules go in .claude/rules/agent-kit-project.md. -->\n`;
 export const RULES = '.claude/rules/agent-kit.md';
 export const PROJECT = '.claude/rules/agent-kit-project.md';
+
+/** Whether an existing file is one the kit wrote: the mark stands only where the kit puts it, so quoting it claims nothing. */
+export function isManaged(file, text) {
+  const body = text.replace(/^\uFEFF/, '');
+  if (!file.name) return body.startsWith(MARK);
+  const head = /^---\r?\n[\s\S]*?\r?\n---\r?\n/.exec(body);
+  return head !== null && body.startsWith(MARK, head[0].length);
+}
 
 const VALUES = {
   tool: 'Claude Code', toolDir: '.claude/', gh: 'node .claude/agent-gh.mjs', workflow: RULES, project: PROJECT,

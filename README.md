@@ -33,11 +33,11 @@ Updates are explicit: install a newer tag, run `npx --no agent-kit sync`, review
 
 ### A project with its own agents
 
-A rules or agent file without the kit's `agent-kit: managed` comment is the project's: `sync` leaves it, names it and exits with status 1, having written everything else. Another file under `.claude/agents/` with one of the four names is reported too. To move to the kit's version, move what is particular to the project into the project file, delete or rename the old file, and run `sync` again. A file that keeps the comment is replaced, edits and all.
+A rules or agent file without the kit's `agent-kit: managed` comment where the kit writes it (first in the rules file, right after the frontmatter in an agent file) is the project's: `sync` leaves it, names it and exits with status 1, having written everything else. Another file under `.claude/agents/` with one of the four names is reported too. To move to the kit's version, move what is particular to the project into the project file, delete or rename the old file, and run `sync` again. A file that keeps the comment is replaced, edits and all.
 
 ## The shared rules and the project file
 
-Claude Code loads `.claude/rules/*.md` in every session and subagent, beside `AGENTS.md` or `CLAUDE.md`, so nothing has to be added to those. A rules section of theirs that repeats the workflow can be removed.
+Claude Code loads `.claude/rules/*.md` in every session and in the kit's agents (its built-in Explore and Plan agents do not get them, only the hooks), beside `AGENTS.md` or `CLAUDE.md`, so nothing has to be added to those. A rules section of theirs that repeats the workflow can be removed.
 
 The roles and rules are the same in every project. What differs goes in the project file, under the headings `sync` creates it with: the product, commands and checks, the full check, what a change must bring with it, what each reviewer looks for, what more needs a human, and the lead's pull request reports. It can add to the shared rules, not loosen them. A later version may ask for a new heading: its release says so.
 

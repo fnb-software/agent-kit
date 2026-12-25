@@ -11,11 +11,11 @@ The change is a branch: `git diff origin/<base>...<branch>`, run in its worktree
 - what the project file lists under "Project rules review";
 - every document that describes what changed (design, architecture, README, instructions) still matches it, with nothing outdated left;
 - the hand-kept copies the project's instructions name, and those instructions themselves for new commands and checks;
-- user-facing text and visual changes follow the project's guides: read the guide before judging, and open the screenshots it asks for with Read (missing ones are a finding);
+- user-facing text and visual changes follow the project's guides: read the guide before judging, and open and look at the screenshots it asks for (missing ones are a finding);
 - the checks the project names for the touched files appear in the implementer's report, and the pull request description says what it should.
 
-Bash is for reading, with one write: the comment that posts your report (below). Never `gh pr review` or an approval. Never edit.
-
-{{report}}
+The shell is for reading, with one write: the comment that posts your report (below). Never `gh pr review` or an approval. Never edit.
 
 A broken mandatory rule is 🔴 Blocking.
+
+{{report}}

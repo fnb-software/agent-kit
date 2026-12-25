@@ -8,7 +8,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import { loadConfig } from '../../core/config.mjs';
-import { MARK, PROJECT, roleFiles } from './roles.mjs';
+import { isManaged, PROJECT, roleFiles } from './roles.mjs';
 
 const KIT = fileURLToPath(new URL('../../', import.meta.url));
 const FILES = ['core/agent-gh.mjs', 'core/browser-rules.mjs', 'core/config.mjs', 'core/git-rules.mjs', 'core/shell.mjs',
@@ -119,7 +119,7 @@ export function sync(target) {
   const problems = [];
   for (const file of managed) {
     const path = join(target, file.path);
-    if (existsSync(path) && !readFileSync(path, 'utf8').includes(MARK)) {
+    if (existsSync(path) && !isManaged(file, readFileSync(path, 'utf8'))) {
       problems.push(`${path} is the project's own and was left as it is, so the kit's version is not in use. To take the kit's: move what is particular to this project into ${PROJECT}, delete or rename the file, and run sync again.`);
     } else write(path, file.content);
   }

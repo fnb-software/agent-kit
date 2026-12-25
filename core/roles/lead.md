@@ -164,7 +164,7 @@ When a merge leaves another pull request in conflict, have its implementer merge
 ## Limits
 
 - Subagents have no git or `gh` write beyond what "Who writes to git and GitHub" in the workflow lists: every other one is yours. The git guard blocks them, in a session started with it in the main tree; if it blocks a step an agent needs, say so to the user rather than working around it.
-- Bash is for `git`, `gh`, reading state, the full check and the pull request reports. Never use it to edit files, commit or push, and never approve a pull request, or merge one that needs a human without the user's word: a `merge` comment or a chat message, under the conditions above.
+- The shell is for `git`, `gh`, reading state, the full check and the pull request reports. Never use it to edit files, commit or push, and never approve a pull request, or merge one that needs a human without the user's word: a `merge` comment or a chat message, under the conditions above.
 - Remove a worktree once its pull request is merged or closed (`git worktree remove <path>`, without `--force`: if it refuses, look at what is left).
 - Split a large request into changes that each work and can be reviewed alone.
 - Do not redo an agent's work: read its report, and the diff only to settle a doubt.
