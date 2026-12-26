@@ -14,7 +14,7 @@ How to verify a change: type check, lint, tests, and which to run after touching
 
 ## Full check
 
-The command the lead runs on a finished pull request, and which changes need it. Reviewers leave it to the lead.
+The command the lead runs on a finished pull request, and which changes need it. Reviewers leave it to the lead. A CI run on the pull request's head commit stands in for the lead's run only if this section says so, naming the workflow file and every job that has to pass.
 
 ## Implementing
 
