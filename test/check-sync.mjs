@@ -174,6 +174,17 @@ const twin = folder('twin', { '.claude/agents/team/review.md': '---\nname: code-
 const doubled = run('sync', twin);
 check(doubled.status === 1 && doubled.stderr.includes('review.md is also an agent named "code-reviewer"'), `sync should report a namesake: ${doubled.stderr}`);
 
+// The limits of a CI run that stands in for the lead's full check: a permission, so none of them may be dropped.
+for (const limit of ['Only where the "Full check" section of the project file says that a CI run stands in for yours, and names the workflow and every job that has to pass',
+  'Only runs on the very commit you would have checked count',
+  '--commit <head>',
+  'It has passed when every job named has concluded `success` on that commit and none of them has failed there',
+  'A failed, missing or pending one does not count',
+  'A job that failed, timed out or was cancelled (a job stopped at its time limit can end as `cancelled`) is a failed one: it goes back to the implementer, and no run of your own overrides it',
+  'A pass does not count for a pull request that changes the workflow named, or a reusable workflow or action of the repository that it uses']) {
+  check(leadText.includes(limit), `the lead's CI full check should keep "${limit}"`);
+}
+
 // A second run changes nothing, and clears what an older version left in the managed folder.
 const before = snapshot(fresh);
 writeFileSync(join(fresh, '.claude/agent-kit/core/gone.mjs'), 'old\n');
