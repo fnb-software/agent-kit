@@ -180,7 +180,8 @@ for (const limit of ['Only where the "Full check" section of the project file sa
   '--commit <head>',
   'It has passed when every job named has concluded `success` on that commit and none of them has failed there',
   'A failed, missing or pending one does not count',
-  'A job that failed, timed out or was cancelled (a job stopped at its time limit can end as `cancelled`) is a failed one: it goes back to the implementer, and no run of your own overrides it',
+  'A job that failed, timed out or was cancelled (a job stopped at its time limit can end as `cancelled`), or was skipped because a job it `needs` failed in one of these ways, is a failed one: it goes back to the implementer, and no run of your own overrides it',
+  'no run on that commit, or skipped for another reason, or absent',
   'A pass does not count for a pull request that changes the workflow named, or a reusable workflow or action of the repository that it uses']) {
   check(leadText.includes(limit), `the lead's CI full check should keep "${limit}"`);
 }
