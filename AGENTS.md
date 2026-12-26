@@ -13,7 +13,7 @@ A shared agent workflow that other projects install from git and sync into thems
 
 ## Rules
 
-- `npm test` (about a minute on Windows, more on a slow or busy machine: give it a timeout of 10 minutes) before every commit; add a case for any behaviour you add or change.
+- `npm test` (about a minute on Windows, more on a slow or busy machine: give it a timeout of 10 minutes) before every commit; it warns over 60 s, and in CI fails over 120 s; add a case for any behaviour you add or change.
 - Never loosen a guard without saying so in the pull request. A guard that cannot run, load its code or read its config blocks.
 - The kit holds nothing of one project: that goes in the project's `.claude/agent-kit.json` and project file (`.claude/rules/agent-kit-project.md`), which `sync` never overwrites.
 - The texts in `core/` are permission rules: dropping or softening one is loosening a guard.
