@@ -1,4 +1,4 @@
-// Writes the kit into a project for Claude Code. Managed, rewritten on every run: .claude/agent-kit/ (the code), the two
+// Writes the kit into a project for Claude Code. Managed, rewritten on every run: .claude/agent-kit/ (the code), the
 // hook entry files and .claude/agent-gh.mjs that load it, the guard entries of .claude/settings.json, the shared rules and
 // the agent files (see roles.mjs; one the project wrote itself is left and reported). The project's, never rewritten:
 // .claude/agent-kit.json and the project file (both created when missing) and every other setting.
@@ -11,10 +11,14 @@ import { loadConfig } from '../../core/config.mjs';
 import { isManaged, PROJECT, roleFiles } from './roles.mjs';
 
 const KIT = fileURLToPath(new URL('../../', import.meta.url));
-const FILES = ['core/agent-gh.mjs', 'core/browser-rules.mjs', 'core/config.mjs', 'core/git-rules.mjs', 'core/shell.mjs',
-  'adapters/claude/guard-browser.mjs', 'adapters/claude/guard-git.mjs'];
-const GUARDS = ['guard-git.mjs', 'guard-browser.mjs'];
-const MATCHER = 'Bash|PowerShell';
+const FILES = ['core/agent-gh.mjs', 'core/browser-rules.mjs', 'core/config.mjs', 'core/git-rules.mjs', 'core/project-rules.mjs',
+  'core/shell.mjs', 'adapters/claude/guard-browser.mjs', 'adapters/claude/guard-git.mjs', 'adapters/claude/guard-project.mjs'];
+/** The hook entries of the settings: which tools each guard judges. */
+const HOOKS = [
+  { matcher: 'Bash|PowerShell', guards: ['guard-git.mjs', 'guard-browser.mjs'] },
+  { matcher: 'Bash|PowerShell|Edit|MultiEdit|Write|NotebookEdit', guards: ['guard-project.mjs'] },
+];
+const GUARDS = HOOKS.flatMap((h) => h.guards);
 const MANAGED = '// Written by `npx --no agent-kit sync`, which overwrites it: change the kit, not this file.\n';
 const DEFAULT_CONFIG = { githubApp: null, leadOnlyScripts: [] };
 
@@ -30,7 +34,7 @@ const json = (value) => `${JSON.stringify(value, null, 2)}\n`;
 const isGuard = (hook, guard) => [hook?.command, ...(Array.isArray(hook?.args) ? hook.args : [])]
   .some((w) => typeof w === 'string' && w.replaceAll('\\', '/').includes(`.claude/hooks/${guard}`));
 
-/** The project's settings with the two guard hooks and, if it set none, worktrees starting from HEAD; all else as it was. */
+/** The project's settings with the guard hooks and, if it set none, worktrees starting from HEAD; all else as it was. */
 export function withGuards(settings) {
   if (!isObject(settings)) throw new Error('it is not a JSON object');
   const result = structuredClone(settings);
@@ -48,10 +52,14 @@ export function withGuards(settings) {
     if (kept.length < group.hooks.length && !kept.length) emptied.add(group);
     group.hooks = kept;
   }
-  let ours = groups.find((g) => g.matcher === MATCHER);
-  if (!ours) groups.push(ours = { matcher: MATCHER, hooks: [] });
-  ours.hooks.push(...GUARDS.map((guard) => ({ type: 'command', command: 'node', args: [`\${CLAUDE_PROJECT_DIR}/.claude/hooks/${guard}`], onFailure: 'block' })));
-  result.hooks.PreToolUse = groups.filter((g) => g === ours || !emptied.has(g));
+  const ours = new Set();
+  for (const { matcher, guards } of HOOKS) {
+    let group = groups.find((g) => g.matcher === matcher);
+    if (!group) groups.push(group = { matcher, hooks: [] });
+    group.hooks.push(...guards.map((guard) => ({ type: 'command', command: 'node', args: [`\${CLAUDE_PROJECT_DIR}/.claude/hooks/${guard}`], onFailure: 'block' })));
+    ours.add(group);
+  }
+  result.hooks.PreToolUse = groups.filter((g) => ours.has(g) || !emptied.has(g));
   // The lead's steps count on it. A project's own value is its own.
   result.worktree ??= {};
   if (isObject(result.worktree)) result.worktree.baseRef ??= 'head';

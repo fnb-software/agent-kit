@@ -128,6 +128,12 @@ add(false, 'implementer', [`${AS_APP} git commit --amend -m x`, `${AS_APP} git -
 add(false, 'code-reviewer', [`${AS_APP} git commit -m x`, `${AS_APP} git push -u origin fix-scrum`]);
 add(false, 'Explore', [REVIEW]);
 
+// Filing an issue in another project is a write: the lead's or the main session's.
+const FILE_ISSUE = `${AS_APP} file-issue someone/other --title x --body-file -`;
+for (const agent of ['Explore', 'code-reviewer', 'consistency-reviewer', 'implementer']) add(false, agent, [FILE_ISSUE]);
+add(true, null, [FILE_ISSUE], { cwd: main });
+add(true, null, [FILE_ISSUE], { cwd: main, agentType: 'lead' });
+
 // The main session, `claude --agent lead` (which gives it an agent_type but no agent_id) included: whatever it writes, as long as
 // a commit, merge, push or gh write goes through the wrapper. Nothing else is restricted.
 for (const agent of [null, 'lead']) {
@@ -179,6 +185,8 @@ const refusal = (await run({ command: 'gh pr merge 7', cwd: main })).error;
 for (const said of [`${AS_APP} gh pr merge`, `node "${slashed(WRAPPER)}"`, 'gh pr close 7 -R owner/repo', 'outside Claude Code']) {
   if (!refusal.includes(said)) fail(`the main session's refusal should say ${said}: ${refusal}`);
 }
+const filing = (await run({ agent: 'implementer', command: `${AS_APP} file-issue someone/other --title x --body b` })).error;
+if (!filing.includes("is the lead's")) fail(`a subagent's file-issue should be told whose it is: ${filing}`);
 const unread = (await run({ command: 'gh pr comment 7 --body "unclosed', cwd: main })).error;
 if (!unread.includes('quoted heredoc')) fail(`an unreadable command's refusal should say how to pass the text: ${unread}`);
 const queue = [...cases, { allowed: false, agent: null, command: null }];
