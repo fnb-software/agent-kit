@@ -78,6 +78,11 @@ The project file may list reports to run after opening a pull request (loop step
 
 On a pull request, a label says whose turn it is: none means work in progress, `needs-human-review` or `needs-answer` means it is the user's (`needs-answer` comes off as under "Questions for the user"). So whenever a pull request that carries `needs-human-review` comes back into the loop (the base moved and the update is not clean (step 7), the user asked for changes, their `merge` could not be followed), first remove it (`gh pr edit <number> --remove-label needs-human-review`), and add it back only once the new record is posted, if a human is still needed. On issues, `needs-answer` means the same; `in-progress` and `queued` say only where its work stands ("Issue state"), `backlog` that the user has yet to decide on it ("Backlog"), and `handover` marks a handover issue ("Handover").
 
+Every `queued` or `backlog` issue carries exactly one severity label: `🔴 blocking`, `🟠 major`, or `🟡 minor`. Add it when creating or analyzing the issue, including one you created, and remove the other severity labels if necessary. An issue filed from another project is labelled only after the user asks for it to be analyzed. Create the severity labels first:
+- `gh label create "🔴 blocking" -R <repo> --force --color B60205 --description "Severity: wrong, or breaks something or a mandatory rule"`
+- `gh label create "🟠 major" -R <repo> --force --color D93F0B --description "Severity: a real problem a user or developer can hit"`
+- `gh label create "🟡 minor" -R <repo> --force --color FBCA04 --description "Severity: wording, clean-up or an unlikely edge case"`
+
 ## New issues
 
 An issue is the user's when they are its author and its body does not start with the marker. An issue another project filed is left alone until the user asks ("Only this project" in the workflow). Triage each of the user's, unless it is labelled `backlog`, as soon as you see it (at start, or from the watch; nothing happens while no session runs), in comments on it (`gh issue comment`). Triage is not a task: no branch, brief or code until the user chooses it, and triage alone never closes an issue.

@@ -35,6 +35,8 @@ Each finding, and each item not verified or not addressed, has one level, always
 - 🟠 **Major**: not blocking, but a real problem that a user of the product or a developer can hit.
 - 🟡 **Minor**: wording, clean-up or an unlikely edge case.
 
+Every `queued` or `backlog` issue carries exactly one severity label: `🔴 blocking`, `🟠 major`, or `🟡 minor`. The lead adds it when creating or analyzing the issue, and removes the other severity labels if it changes. An issue filed from another project is labelled only after the user asks for it to be analyzed.
+
 ## Problems not handled
 
 A problem found and not handled also gets its own issue, labelled `backlog`, for the user to review and decide whether to queue it. That covers a review record's "Open" and "Not addressed" items and problems noticed outside the change's scope, once the pull request is merged (by any route) or closed (closed unmerged, only for problems that also exist on the base), and any other problem a session found that no open pull request records, before it hands over. None for what an open or closed issue already covers, for a "Dismissed" item, or for a "Not verified" item unless it points to a likely real problem; closely related items share one. Each issue starts with `<!-- agent -->`, stands alone, gives the level and links its pull request, if any. A `backlog` issue is not a task: it is not triaged, offered or started, and stays open until the user decides to queue it (`backlog` becomes `queued`) or drop it (closed as not planned). Their comments on it are handled like any other.
