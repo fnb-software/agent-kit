@@ -1,12 +1,15 @@
-// Feeds sample hook inputs to the installed .claude/hooks/guard-browser.mjs and checks what it blocks. Nothing is run: no browser starts.
+// Feeds sample hook inputs to the installed browser guard and checks what it blocks: most in its adapter (hooks.mjs), the
+// rest to .claude/hooks/guard-browser.mjs run as a process, for the wiring. No browser starts.
 import { spawn, execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fixture } from './fixture.mjs';
+import { inProcess } from './hooks.mjs';
 
 const project = fixture();
 const HOOK = join(project, '.claude/hooks/guard-browser.mjs');
+const MODULE = join(project, '.claude/agent-kit/adapters/claude/guard-browser.mjs');
 const root = mkdtempSync(join(tmpdir(), 'guard-browser-'));
 const slashed = (p) => p.replaceAll('\\', '/');
 execFileSync('git', ['init', '-q', root]);
@@ -85,14 +88,23 @@ add(true, [`node -e "require('child_process').execFileSync('taskkill', ['/f', '/
 add(true, ['node flagged.mjs', `node -e "console.log(require('fs').existsSync('C:/a/chrome.exe'))"`, `node -e "require('child_process').execSync('taskkill /im chrome.exe')"`,
   `node -e "require('child_process').spawn('git'); /chrome/.test('x')"`]);
 
-const run = ({ command, tool, agent }) => new Promise((done) => {
+const inputOf = ({ command, tool, agent }) => {
+  const input = { hook_event_name: 'PreToolUse', tool_name: tool, tool_input: { command }, cwd: root };
+  return typeof command === 'string' ? JSON.stringify(agent ? { ...input, agent_id: 'a1', agent_type: agent } : input) : 'not json';
+};
+// The installed hook as Claude Code runs it: a process.
+const run = (c) => new Promise((done) => {
   const child = spawn(process.execPath, [HOOK], { stdio: ['pipe', 'ignore', 'pipe'] });
   let error = '';
   child.stderr.on('data', (d) => { error += d; });
   child.on('close', (code) => done({ code, error }));
-  const input = { hook_event_name: 'PreToolUse', tool_name: tool, tool_input: { command }, cwd: root };
-  child.stdin.end(typeof command === 'string' ? JSON.stringify(agent ? { ...input, agent_id: 'a1', agent_type: agent } : input) : 'not json');
+  child.stdin.end(inputOf(c));
 });
+// The adapter the hook loads, without the process.
+const judge = async (c) => {
+  const { status, stderr } = await inProcess(MODULE, { input: inputOf(c) });
+  return { code: status, error: stderr };
+};
 
 // Every session is judged: the main one (no agent_id) by default above, subagents too.
 cases.push({ allowed: false, command: 'msedge', tool: 'Bash', agent: 'implementer' }, { allowed: true, command: 'ls', tool: 'Bash', agent: 'Explore' },
@@ -101,10 +113,18 @@ cases.push({ allowed: false, command: 'msedge', tool: 'Bash', agent: 'implemente
 let failures = 0;
 const fail = (text) => { failures++; console.log(`FAIL ${text}`); };
 const total = cases.length;
+// The first case of each caller, tool and answer runs the hook as a process, which checks the wiring; the others judge the
+// same input in the adapter the hook loads.
+const wired = new Set();
+for (const c of cases) {
+  const kind = `${c.agent} ${c.tool} ${c.allowed}`;
+  c.spawned = c.command === null || !wired.has(kind);
+  wired.add(kind);
+}
 await Promise.all(Array.from({ length: 6 }, async () => {
   while (cases.length) {
     const c = cases.shift();
-    const { code, error } = await run(c);
+    const { code, error } = await (c.spawned ? run : judge)(c);
     if (code !== (c.allowed ? 0 : 2)) fail(`${c.tool} should be ${c.allowed ? 'allowed' : 'blocked'}: ${JSON.stringify(c.command)} (exit ${code}) ${error.trim()}`);
   }
 }));

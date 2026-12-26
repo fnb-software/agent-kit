@@ -5,6 +5,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, 
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { close, inProcess } from './hooks.mjs';
 
 const KIT = fileURLToPath(new URL('..', import.meta.url));
 const BIN = join(KIT, 'bin/agent-kit.mjs');
@@ -26,8 +27,21 @@ const run = (...args) => spawnSync(process.execPath, [BIN, ...args], { encoding:
 const read = (dir, path) => readFileSync(join(dir, path), 'utf8');
 const snapshot = (dir) => Object.fromEntries(readdirSync(dir, { recursive: true })
   .filter((f) => statSync(join(dir, f)).isFile()).sort().map((f) => [f.replaceAll('\\', '/'), read(dir, f)]));
-const hook = (dir, guard, command, extra = {}) => spawnSync(process.execPath, [join(dir, '.claude/hooks', guard)],
-  { encoding: 'utf8', input: JSON.stringify({ tool_name: 'Bash', tool_input: { command }, cwd: dir, ...extra }) });
+/** The hook answers a process has given, by `guard, event, tool, status`. */
+const spawned = new Set();
+/** An installed hook's answer: from the adapter it loads and, the first time for each guard, event, tool and answer, from
+ * the hook run as a process, which checks the wiring. `entry`: a process whatever it is, where the entry file is checked. */
+const answer = async (dir, guard, input, entry = false) => {
+  const stdin = JSON.stringify(input);
+  if (!entry) {
+    const done = await inProcess(join(dir, '.claude/agent-kit/adapters/claude', guard), { input: stdin });
+    const seen = `${guard} ${input.hook_event_name} ${input.tool_name} ${done.status}`;
+    if (spawned.has(seen)) return done;
+    spawned.add(seen);
+  }
+  return spawnSync(process.execPath, [join(dir, '.claude/hooks', guard)], { encoding: 'utf8', input: stdin });
+};
+const hook = (dir, guard, command, extra = {}, entry) => answer(dir, guard, { tool_name: 'Bash', tool_input: { command }, cwd: dir, ...extra }, entry);
 const guards = (settings, matcher = 'Bash|PowerShell', event = 'PreToolUse') => (settings.hooks?.[event] ?? []).filter((g) => g.matcher === matcher).flatMap((g) => g.hooks);
 const FILE_MATCHER = 'Bash|PowerShell|Edit|MultiEdit|Write|NotebookEdit';
 const wired = (settings, guard, matcher, event) => guards(settings, matcher, event).filter((h) => h.command === 'node' && h.args?.[0] === `\${CLAUDE_PROJECT_DIR}/.claude/hooks/${guard}` && h.onFailure === 'block' && !h.async && !h.asyncRewake).length === 1;
@@ -46,25 +60,24 @@ allWired(JSON.parse(read(fresh, '.claude/settings.json')), 'fresh project');
 const { version } = JSON.parse(readFileSync(join(KIT, 'package.json'), 'utf8'));
 check(JSON.parse(read(fresh, '.claude/agent-kit/version.json')).version === version, 'the kit version should be recorded');
 check(read(fresh, '.claude/agent-kit.json').includes('"githubApp": null'), 'a default config should be created');
-check(hook(fresh, 'guard-git.mjs', 'ls').status === 0, 'the installed git guard should let a plain command run');
-check(hook(fresh, 'guard-git.mjs', 'git push').status === 2, 'the installed git guard should block a bare push');
-check(hook(fresh, 'guard-browser.mjs', 'msedge').status === 2, 'the installed browser guard should block Edge');
-check(hook(fresh, 'guard-browser.mjs', 'ls').status === 0, 'the installed browser guard should let a plain command run');
-check(hook(fresh, 'guard-project.mjs', 'ls').status === 0 && hook(fresh, 'guard-project.mjs', 'rm /agent-kit-outside/a').status === 2, 'the installed own-project guard should block a deletion elsewhere and let a plain command run');
+check((await hook(fresh, 'guard-git.mjs', 'ls')).status === 0, 'the installed git guard should let a plain command run');
+check((await hook(fresh, 'guard-git.mjs', 'git push')).status === 2, 'the installed git guard should block a bare push');
+check((await hook(fresh, 'guard-browser.mjs', 'msedge')).status === 2, 'the installed browser guard should block Edge');
+check((await hook(fresh, 'guard-browser.mjs', 'ls')).status === 0, 'the installed browser guard should let a plain command run');
+check((await hook(fresh, 'guard-project.mjs', 'ls')).status === 0 && (await hook(fresh, 'guard-project.mjs', 'rm /agent-kit-outside/a')).status === 2, 'the installed own-project guard should block a deletion elsewhere and let a plain command run');
 const whoami = spawnSync(process.execPath, [join(fresh, '.claude/agent-gh.mjs'), 'whoami'], { cwd: fresh, encoding: 'utf8' });
 check(whoami.status === 0 && whoami.stdout.trim() === "the user's own account" && whoami.stderr.includes('no githubApp'), `with no app the wrapper should act as the user and say so: ${whoami.stdout}${whoami.stderr}`);
 
 // A skill's embedded command, as PreSkillShellCommand hands it over, is judged as a tool call is, on both shells.
-const embedded = (dir, guard, tool_name, command) => spawnSync(process.execPath, [join(dir, '.claude/hooks', guard)], { encoding: 'utf8',
-  input: JSON.stringify({ hook_event_name: 'PreSkillShellCommand', tool_name, tool_input: { command }, cwd: dir,
-    tool_use_id: 't1', command_name: 'pr-summary', command_source: 'projectSettings', invoked_by: 'claude' }) }).status;
+const embedded = async (dir, guard, tool_name, command) => (await answer(dir, guard, { hook_event_name: 'PreSkillShellCommand', tool_name, tool_input: { command }, cwd: dir,
+  tool_use_id: 't1', command_name: 'pr-summary', command_source: 'projectSettings', invoked_by: 'claude' })).status;
 for (const [guard, refused] of [['guard-git.mjs', 'git push'], ['guard-browser.mjs', 'msedge'], ['guard-project.mjs', 'rm /agent-kit-outside/a']]) {
   for (const tool of ['Bash', 'PowerShell']) {
-    check(embedded(fresh, guard, tool, refused) === 2, `${guard} should block a skill's ${tool} command: ${refused}`);
-    check(embedded(fresh, guard, tool, 'git status') === 0, `${guard} should let a skill's plain ${tool} command run`);
+    check((await embedded(fresh, guard, tool, refused)) === 2, `${guard} should block a skill's ${tool} command: ${refused}`);
+    check((await embedded(fresh, guard, tool, 'git status')) === 0, `${guard} should let a skill's plain ${tool} command run`);
   }
   // A command it cannot read blocks.
-  for (const command of [undefined, null, ['ls']]) check(embedded(fresh, guard, 'Bash', command) === 2, `${guard} should block an input without a command: ${JSON.stringify(command)}`);
+  for (const command of [undefined, null, ['ls']]) check((await embedded(fresh, guard, 'Bash', command)) === 2, `${guard} should block an input without a command: ${JSON.stringify(command)}`);
 }
 
 // The agents, the shared rules and the project file.
@@ -130,11 +143,11 @@ const listTags = leadText.split('\n').find((l) => l.startsWith('git ls-remote --
 check(listTags.includes(` https://github.com/${repository.replace(/^github:/, '')} `), `the lead should read the tags of the repository package.json names: ${listTags}`);
 check(leadText.includes(`npm install -D ${repository}#v<version>`), 'the lead should have the new tag installed from the repository package.json names');
 check(leadText.includes('`git show origin/<base>:.claude/agent-kit/version.json`'), "the lead should read the project's kit version from the fetched base");
-check(hook(fresh, 'guard-git.mjs', listTags).status === 0, "the installed git guard should let the lead's version check run");
+check((await hook(fresh, 'guard-git.mjs', listTags)).status === 0, "the installed git guard should let the lead's version check run");
 // The lead checks the tool's version against the oldest one that has the skill-command hook.
 check(leadText.includes('requires Claude Code 2.1.332 or later') && leadText.includes('run `claude --version`') && leadText.includes('`requiredMinimumVersion`'), 'the lead should check the minimum version and name the setting that enforces it');
 check(readFileSync(join(KIT, 'README.md'), 'utf8').includes('"requiredMinimumVersion": "2.1.332"'), 'README.md should state the same minimum version');
-for (const guard of ['guard-git.mjs', 'guard-project.mjs']) check(hook(fresh, guard, 'claude --version').status === 0, `${guard} should let the lead read the version`);
+for (const guard of ['guard-git.mjs', 'guard-project.mjs']) check((await hook(fresh, guard, 'claude --version')).status === 0, `${guard} should let the lead read the version`);
 // The lead names its repository in what it reads and watches, and leaves alone what another project filed.
 check(!leadText.includes('repos/{owner}/{repo}'), "the lead's gh api paths should name the repository, not the folder's");
 for (const command of ['gh issue list -R <repo> --limit 1000', 'gh pr list -R <repo> --json', 'repos/$REPO/issues/comments', 'REPO=<repo>']) check(leadText.includes(command), `the lead should run "${command}"`);
@@ -143,7 +156,7 @@ for (const listed of leadText.match(/`gh (issue|pr) list [^`]*`/g) ?? []) check(
 check(leadText.includes('any(.labels[]; .name == "queued" or .name == "in-progress" or .name == "needs-answer")'), 'the lead should keep reading an issue from another project that is queued, in progress or waiting for an answer');
 check(leadText.includes('<!-- agent-kit: filed from another project -->') && readFileSync(join(KIT, 'core/agent-gh.mjs'), 'utf8').includes("'<!-- agent-kit: filed from another project -->'"), 'the lead and the wrapper should use the same mark');
 const watch = /```bash\n(REPO=[\s\S]*?)```/.exec(leadText)?.[1] ?? '';
-for (const command of [watch, listTags]) check(command !== '' && hook(fresh, 'guard-project.mjs', command).status === 0, `the own-project guard should let the lead's commands run: ${command}`);
+for (const command of [watch, listTags]) check(command !== '' && (await hook(fresh, 'guard-project.mjs', command)).status === 0, `the own-project guard should let the lead's commands run: ${command}`);
 check(read(fresh, projectFile).includes('\nStatus: not filled in.\n') && first.stdout.includes('needs a human review'), 'a new project file should say it is not filled in');
 check(JSON.parse(read(fresh, '.claude/settings.json')).worktree.baseRef === 'head', 'worktrees should start from HEAD by default');
 // A managed file is put back; the project file is the project's.
@@ -219,8 +232,8 @@ check(JSON.stringify(merged.permissions) === '{"allow":["Bash(ls:*)"]}' && merge
 check(JSON.stringify(merged.hooks.PreToolUse.slice(0, 2)) === JSON.stringify([edits, { matcher: 'Bash', hooks: [other] }]) && merged.hooks.PreToolUse.length === 4, `other hooks should be kept, and an emptied group dropped: ${JSON.stringify(merged.hooks.PreToolUse)}`);
 check(read(own, '.claude/agent-kit.json') === config, 'an existing config should not be touched');
 check(read(own, '.claude/hooks/mine.mjs') === 'mine\n' && read(own, 'AGENTS.md') === "the project's\n", "the project's own files should not be touched");
-check(hook(own, 'guard-git.mjs', 'npm run report', { agent_id: 'a', agent_type: 'implementer' }).status === 2, "the project's lead-only script should be refused to a subagent");
-check(hook(own, 'guard-git.mjs', 'npm run report:pr', { agent_id: 'a', agent_type: 'implementer' }).status === 0, "another project's script should not be refused");
+check((await hook(own, 'guard-git.mjs', 'npm run report', { agent_id: 'a', agent_type: 'implementer' })).status === 2, "the project's lead-only script should be refused to a subagent");
+check((await hook(own, 'guard-git.mjs', 'npm run report:pr', { agent_id: 'a', agent_type: 'implementer' })).status === 0, "another project's script should not be refused");
 const text = read(own, '.claude/settings.json').replace(/\n/g, '\r\n');
 writeFileSync(join(own, '.claude/settings.json'), text);
 run('sync', own);
@@ -295,10 +308,10 @@ for (const [name, content] of Object.entries(broken)) {
   const path = join(bad, '.claude/agent-kit.json');
   if (content === null) rmSync(path); else writeFileSync(path, content);
   for (const extra of [{}, { agent_id: 'a', agent_type: 'implementer' }]) {
-    const done = hook(bad, 'guard-git.mjs', 'ls', extra);
+    const done = (await hook(bad, 'guard-git.mjs', 'ls', extra));
     check(done.status === 2 && done.stderr.includes('agent-kit.json'), `config ${name}: the git guard should block and say why (exit ${done.status}) ${done.stderr}`);
   }
-  check(hook(bad, 'guard-browser.mjs', 'msedge').status === 2, `config ${name}: the browser guard should still block Edge`);
+  check((await hook(bad, 'guard-browser.mjs', 'msedge')).status === 2, `config ${name}: the browser guard should still block Edge`);
   const wrapper = spawnSync(process.execPath, [join(bad, '.claude/agent-gh.mjs'), 'whoami'], { cwd: bad, encoding: 'utf8' });
   check(wrapper.status === 1, `config ${name}: the wrapper should stop`);
   if (content !== null) {
@@ -316,9 +329,9 @@ for (const [name, damage] of [
   const dir = folder(name.replaceAll(' ', '-'));
   run('sync', dir);
   damage(dir);
-  for (const guard of ['guard-git.mjs', 'guard-browser.mjs']) check(hook(dir, guard, 'ls').status === 2, `${name}: ${guard} should block`);
+  for (const guard of ['guard-git.mjs', 'guard-browser.mjs']) check((await hook(dir, guard, 'ls', {}, true)).status === 2, `${name}: ${guard} should block`);
   // The own-project guard reads the shared reader too.
-  check(hook(dir, 'guard-project.mjs', 'ls').status === 2, `${name}: guard-project.mjs should block`);
+  check((await hook(dir, 'guard-project.mjs', 'ls', {}, true)).status === 2, `${name}: guard-project.mjs should block`);
 }
 
 // This repository uses its own kit: its committed .claude/ is what sync writes from the sources as they are now. Sync runs on
@@ -341,6 +354,7 @@ for (const file of new Set([...Object.keys(snapshot(self)), ...inClaude('--cache
   check(lf(self, file) === lf(KIT, file), `${file} is not what sync writes: run \`node bin/agent-kit.mjs sync .\` and commit, or delete a file the kit no longer writes`);
 }
 
+close();
 rmSync(root, { recursive: true, force: true });
 console.log(failures ? `${failures} failure(s)` : `Sync: ${checks} checks passed.`);
 process.exit(failures ? 1 : 0);
