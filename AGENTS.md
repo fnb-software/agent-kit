@@ -8,6 +8,7 @@ A shared agent workflow that other projects install from git and sync into thems
 - `adapters/claude/`: Claude Code: the hook entry points around the rules, the agents' frontmatter and tool-specific lines (`roles.mjs`), and `sync.mjs`. Another tool gets a folder of its own beside it.
 - `bin/agent-kit.mjs`: the command.
 - `test/`: the checks. The guard checks sync a throwaway project and run the hooks as installed.
+- `.claude/`: the kit synced into this repository, committed. By hand, edit only `agent-kit.json`, `rules/agent-kit-project.md` and the settings in `settings.json` that `sync` leaves to a project. A new file of this repository's own there also goes in `OWN` in `test/check-sync.mjs`.
 
 ## Rules
 
@@ -18,16 +19,9 @@ A shared agent workflow that other projects install from git and sync into thems
 - A file the installed code needs is listed in `FILES` in `adapters/claude/sync.mjs`. Imports between those files are relative: the folders are copied as they are.
 - No dependencies. Node 20 or later.
 - Every change that reaches a project raises `version` in `package.json`; projects install a tag, `v<version>`.
+- After changing what `sync` writes from (`core/`, `adapters/claude/`, `version` in `package.json`), run `node bin/agent-kit.mjs sync .` and commit `.claude/` with the change: `npm test` fails while they differ. A session here runs the guards of the copy in the folder it was started in, so a synced change to them is in force there before its review.
 - Changes reach `main` through a pull request. Never commit or push to it directly, never force-push.
 
 ## Review
 
-- Every pull request is reviewed by a model other than the one that wrote it, each reviewer posting its own report as a comment. A change to documentation alone has one reviewer, for correctness and these rules. Anything else has two, one for correctness and one for the rules, as do instructions on review, merging, git and `gh` writes or tool permissions. When in doubt, two.
-- Each finding, and each thing not verified or not addressed, is 🔴 **Blocking**, 🟠 **Major** or 🟡 **Minor**.
-- A human must review, and only their `merge` merges, for any one of these, judged by what the diff does:
-  - a change to a guard or to what it relies on: `core/`, `adapters/`, `bin/`, `package.json`;
-  - a change to `AGENTS.md`, `.claude/`, CI or secrets, or a check removed, skipped or loosened;
-  - a change to dependencies, the build or how the kit is published or installed;
-  - a new architectural decision, or a change to the format of a project's config;
-  - doubt: a reviewer asks, a finding is dismissed or left open, something is not verified, a check fails or cannot run, an agent made a choice its brief left open, or the user asked to see it.
-- Without any of these, such as a README corrected to match the code or a new or stricter check, a reviewed change can be merged. When unsure, it needs a human.
+Pull requests, review, levels, problems not handled, git and GitHub writes, merging and when a human must review: `.claude/rules/agent-kit.md` (the shared workflow) and `.claude/rules/agent-kit-project.md` (this repository's part, with what more needs a human here). Both are mandatory for every session, agent and tool. Claude Code loads them by itself; with any other tool, open both before you change a file, write to git or GitHub, review or merge. The role files in `.claude/agents/` are plain instructions any tool can follow.

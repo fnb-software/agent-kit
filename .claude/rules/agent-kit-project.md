@@ -1,0 +1,49 @@
+# Project file
+
+This file is the project's: `agent-kit sync` created it and never rewrites it. It holds what the shared workflow (`.claude/rules/agent-kit.md`) and the agent roles leave to the project. `AGENTS.md` is binding too.
+
+## Product
+
+The agent kit itself: a shared agent workflow that other projects install from git and sync into themselves. Its users are those projects, with the people and agents working in them. What agents may do, the rules they follow and what a project must configure are the user's to decide.
+
+## Commands and checks
+
+After the last edit, `npm test` (about a minute), whatever was touched: it is the only check (no type check, lint or build). One part alone: `node test/check-git.mjs`, `node test/check-browser.mjs` or `node test/check-sync.mjs`.
+
+## Full check
+
+Run by the lead, never listed by a reviewer as not verified: `npm test`, for every change.
+
+## Implementing
+
+- What `AGENTS.md` ties to a change under "Rules": a test case, `FILES`, the version, the synced `.claude/`.
+- `README.md` when what it says changes: what the kit holds, setup, what `sync` writes, the config, the guards.
+- There is no app to run and no screenshot to take.
+
+## Correctness review
+
+- A guard: a command it should refuse that now passes, or an ordinary one it now refuses, in Bash and PowerShell, on Windows and elsewhere. A loosening the description does not say.
+- `sync`: a project's own file or setting overwritten or lost; a project on the previous version broken by the update (its config, settings or agents).
+
+## Project rules review
+
+- `README.md` matches what the kit does.
+- The "Rules" of `AGENTS.md`, above all: the version raised for a change that reaches a project, nothing of one project in the kit, no dependencies.
+- The texts in `core/` name a tool only through `{{...}}` placeholders.
+
+## Human review and documentation
+
+Beyond the workflow's list, a human must review:
+
+- a change to a guard or to what it relies on: `core/`, `adapters/`, `bin/`, `package.json`;
+- a change to how the kit is published or installed;
+- a new architectural decision;
+- a change to the format of a project's config.
+
+Documentation is Markdown only, and the Markdown in `core/` is not documentation: it controls permissions.
+
+## Lead
+
+- No pull request reports.
+- Queue changes that each raise the version in `package.json`: they rewrite the same files.
+- The GitHub App is `fnb-gh-agents`.

@@ -1,7 +1,7 @@
 // Checks `agent-kit sync`: a fresh project, a re-run, a project with its own settings, config and agents, and that the installed
-// guards block when their config or code is missing or broken.
+// guards block when their config or code is missing or broken. And that this repository's own .claude/ is what sync writes.
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -211,6 +211,26 @@ for (const [name, damage] of [
   run('sync', dir);
   damage(dir);
   for (const guard of ['guard-git.mjs', 'guard-browser.mjs']) check(hook(dir, guard, 'ls').status === 2, `${name}: ${guard} should block`);
+}
+
+// This repository uses its own kit: its committed .claude/ is what sync writes from the sources as they are now. Sync runs on
+// a copy of the three files that are the project's, so a managed file left behind shows too. Line ends are not compared.
+const OWN = ['.claude/settings.json', '.claude/agent-kit.json', projectFile];
+const self = folder('self');
+for (const file of OWN) if (existsSync(join(KIT, file))) cpSync(join(KIT, file), join(self, file), { recursive: true });
+const selfSync = run('sync', self);
+check(selfSync.status === 0, `sync on this repository's own config should pass: ${selfSync.stderr}`);
+const inClaude = (...which) => {
+  const listed = spawnSync('git', ['ls-files', '-z', ...which, '--', '.claude'], { cwd: KIT, encoding: 'utf8' });
+  check(listed.status === 0, `git should list this repository's .claude/: ${listed.stderr}`);
+  return (listed.stdout ?? '').split('\0').filter(Boolean);
+};
+// A file only on disk is not in a fresh clone.
+const tracked = new Set(inClaude('--cached'));
+for (const file of Object.keys(snapshot(self))) check(tracked.has(file), `${file} is not in git: \`git add\` it, or a fresh clone lacks it`);
+const lf = (dir, path) => (existsSync(join(dir, path)) ? read(dir, path).replaceAll('\r\n', '\n') : null);
+for (const file of new Set([...Object.keys(snapshot(self)), ...inClaude('--cached', '--others', '--exclude-standard')])) {
+  check(lf(self, file) === lf(KIT, file), `${file} is not what sync writes: run \`node bin/agent-kit.mjs sync .\` and commit, or delete a file the kit no longer writes`);
 }
 
 rmSync(root, { recursive: true, force: true });
