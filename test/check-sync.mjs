@@ -87,7 +87,13 @@ for (const rule of ['Never commit or push to the base branch directly', 'never f
   'Until the user asks about it', 'file-issue <owner>/<repo>', 'keeps about this project (such as its memory) and its plans',
   'Every `queued` or `backlog` issue carries exactly one severity label', 'An issue filed from another project is labelled only after the user asks for it to be analyzed',
   'The lead, or the main session without one', 'adds it when creating such an issue, when analyzing any issue',
-  'The lead, or the main session without one, also brings existing open `queued` and `backlog` issues in line at start']) {
+  'The lead, or the main session without one, also brings existing open `queued` and `backlog` issues in line at start',
+  'Every pull request is reviewed by a model other than the one that wrote it',
+  "One exception, for the reviewer subagents of Mistral Vibe (its `code-reviewer` and `consistency-reviewer`) and no others, and only while the account's plan serves no second model there",
+  "Every change they review needs a human review, and when a reviewer ran on the writer's model, the review record says so",
+  'The exception does not apply to a reviewer running in Claude Code, whichever tool wrote the change',
+  'Where the plan does serve a second model there, the verdicts of those reviewers do not count as the required review',
+  '- a Mistral Vibe reviewer reviewed it']) {
   check(workflow.includes(rule), `the shared rules should say "${rule}"`);
 }
 for (const [role, rules] of Object.entries({

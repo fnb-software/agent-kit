@@ -11,6 +11,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { roleOf } from './role.mjs';
 
 const WINDOWS = process.platform === 'win32';
 const words = (text) => new Set(text.split(/\s+/).filter(Boolean));
@@ -80,7 +81,10 @@ function shells() {
   return version === '' ? [true] : [false, true];
 }
 
-/** `{ refused }`, or the call for the rules: `{ subagent, shell }`, `{ subagent, file }`, or neither to let it pass. */
+/**
+ * `{ refused }`, or the call for the rules: `{ type, shell }`, `{ type, file }`, or neither to let it pass. `type`: null
+ * for the main session, else the subagent's role or 'unknown' (role.mjs).
+ */
 function classify(input) {
   if (!isObject(input) || input.hook_event_name !== 'pre_tool') throw new Error('not the input of a pre_tool hook');
   const { tool_name: tool, tool_input: args, cwd } = input;
@@ -90,6 +94,7 @@ function classify(input) {
   }
   // Only an explicit null is the main session: a missing field says nothing about the caller.
   const subagent = input.parent_session_id !== null;
+  const type = () => (subagent ? roleOf(input) : null);
   if (Object.hasOwn(NEVER, tool)) return { refused: `Blocked: ${tool} is not allowed here: ${NEVER[tool]}.` };
 
   if (tool === 'file_system.bash' || tool === 'process.start') {
@@ -102,18 +107,23 @@ function classify(input) {
       if (args.cwd !== undefined && args.cwd !== null && typeof args.cwd !== 'string') throw new Error('the cwd of process.start is not text');
       if (args.cwd && strip(args.cwd)) dir = resolve(cwd, path(strip(args.cwd)));
     }
-    return { subagent, shell: { command: args.command, cwd: dir, shells: shells() } };
+    return { type: type(), shell: { command: args.command, cwd: dir, shells: shells() } };
   }
   if (tool === 'file_system.write_file' || tool === 'file_system.edit') {
     const file = args.file_path ?? args.path;
     if (!text(file) || !strip(file) || (args.path !== undefined && args.path !== file)) throw new Error(`no single file path in the input of ${tool}`);
-    return { subagent, file: { path: path(strip(file)), cwd } };
+    return { type: type(), file: { path: path(strip(file)), cwd } };
   }
   if (ANY.has(tool)) return {};
   const [group, ...rest] = tool.split('.');
   const own = !rest.length || OWN_GROUPS.has(group);
   if (!subagent && (MAIN.has(tool) || !own)) return {};
   return { refused: subagent ? `Blocked: ${tool} is not open to a subagent.` : `Blocked: ${tool} is a tool these guards do not know.` };
+}
+
+/** Writes a hook's refusal. Escaped to ASCII: a shell between node and Vibe may re-encode anything else. */
+export function deny(reason) {
+  process.stdout.write(JSON.stringify({ decision: 'deny', reason }).replace(/[\u007f-\uffff]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`));
 }
 
 /** Runs one guard: `judge(call)` returns the text that refuses the call, or null. `failed` says what to do about a fault. */
@@ -125,8 +135,7 @@ export function guard(name, judge, failed = '') {
   } catch (error) {
     reason = `Blocked: the ${name} failed (${error.message}).${failed && ` ${failed}`}`;
   }
-  // Escaped to ASCII: a shell between node and Vibe may re-encode anything else.
-  if (reason) process.stdout.write(JSON.stringify({ decision: 'deny', reason }).replace(/[\u007f-\uffff]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`));
+  if (reason) deny(reason);
 }
 
 /** The first refusal of a shell command among the shells it is judged by. */

@@ -1,12 +1,20 @@
 // What a project that lists "vibe" under "tools" in .claude/agent-kit.json gets besides Claude Code's files. Managed,
 // rewritten on every run: the adapter's code under .claude/agent-kit/ (VIBE_FILES), the hook entry files under
-// .vibe/hooks/ and one marked block at the end of .vibe/hooks.toml. All else of that file and of .vibe/ is the project's.
+// .vibe/hooks/, one marked block at the end of .vibe/hooks.toml and the agent files under .vibe/agents/ (agents.mjs; one
+// the project wrote itself is left and reported). All else of that file and of .vibe/ is the project's.
 // .vibe/config.toml is not touched: nothing the guards need can be set there.
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { agentFiles, isManaged } from './agents.mjs';
 
-export const VIBE_FILES = ['adapters/vibe/guard-browser.mjs', 'adapters/vibe/guard-git.mjs', 'adapters/vibe/guard-project.mjs', 'adapters/vibe/hook.mjs'];
-const GUARDS = ['guard-git', 'guard-browser', 'guard-project'];
+export const VIBE_FILES = ['adapters/vibe/guard-browser.mjs', 'adapters/vibe/guard-git.mjs', 'adapters/vibe/guard-project.mjs', 'adapters/vibe/guard-role.mjs',
+  'adapters/vibe/hook.mjs', 'adapters/vibe/role.mjs'];
+/** The hooks: the three guards of the tool calls, and the one that records the role of who makes them. */
+const HOOKS = [
+  ...['guard-git', 'guard-browser', 'guard-project'].map((guard) => ({ guard, type: 'pre_tool', args: ' "$BASH_VERSION"' })),
+  { guard: 'guard-role', type: 'pre_agent', args: '' },
+];
+const GUARDS = HOOKS.map((h) => h.guard);
 const START = '# >>> agent-kit >>>';
 const END = '# <<< agent-kit <<<';
 const MANAGED = '// Written by `npx --no agent-kit sync`, which overwrites it: change the kit, not this file.\n';
@@ -18,14 +26,14 @@ await import('../../.claude/agent-kit/adapters/vibe/${guard}.mjs').catch((error)
   process.exit(2);
 });
 `;
-// No `match`: every tool is judged. "$BASH_VERSION" tells the guard which shell it runs in (hook.mjs).
+// No `match`: every tool is judged, and every agent recorded. "$BASH_VERSION" tells the guard which shell it runs in (hook.mjs).
 const BLOCK = [
   `${START} written by \`npx --no agent-kit sync\`, which rewrites this block: change the kit, not it.`,
-  ...GUARDS.flatMap((guard) => [
+  ...HOOKS.flatMap(({ guard, type, args }) => [
     '[[hooks]]',
     `name = "agent-kit-${guard}"`,
-    'type = "pre_tool"',
-    `command = 'node ${entryPath(guard)} "$BASH_VERSION"'`,
+    `type = "${type}"`,
+    `command = 'node ${entryPath(guard)}${args}'`,
     'strict = true',
     'timeout = 60',
     '',
@@ -125,19 +133,25 @@ export const installed = (target) => hasOurs(read(join(target, '.vibe', 'hooks.t
 
 /**
  * What to do to `.vibe/`, worked out before anything is written: throws when the project's files cannot take the hooks.
- * `wanted`: whether the project's config lists Vibe. Returns a function that does it and returns the lines to print.
+ * `wanted`: whether the project's config lists Vibe. Returns a function that does it and returns the lines to print and
+ * the `problems` the user still has to put right.
  */
 export function plan(target, wanted) {
   const hooksPath = join(target, '.vibe', 'hooks.toml');
   const before = read(hooksPath);
-  const had = hasOurs(before);
-  if (!wanted && !had) return () => [];
-  let after;
+  const entries = GUARDS.map((guard) => ({ guard, path: join(target, entryPath(guard)) }));
+  // Composed before anything is written, as Claude Code's are. The removal needs the paths only.
+  const agents = agentFiles().map((file) => ({ ...file, path: join(target, file.path) }));
+  const hooked = hasOurs(before);
+  // Without the hooks' block, a file of the kit's left behind is still removed: an agent would run unguarded.
+  const had = hooked || entries.some(({ path }) => read(path).startsWith(MANAGED.trimEnd())) || agents.some(({ path }) => isManaged(read(path)));
+  if (!wanted && !had) return () => ({ lines: [], problems: [] });
+  let after = before;
   try {
     const bom = before.startsWith('\uFEFF') ? '\uFEFF' : '';
     const body = before.slice(bom.length);
     if (wanted) after = bom + withBlock(body);
-    else {
+    else if (hooked) {
       const rest = withoutOurs(body);
       while (rest.length && !rest.at(-1).trim()) rest.pop();
       after = rest.length ? bom + [...rest, ''].join(body.includes('\r\n') ? '\r\n' : '\n') : '';
@@ -145,11 +159,22 @@ export function plan(target, wanted) {
   } catch (error) {
     throw new Error(`${hooksPath} cannot be updated (${error.message}): nothing was written`);
   }
-  const entries = GUARDS.map((guard) => ({ guard, path: join(target, entryPath(guard)) }));
   const theirs = entries.find(({ path }) => existsSync(path) && !read(path).startsWith(MANAGED.trimEnd()));
   if (wanted && theirs) throw new Error(`${theirs.path} is not the kit's, and its name is: rename it. Nothing was written`);
 
   return () => {
+    const problems = [];
+    for (const { path, content } of agents) {
+      const own = existsSync(path) && !isManaged(read(path));
+      if (!wanted) {
+        if (!own) rmSync(path, { force: true });
+      } else if (own) {
+        problems.push(`${path} is the project's own and was left as it is, so the kit's version is not in use. To take the kit's: move what is particular to this project into .claude/rules/agent-kit-project.md, delete or rename the file, and run sync again.`);
+      } else {
+        mkdirSync(dirname(path), { recursive: true });
+        writeFileSync(path, content);
+      }
+    }
     for (const { guard, path } of entries) {
       if (wanted) {
         mkdirSync(dirname(path), { recursive: true });
@@ -162,7 +187,8 @@ export function plan(target, wanted) {
         writeFileSync(hooksPath, after);
       } else rmSync(hooksPath);
     }
-    if (!wanted) return ['"tools" in .claude/agent-kit.json no longer lists "vibe": the kit\'s Vibe hooks were removed. Vibe runs unguarded in this project.'];
-    return ['Vibe: the guards run only in a session started in this folder, with the folder trusted in Vibe. Otherwise Vibe runs none of them and refuses nothing. Commit .vibe/ too.'];
+    const line = wanted ? 'Vibe: the guards run only in a session started in this folder, with the folder trusted in Vibe. Otherwise Vibe runs none of them and refuses nothing. Commit .vibe/ too.'
+      : '"tools" in .claude/agent-kit.json no longer lists "vibe": the kit\'s Vibe hooks and agents were removed. Vibe runs unguarded in this project.';
+    return { lines: [line], problems };
   };
 }
