@@ -290,8 +290,32 @@ for (const command of [
     check(sh(who, command)?.includes('only the tool itself runs'), `running the role hook should be refused: ${command} ${sh(who, command)}`);
   }
 }
-for (const command of [`cat ${hookPath}`, 'git diff HEAD -- adapters/vibe/role.mjs', 'node scripts/role.mjs']) {
+// Naming them in an ordinary command runs nothing.
+const gh = 'node .claude/agent-gh.mjs';
+const cites = "<<'REPORT'\n<!-- agent -->\n`adapters/vibe/guard-role.mjs:7`: run by node .vibe/hooks/agent-kit-guard-role.mjs\nREPORT";
+for (const command of [
+  `cat ${hookPath}`, `grep -n record ${hookPath} adapters/vibe/role.mjs`, 'git diff HEAD -- adapters/vibe/role.mjs', `git log --oneline -- ${hookPath}`,
+  'gh pr view 1 --json title --jq .title | grep guard-role.mjs', `gh pr list --search ${hookPath}`, 'node scripts/role.mjs',
+  `${gh} git commit -m "Fix guard-role.mjs"`, `${gh} git commit -m x -- ${hookPath}`, `${gh} gh pr create --title x --body "adds ${hookPath}"`,
+  `${gh} gh pr comment 1 --body-file - ${cites}`, `${gh} git commit -F - ${cites}`, `${gh} file-issue o/r --title guard-role.mjs --body-file - ${cites}`,
+  `bash -c '${gh} git commit -m guard-role.mjs'`, `git commit -F - ${cites}`, `cat > notes.txt ${cites}`,
+  `${gh} gh pr create --title x --body "$(cat ${cites}\n)"`,
+]) {
+  // git's own rules may refuse some of these: the role hook's refusal is what is checked.
+  const said = sh(here('lead', null), command);
+  check(!said?.includes('only the tool itself runs'), `this only names the hook: ${command} ${said}`);
+}
+for (const command of [`cat ${hookPath}`, `${gh} git commit -m "Fix guard-role.mjs"`, `${gh} gh pr comment 1 --body-file - ${cites}`]) {
   check(sh(here('lead', null), command) === null, `this should run: ${command} ${sh(here('lead', null), command)}`);
+}
+// The wrapper's name elsewhere in the command does not open the hook.
+for (const command of [
+  `node ${hookPath} agent-gh.mjs`, `node ${hookPath} ${gh.slice(5)} git status`, `node --import=./${hookPath} .claude/agent-gh.mjs whoami`,
+  `node -r .claude/agent-gh.mjs ${hookPath}`, `node -e "import('./.claude/agent-kit/adapters/vibe/role.mjs')" .claude/agent-gh.mjs`,
+  `bun ${hookPath} agent-gh.mjs`,
+]) {
+  check(sh(here('lead', null), command)?.includes('only the tool itself runs'), `this would run the role hook: ${command} ${sh(here('lead', null), command)}`);
+  check(sh(here('child-g', 'lead'), command) !== null, `an unknown subagent should be refused it too: ${command}`);
 }
 rmSync(records, { recursive: true });
 writeFileSync(records, 'in the way');

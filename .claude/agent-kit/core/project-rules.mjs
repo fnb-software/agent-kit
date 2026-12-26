@@ -467,7 +467,10 @@ function judgeWords(words, cmd, state) {
   const args = words.slice(n + 1);
   const inner = (text, more = {}) => judge(text, copy({ ...state, env, ...more }));
 
-  if (HOOK_ONLY) {
+  // The wrapper runs git or gh only, so a commit or a post may name a hook. Only as node's first argument: an option
+  // before it can load or run other code, and after another script it is that script's argument.
+  const wrapped = program === WRAPPER || (['node', 'nodejs'].includes(program) && name(args[0] ?? '') === WRAPPER);
+  if (HOOK_ONLY && !wrapped) {
     const named = (word) => HOOK_ONLY.test(word) || HOOK_ONLY.test(locate(word, state.dir, ps) ?? '');
     if (named(words[n]) || (RUNNERS.includes(program) && [...args, ...cmd.heredocs].some(named))) return `${words[n]} ${HOOK}`;
   }
