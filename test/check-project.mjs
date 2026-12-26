@@ -8,11 +8,13 @@ import { homedir, tmpdir } from 'node:os';
 import { basename, delimiter, dirname, join } from 'node:path';
 import { configure, fileRefusal, refusal } from '../core/project-rules.mjs';
 import { fixture } from './fixture.mjs';
+import { inProcess } from './hooks.mjs';
 
 const WINDOWS = process.platform === 'win32';
 const slashed = (p) => p.replaceAll('\\', '/');
 const project = fixture();
 const HOOK = join(project, '.claude/hooks/guard-project.mjs');
+const MODULE = join(project, '.claude/agent-kit/adapters/claude/guard-project.mjs');
 const WRAPPER = join(project, '.claude/agent-gh.mjs');
 const root = mkdtempSync(join(tmpdir(), 'guard-project-'));
 const other = join(root, 'other'); // a clone of someone else's repository, in a temporary folder
@@ -127,15 +129,21 @@ file(false, 'Edit', '~/.gitconfig');
 cases.push({ allowed: true, tool: 'Write', path: join(homedir(), '.claude/projects/hashed-name/memory/a'), transcript: join(homedir(), '.claude/projects/hashed-name/s.jsonl') });
 cases.push({ allowed: false, tool: 'Write', path: '/agent-kit-outside/a', transcript: '/agent-kit-outside/s.jsonl' });
 
-const run = ({ command, tool = 'Bash', path, cwd = project, transcript, agent, raw }) => new Promise((done) => {
+const inputOf = ({ command, tool = 'Bash', path, cwd = project, transcript, agent, raw }) => raw ?? JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: tool, cwd, transcript_path: transcript,
+  tool_input: path === undefined ? { command } : tool === 'NotebookEdit' ? { notebook_path: path } : { file_path: path }, ...(agent && { agent_id: 'a1', agent_type: agent }) });
+// The installed hook as Claude Code runs it: a process.
+const run = (c) => new Promise((done) => {
   const child = spawn(process.execPath, [HOOK], { stdio: ['pipe', 'ignore', 'pipe'] });
   let error = '';
   child.stderr.on('data', (d) => { error += d; });
   child.on('close', (code) => done({ code, error }));
-  const input = { hook_event_name: 'PreToolUse', tool_name: tool, cwd, transcript_path: transcript,
-    tool_input: path === undefined ? { command } : tool === 'NotebookEdit' ? { notebook_path: path } : { file_path: path }, ...(agent && { agent_id: 'a1', agent_type: agent }) };
-  child.stdin.end(raw ?? JSON.stringify(input));
+  child.stdin.end(inputOf(c));
 });
+// The adapter the hook loads, without the process.
+const judge = async (c) => {
+  const { status, stderr } = await inProcess(MODULE, { input: inputOf(c) });
+  return { code: status, error: stderr };
+};
 
 let failures = 0;
 let checks = 0;
@@ -152,12 +160,20 @@ for (const bad of [{ raw: 'not json' }, { tool: 'Write', command: 'x' }]) {
   check(done.code === 2 && done.error.includes('own-project guard failed') && done.error.includes('.claude/settings.json'), `a failing guard should block and say how to get on: ${done.code} ${done.error}`);
 }
 
-const queue = [...cases];
+// The first case of each tool and answer runs the hook as a process, which checks the wiring; the others judge the same
+// input in the adapter the hook loads.
+const wired = new Set();
+const queue = cases.map((c) => {
+  const kind = `${c.tool ?? 'Bash'} ${c.allowed}`;
+  const spawned = !wired.has(kind);
+  wired.add(kind);
+  return { ...c, spawned };
+});
 const total = queue.length;
 await Promise.all(Array.from({ length: 6 }, async () => {
   while (queue.length) {
     const c = queue.shift();
-    const { code, error } = await run(c);
+    const { code, error } = await (c.spawned ? run : judge)(c);
     if (code !== (c.allowed ? 0 : 2)) fail(`${c.tool ?? 'Bash'} should be ${c.allowed ? 'allowed' : 'blocked'}: ${JSON.stringify(c.command ?? c.path)}${c.cwd ? ` in ${c.cwd}` : ''} (exit ${code}) ${error.trim()}`);
   }
 }));

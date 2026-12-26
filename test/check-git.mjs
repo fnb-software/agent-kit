@@ -1,13 +1,15 @@
 // Feeds sample hook inputs to the installed .claude/hooks/guard-git.mjs, in a throwaway repository, and checks what it blocks;
 // then tries the installed .claude/agent-gh.mjs there, without the app's files and with made-up ones.
-import { spawn, spawnSync, execFileSync } from 'node:child_process';
+import { spawn, execFileSync } from 'node:child_process';
 import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { fixture } from './fixture.mjs';
+import { inProcess } from './hooks.mjs';
 
 const project = fixture();
 const HOOK = join(project, '.claude/hooks/guard-git.mjs');
+const MODULE = join(project, '.claude/agent-kit/adapters/claude/guard-git.mjs');
 const WRAPPER = join(project, '.claude/agent-gh.mjs');
 const root = mkdtempSync(join(tmpdir(), 'guard-git-'));
 const main = join(root, 'main');
@@ -169,14 +171,23 @@ for (const agent of ['code-reviewer', 'implementer']) {
   add(false, agent, [CLOSE, `${AS_APP} ${CLOSE}`, `${AS_APP} gh pr comment 7 --body $'merge\\n<!-- agent -->'`, "echo $'\\'' ; git tag v1 #'", "bash -c $'git tag \\'v1\\''", "$'git' tag v1"]);
 }
 
-const run = ({ agent, agentType, command, tool = 'Bash', cwd = tree }) => new Promise((done) => {
+const inputOf = ({ agent, agentType, command, tool = 'Bash', cwd = tree }) => {
+  const input = { hook_event_name: 'PreToolUse', tool_name: tool, tool_input: { command }, cwd };
+  return typeof command === 'string' ? JSON.stringify(agent ? { ...input, agent_id: 'a1', agent_type: agent } : { ...input, agent_type: agentType ?? undefined }) : 'not json';
+};
+// The installed hook as Claude Code runs it: a process.
+const run = (c) => new Promise((done) => {
   const child = spawn(process.execPath, [HOOK], { stdio: ['pipe', 'ignore', 'pipe'] });
   let error = '';
   child.stderr.on('data', (d) => { error += d; });
   child.on('close', (code) => done({ code, error }));
-  const input = { hook_event_name: 'PreToolUse', tool_name: tool, tool_input: { command }, cwd };
-  child.stdin.end(typeof command === 'string' ? JSON.stringify(agent ? { ...input, agent_id: 'a1', agent_type: agent } : { ...input, agent_type: agentType ?? undefined }) : 'not json');
+  child.stdin.end(inputOf(c));
 });
+// The adapter the hook loads, without the process.
+const judge = async (c) => {
+  const { status, stderr } = await inProcess(MODULE, { input: inputOf(c) });
+  return { code: status, error: stderr };
+};
 
 let failures = 0;
 const fail = (text) => { failures++; console.log(`FAIL ${text}`); };
@@ -189,12 +200,21 @@ const filing = (await run({ agent: 'implementer', command: `${AS_APP} file-issue
 if (!filing.includes("is the lead's")) fail(`a subagent's file-issue should be told whose it is: ${filing}`);
 const unread = (await run({ command: 'gh pr comment 7 --body "unclosed', cwd: main })).error;
 if (!unread.includes('quoted heredoc')) fail(`an unreadable command's refusal should say how to pass the text: ${unread}`);
-const queue = [...cases, { allowed: false, agent: null, command: null }];
-const total = queue.length;
-await Promise.all(Array.from({ length: 6 }, async () => {
-  while (queue.length) {
-    const c = queue.shift();
-    const { code, error } = await run(c);
+// The first case of each caller, tool and answer runs the hook as a process, which checks the wiring; the others judge the
+// same input in the adapter the hook loads.
+const wired = new Set();
+const table = [...cases, { allowed: false, agent: null, command: null }].map((c) => {
+  const kind = `${c.agent} ${c.agentType} ${c.tool ?? 'Bash'} ${c.allowed}`;
+  const spawned = c.command === null || !wired.has(kind);
+  wired.add(kind);
+  return { ...c, spawned };
+});
+const total = table.length;
+// Judged while the wrapper is tried below: it commits and names remotes, and no judgement here reads either.
+const judged = Promise.all(Array.from({ length: 6 }, async () => {
+  while (table.length) {
+    const c = table.shift();
+    const { code, error } = await (c.spawned ? run : judge)(c);
     if (code !== (c.allowed ? 0 : 2)) fail(`${c.agent ?? 'main session'} should be ${c.allowed ? 'allowed' : 'blocked'}: ${JSON.stringify(c.command)} (exit ${code}) ${error.trim()}`);
   }
 }));
@@ -204,14 +224,19 @@ git(main, 'remote', 'add', 'origin', 'https://github.com/owner/repo.git');
 git(main, 'config', 'user.name', 'the-user');
 git(main, 'config', 'user.email', 'user@example.com');
 git(main, 'config', 'commit.gpgsign', 'false');
-const wrap = (appDir, extra, ...args) => spawnSync(process.execPath, [WRAPPER, ...args], { cwd: tree, encoding: 'utf8', env: { ...process.env, ...extra, MY_AGENTS_APP_DIR: appDir } });
+const wrap = (appDir, extra, ...args) => new Promise((done) => {
+  const child = spawn(process.execPath, [WRAPPER, ...args], { cwd: tree, env: { ...process.env, ...extra, MY_AGENTS_APP_DIR: appDir } });
+  const out = { stdout: '', stderr: '' };
+  for (const stream of ['stdout', 'stderr']) child[stream].setEncoding('utf8').on('data', (d) => { out[stream] += d; });
+  child.on('close', (status) => done({ status, ...out }));
+});
 const none = join(root, 'no-app');
-for (const args of [['gh', 'auth', 'token'], ['gh', 'auth', 'status', '--show-token'], ['gh', 'alias', 'list'], ['gh', 'extension', 'list'], ['git', 'config', '--list'],
-  ['git', '-c', 'alias.x=!env', 'x'], ['git', 'credential', 'fill'], ['env'], ['token'], []]) {
-  if (wrap(none, {}, ...args).status !== 1) fail(`the wrapper should refuse: ${args.join(' ')}`);
-}
+await Promise.all([['gh', 'auth', 'token'], ['gh', 'auth', 'status', '--show-token'], ['gh', 'alias', 'list'], ['gh', 'extension', 'list'], ['git', 'config', '--list'],
+  ['git', '-c', 'alias.x=!env', 'x'], ['git', 'credential', 'fill'], ['env'], ['token'], []].map(async (args) => {
+  if ((await wrap(none, {}, ...args)).status !== 1) fail(`the wrapper should refuse: ${args.join(' ')}`);
+}));
 const author = () => execFileSync('git', ['-C', tree, 'log', '-1', '--format=%an <%ae>|%cn <%ce>'], { encoding: 'utf8' }).trim();
-const user = wrap(none, {}, 'git', 'commit', '-q', '--allow-empty', '-m', 'as the user');
+const user = await wrap(none, {}, 'git', 'commit', '-q', '--allow-empty', '-m', 'as the user');
 if (user.status !== 0 || author() !== 'the-user <user@example.com>|the-user <user@example.com>' || !user.stderr.includes("user's own account")) {
   fail(`without the app's files the wrapper should commit as the user and say so (${author()}) ${user.stderr}`);
 }
@@ -221,10 +246,10 @@ mkdirSync(fake);
 writeFileSync(join(fake, 'app-id.txt'), '1\n');
 writeFileSync(join(fake, 'private-key.pem'), 'not a key');
 writeFileSync(join(fake, 'cache.json'), JSON.stringify({ appId: '1', repo: 'owner/repo', token: 'fake-token', expires: new Date(Date.now() + 3600_000).toISOString(), name: 'app[bot]', email: '2+app[bot]@users.noreply.github.com' }));
-const bot = wrap(fake, {}, 'git', 'commit', '-q', '--allow-empty', '-m', 'as the app');
+const bot = await wrap(fake, {}, 'git', 'commit', '-q', '--allow-empty', '-m', 'as the app');
 const signed = 'app[bot] <2+app[bot]@users.noreply.github.com>';
 if (bot.status !== 0 || author() !== `${signed}|${signed}`) fail(`with the app's files the wrapper should commit as its bot (${author()}) ${bot.stderr}`);
-if (`${bot.stdout}${bot.stderr}${wrap(fake, {}, 'whoami').stdout}`.includes('fake-token')) fail('the wrapper printed the token');
+if (`${bot.stdout}${bot.stderr}${(await wrap(fake, {}, 'whoami')).stdout}`.includes('fake-token')) fail('the wrapper printed the token');
 
 // The two paths that carry the token, tried with stand-ins that only record whether they got it. No network.
 const bin = join(root, 'bin');
@@ -261,23 +286,23 @@ chmodSync(join(bin, 'git-remote-probe'), 0o755);
 writeFileSync(join(root, 'gitconfig'), '[credential]\n\thelper = "!f() { echo username=the-user; echo password=users-own; }; f"\n');
 const pathKey = Object.keys(process.env).find((k) => k.toUpperCase() === 'PATH') ?? 'PATH';
 let probeEnv = {};
-const probe = (...args) => {
+const probe = async (...args) => {
   rmSync(seen, { force: true });
-  const done = wrap(fake, {
+  const done = await wrap(fake, {
     [pathKey]: `${bin}${delimiter}${process.env[pathKey]}`, SEEN: slashed(seen), GH_TOKEN: 'someone-elses', GITHUB_TOKEN: 'someone-elses',
     NODE_OPTIONS: `--require "${slashed(join(root, 'fake-gh.cjs'))}"`, GIT_CONFIG_GLOBAL: join(root, 'gitconfig'), GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_COUNT: '0', GIT_ASKPASS: '', SSH_ASKPASS: '', ...probeEnv,
   }, ...args);
   if (`${done.stdout}${done.stderr}`.includes('fake-token')) fail(`the wrapper printed the token: ${args.join(' ')}`);
   return { ...done, seen: existsSync(seen) ? readFileSync(seen, 'utf8') : '' };
 };
-const gh = probe('gh', 'pr', 'view', '7');
+const gh = await probe('gh', 'pr', 'view', '7');
 if (gh.status !== 0 || gh.seen !== '{"token":true,"other":false}') fail(`gh should get the app's token as GH_TOKEN and no GITHUB_TOKEN (${gh.seen}) ${gh.stderr}`);
 // Plain addresses, then SSH aliases of github.com.
 for (const origin of ['https://github.com/owner/repo.git', 'git@github.com:owner/repo.git', 'ssh://git@github.com/owner/repo.git',
   'github.com:owner/repo.git', 'ssh://git@ssh.github.com:443/owner/repo.git', 'github.com-fnb:owner/repo.git', 'git@github.com-fnb:owner/repo.git',
   'ssh://git@github.com-fnb/owner/repo.git', 'ssh://gh-443:443/owner/repo.git']) {
   git(main, 'remote', 'set-url', 'origin', origin);
-  const push = probe('git', 'push', 'probe::x', 'HEAD');
+  const push = await probe('git', 'push', 'probe::x', 'HEAD');
   if (push.seen !== 'token\nnone\nhttps://github.com/owner/repo.git\n' || push.stderr.includes('agent-gh:')) {
     fail(`with origin ${origin}, a push should have the token for github.com alone, over HTTPS (${JSON.stringify(push.seen)}) ${push.stderr}`);
   }
@@ -285,7 +310,7 @@ for (const origin of ['https://github.com/owner/repo.git', 'git@github.com:owner
 // A push address of its own, under an alias too.
 git(main, 'remote', 'set-url', 'origin', 'https://github.com/owner/repo.git');
 git(main, 'remote', 'set-url', '--push', 'origin', 'github.com-fnb:owner/repo.git');
-const aliased = probe('git', 'push', 'probe::x', 'HEAD');
+const aliased = await probe('git', 'push', 'probe::x', 'HEAD');
 if (aliased.seen !== 'token\nnone\nhttps://github.com/owner/repo.git\n' || aliased.stderr.includes('agent-gh:')) fail(`a push address under an alias should be reached over HTTPS (${JSON.stringify(aliased.seen)}) ${aliased.stderr}`);
 git(main, 'config', '--unset', 'remote.origin.pushurl');
 
@@ -296,8 +321,8 @@ const notGithub = ['work:owner/repo.git', 'git@lookalike:owner/repo.git', 'githu
 for (const [origin, more] of [...notGithub.map((o) => [o, {}]), ['github.com-fnb:owner/repo.git', { NO_SSH: '1' }]]) {
   git(main, 'config', 'remote.origin.url', origin);
   probeEnv = more;
-  const who = probe('whoami');
-  const push = probe('git', 'push', 'probe::x', 'HEAD');
+  // Together: neither changes the repository, and only the push writes what is seen.
+  const [who, push] = await Promise.all([probe('whoami'), probe('git', 'push', 'probe::x', 'HEAD')]);
   if (who.stdout.trim() !== "the user's own account" || !who.stderr.includes('not a github.com repository') || push.seen !== `none\nnone\n${origin}\n` || !push.stderr.includes("user's own account")) {
     fail(`with origin ${origin}${more.NO_SSH ? ' and no ssh' : ''}, the app should not be used (${who.stdout.trim()}, ${JSON.stringify(push.seen)}) ${push.stderr}`);
   }
@@ -305,7 +330,8 @@ for (const [origin, more] of [...notGithub.map((o) => [o, {}]), ['github.com-fnb
 probeEnv = {};
 git(main, 'remote', 'set-url', 'origin', 'https://github.com/owner/repo.git');
 git(main, 'config', 'url.git@github.com:.pushInsteadOf', 'https://github.com/');
-if (!probe('git', 'push', 'probe::x', 'HEAD').stderr.includes('unavailable for this push')) fail('the wrapper should warn when origin is still pushed to over SSH');
+if (!(await probe('git', 'push', 'probe::x', 'HEAD')).stderr.includes('unavailable for this push')) fail('the wrapper should warn when origin is still pushed to over SSH');
+await judged;
 rmSync(root, { recursive: true, force: true });
 
 rmSync(project, { recursive: true, force: true });
