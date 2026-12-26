@@ -8,7 +8,7 @@ The agent kit itself: a shared agent workflow that other projects install from g
 
 ## Commands and checks
 
-After the last edit, `npm test` (about a minute), whatever was touched: it is the only check (no type check, lint or build). One part alone: `node test/check-git.mjs`, `node test/check-browser.mjs`, `node test/check-project.mjs` or `node test/check-sync.mjs`.
+After the last edit, `npm test` (about a minute), whatever was touched: it is the only check (no type check, lint or build). One part alone: `node test/check-git.mjs`, `node test/check-browser.mjs`, `node test/check-project.mjs`, `node test/check-sync.mjs` or `node test/check-vibe.mjs`.
 
 ## Full check
 

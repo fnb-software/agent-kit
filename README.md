@@ -1,6 +1,6 @@
 # agent-kit
 
-A shared agent workflow for projects, installed from git and synced into each one. Version 0.5.0 holds the four agent roles (`lead`, `implementer`, `code-reviewer`, `consistency-reviewer`), the rules they follow, the guard hooks and the GitHub App wrapper, for Claude Code.
+A shared agent workflow for projects, installed from git and synced into each one. Version 0.6.0 holds the four agent roles (`lead`, `implementer`, `code-reviewer`, `consistency-reviewer`), the rules they follow, the guard hooks and the GitHub App wrapper, for Claude Code. A project may also have the guards in [Mistral Vibe](#mistral-vibe).
 
 A change goes: the `lead` creates a branch and has `implementer` make it, opens the pull request, has one or two reviewers judge it, then merges it or leaves it for you. Run it with `claude --agent lead`. It needs `gh`, signed in to a GitHub repository.
 
@@ -19,7 +19,7 @@ Only you can enforce it, with [`requiredMinimumVersion`](https://code.claude.com
 In the project's root:
 
 ```sh
-npm install -D github:fnb-software/agent-kit#v0.5.0
+npm install -D github:fnb-software/agent-kit#v0.6.0
 npx --no agent-kit sync
 ```
 
@@ -61,6 +61,14 @@ With one, what agents write shows as the app, not as you. To create it:
 | `.claude/rules/agent-kit-project.md` (the project file) | the project: created when missing, never rewritten |
 | `.claude/agent-kit.json` | the project: created when missing, never rewritten |
 
+With [Vibe](#mistral-vibe) listed, also:
+
+| Path | Owner |
+| --- | --- |
+| `.claude/agent-kit/adapters/vibe/` | the kit: replaced on every run |
+| `.vibe/hooks/agent-kit-guard-git.mjs`, `agent-kit-guard-browser.mjs`, `agent-kit-guard-project.mjs` | the kit: replaced on every run |
+| the block between `# >>> agent-kit >>>` and `# <<< agent-kit <<<` in `.vibe/hooks.toml` | the kit: put right on every run and kept last; the rest of the file is the project's |
+
 Updates are explicit: nothing changes until you say so. When a session starts, the `lead` compares the project's version with the latest release tag of this repository and, when that one is newer, asks whether to update. On a yes, the update goes through a pull request that you review; start a new lead session after merging it. By hand: install the newer tag, run `npx --no agent-kit sync`, review the diff, commit.
 
 ### A project with its own agents
@@ -78,17 +86,19 @@ The roles and rules are the same in every project. What differs goes in the proj
 ```json
 {
   "githubApp": "my-agents-app",
-  "leadOnlyScripts": [{ "npmScript": "report:pr", "file": "pr-report.mjs", "name": "the pull request report" }]
+  "leadOnlyScripts": [{ "npmScript": "report:pr", "file": "pr-report.mjs", "name": "the pull request report" }],
+  "tools": ["vibe"]
 }
 ```
 
-Both keys are required, and no others are accepted.
+`githubApp` and `leadOnlyScripts` are required, `tools` is optional, and no others are accepted.
 
 - `githubApp`: the GitHub App agents write as, or `null`. Its `app-id.txt` and `private-key.pem` go in `~/.config/<app>` (or the folder in `<APP>_DIR`, such as `MY_AGENTS_APP_DIR`). With `null`, or without the files, the wrapper acts as your own account and says so.
 - `leadOnlyScripts`: scripts that write to GitHub from inside, which the git guard refuses to subagents unless given `--dry-run`. `[]` for none, which is the default: a project that has such a script must list it. Each entry has:
   - `npmScript` (required): the script's name in `package.json`, alone, without spaces (`report:pr`, not `npm run report:pr`);
   - `file` (required): the file it runs, with its extension. Only the file name is compared, not the folder;
   - `name` (optional): what the refusal calls it.
+- `tools` (optional): the agent tools the project uses beside Claude Code, which it always gets: `["vibe"]` (`"claude"` may be listed too). Without it, `sync` writes for Claude Code only. A kit older than 0.6.0 refuses the key.
 
 ### What `leadOnlyScripts` catches
 
@@ -111,11 +121,30 @@ All three judge the shell commands Claude runs, with its shell tools or Monitor,
 
 They read the command text to catch mistakes and are not a sandbox. What gets past them is listed at the top of `core/git-rules.mjs`, `core/browser-rules.mjs` and `core/project-rules.mjs`.
 
+## Mistral Vibe
+
+The guards only, in a single session: the kit writes no Vibe agents and no lead. It was written from the source of Vibe 3.2.9; another release may behave differently.
+
+To have them, add `"tools": ["vibe"]` to `.claude/agent-kit.json`, run `npx --no agent-kit sync` and commit `.vibe/` and `.claude/`. Then start Vibe **in the project's root folder** and trust that folder. Check with `/hooks` that the three `agent-kit-guard-*` hooks are listed.
+
+**Without both, there are no guards.** In an untrusted folder, or started in a subfolder, Vibe loads none of the project's hooks. A headless run in an untrusted folder warns that `.vibe/` is ignored, and carries on. Whether a start in a subfolder warns was not tested. Nothing a project holds can refuse to run there: Vibe has no such setting. A `.vibe/hooks.toml` that is not valid TOML loads no hooks either; Vibe reports that one among the session's issues. Vibe does not load `.claude/rules/` by itself: `AGENTS.md` has to send it there.
+
+In a guarded session:
+
+- The three guards judge `bash`, the background processes (`process.start`) and, for the own-project guard, `write_file` and `edit`, as they do for Claude Code.
+- Refused to everyone: typing into a running process; starting, writing to, archiving, restoring, renaming, pinning or marking as seen a session, or moving this one to another folder; Vibe's own pull request automation; any other tool of Vibe's that the guards do not know.
+- The experimental runtime is refused: a project cannot turn it off, so set `experimental_target_runtime = false` (your own `~/.vibe/config.toml`) or `VIBE_EXPERIMENTAL_TARGET_RUNTIME=false`.
+- A subagent is judged as an unknown one: with git and `gh` it only reads. It gets the shell, the file tools and a short list of others; no MCP or connector tool.
+
+What gets past, beside what the guards' own files list: MCP, connector and client tools in the main session; a hook of your own or of a plugin that runs after these and rewrites the input; an edit of `.vibe/`.
+
+Removing `"vibe"` from `tools` and running `sync` removes the hooks.
+
 ## Only its own project
 
 Agents change nothing outside the project the session was started in, and take no instructions from elsewhere. Nothing is to be configured.
 
-- **Inside**: the repository's folder and its worktrees, temporary folders, and Claude Code's own data about this project (`~/.claude/projects/<this project>/`, such as its memory) and its plans (`~/.claude/plans/`). Anything else is outside, your home folder and `~/.claude/settings.json` included.
+- **Inside**: the repository's folder and its worktrees, temporary folders, and Claude Code's own data about this project (`~/.claude/projects/<this project>/`, such as its memory) and its plans (`~/.claude/plans/`). A Vibe session has neither of those two: only the repository, its worktrees and temporary folders. Anything else is outside, your home folder and `~/.claude/settings.json` included.
 - **Refused outside**: the file tools (Edit, Write, NotebookEdit); shell file commands and redirects whose paths can be read (`rm`, `mv`, `cp`, `>`, `Remove-Item`, `Set-Content` and the like), a path through a link included; git writes; `gh` writes to another repository; `git config --global`. A push or a `gh` write goes to the `origin` repository (or the one set with `gh repo set-default`) only, not to another remote such as a fork's `upstream`. Reading stays open.
 - **Issues elsewhere**: the one write in another repository is a new issue:
 
@@ -126,7 +155,7 @@ Agents change nothing outside the project the session was started in, and take n
   It labels the issue `from-another-project`, creating the label there when missing, and writes above the text the repository it comes from (its name shows there, private or not), the kit version, the platform and the Node version. It uses a token of the app for that repository that may only write issues, so the app has to be installed there; without it, your own account files the issue, and GitHub drops the label if you may not set it.
 - **Issues from elsewhere**: the `lead` leaves an issue labelled `from-another-project` alone until you ask about it, and only lists its number.
 
-If a guard fails or is wrong, it says so and blocks: remove its entries, under `PreToolUse` and `PreSkillShellCommand`, from `.claude/settings.json` in your own editor, or install the previous version.
+If a guard fails or is wrong, it says so and blocks: in Claude Code, remove its entries, under `PreToolUse` and `PreSkillShellCommand`, from `.claude/settings.json` in your own editor, or install the previous version. In Vibe, remove its hook from `.vibe/hooks.toml`.
 
 ## Develop
 

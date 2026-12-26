@@ -2,12 +2,14 @@
 // hook entry files and .claude/agent-gh.mjs that load it, the guard entries of .claude/settings.json, the shared rules and
 // the agent files (see roles.mjs; one the project wrote itself is left and reported). The project's, never rewritten:
 // .claude/agent-kit.json and the project file (both created when missing) and every other setting.
+// A project that lists "vibe" under "tools" in its config also gets the Vibe adapter (../vibe/sync.mjs).
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import { loadConfig } from '../../core/config.mjs';
+import { installed as hasVibe, plan as planVibe, VIBE_FILES } from '../vibe/sync.mjs';
 import { isManaged, PROJECT, roleFiles } from './roles.mjs';
 
 const KIT = fileURLToPath(new URL('../../', import.meta.url));
@@ -95,6 +97,16 @@ function namesakes(target, agents) {
     });
 }
 
+/**
+ * Whether the project asks for the Vibe adapter: the only place that decides it. With a config that cannot be read, the
+ * project keeps what it has: its guards are not removed on a typo.
+ */
+function wantsVibe(target) {
+  const path = join(target, '.claude', 'agent-kit.json');
+  if (!existsSync(path)) return hasVibe(target);
+  try { return loadConfig(path).tools?.includes('vibe') ?? false; } catch { return hasVibe(target); }
+}
+
 function write(path, content) {
   mkdirSync(dirname(path), { recursive: true });
   writeFileSync(path, content);
@@ -121,16 +133,18 @@ export function sync(target) {
 
   // Composed before anything is written, so that a fault in the kit's texts leaves the project as it was.
   const { managed, seeded } = roleFiles();
+  const vibe = wantsVibe(target);
+  const writeVibe = planVibe(target, vibe);
 
   const installed = join(claude, 'agent-kit');
   rmSync(installed, { recursive: true, force: true });
-  for (const file of FILES) write(join(installed, file), readFileSync(join(KIT, file)));
+  for (const file of [...FILES, ...(vibe ? VIBE_FILES : [])]) write(join(installed, file), readFileSync(join(KIT, file)));
   write(join(installed, 'version.json'), json({ version }));
   for (const guard of GUARDS) write(join(claude, 'hooks', guard), entry(guard));
   write(join(claude, 'agent-gh.mjs'), `${MANAGED}import './agent-kit/core/agent-gh.mjs';\n`);
   if (!isDeepStrictEqual(before, settings)) write(settingsPath, json(settings));
 
-  const lines = [`agent-kit ${version} written to ${claude}`];
+  const lines = [`agent-kit ${version} written to ${claude}`, ...writeVibe()];
   const problems = [];
   for (const file of managed) {
     const path = join(target, file.path);
@@ -152,7 +166,8 @@ export function sync(target) {
   }
   const configPath = join(claude, 'agent-kit.json');
   if (!existsSync(configPath)) {
-    write(configPath, json(DEFAULT_CONFIG));
+    // A project that has the Vibe hooks already keeps listing it, or the next run would remove them.
+    write(configPath, json(vibe ? { ...DEFAULT_CONFIG, tools: ['vibe'] } : DEFAULT_CONFIG));
     lines.push(`Created ${configPath}: set githubApp and leadOnlyScripts there.`);
   }
   try { loadConfig(configPath); } catch (error) {
