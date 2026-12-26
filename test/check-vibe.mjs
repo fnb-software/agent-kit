@@ -89,17 +89,24 @@ for (const tool of ['file_system.write_file', 'file_system.edit']) {
   check(call(tool, { file_path: outside })?.includes('outside this project'), `${tool} elsewhere should be refused`);
   check(call(tool, { file_path: '~/agent-kit-outside' }) !== null, `${tool} in the home folder should be refused`);
   check(call(tool, {}) !== null && call(tool, { file_path: 'a', path: outside }) !== null, `${tool} without one clear path should be refused`);
+  // Vibe trims a path: it is judged trimmed.
+  for (const given of [` ${outside}`, `\n${outside}`, `\t${outside} `, `\x85${outside}`, `\x1f${outside}`, ' ~/agent-kit-outside']) {
+    check(call(tool, { file_path: given })?.includes('outside this project'), `${tool} elsewhere behind whitespace should be refused: ${JSON.stringify(given)}`);
+  }
+  check(call(tool, { file_path: ' a.txt\n' }) === null && call(tool, { file_path: ' \n' }) !== null, `${tool}: a padded path inside should run, a blank one not`);
 }
+check(start({ command: 'rm a', cwd: ` ${dirname(outside)} ` }) !== null, 'the folder of a background command is judged trimmed');
 if (WINDOWS) check(call('file_system.write_file', { file_path: project.replace(/^(\w):/, (_, d) => `/${d.toLowerCase()}`).replaceAll('\\', '/') + '/a' }) === null, "a Git Bash drive path inside the project should pass");
 
 // Every other tool.
 for (const tool of ['file_system.read_file', 'agents.spawn', 'self.wait', 'vibe.todo']) check(call(tool, {}) === null && call(tool, {}, SUB) === null, `${tool} should be open to every caller`);
-for (const tool of ['vibe.cron', 'vibe.compact_context', 'github.merge_pull_request']) {
+for (const tool of ['vibe.cron', 'vibe.compact_context', 'vibe.list_sessions', 'vibe.read_session', 'github.merge_pull_request']) {
   check(call(tool, {}) === null, `${tool} should be open to the main session`);
   check(call(tool, {}, SUB) !== null, `${tool} should be refused to a subagent`);
 }
 for (const tool of ['vibe.start_session', 'vibe.send_to_session', 'vibe.enter_worktree', 'vibe.move_to_project', 'vibe.set_pr_auto_merge',
-  'vibe.set_pr_auto_fix', 'vibe.something_new', 'file_system.something_new', 'process.something_new', 'agents.something_new', 'bash']) {
+  'vibe.set_pr_auto_fix', 'vibe.something_new',
+  'vibe.archive_sessions', 'vibe.restore_sessions', 'vibe.rename_session', 'vibe.pin_sessions', 'vibe.mark_sessions_seen', 'file_system.something_new', 'process.something_new', 'agents.something_new', 'bash']) {
   check(call(tool, {}) !== null, `${tool} should be refused to the main session`);
 }
 
@@ -123,7 +130,8 @@ check(call('file_system.read_file', {}, {}, { env: { VIBE_EXPERIMENTAL_TARGET_RU
 
 // The shell the command runs in decides how it is read: `del` is PowerShell's and cmd's, not bash's.
 const del = `Remove-Item ${outside}`;
-check(bash(del, {}, { shell: null }) !== null && bash(del, {}, { shell: '' }) !== null, 'under PowerShell a command is read as PowerShell');
+// PowerShell runs these hooks on Windows only.
+if (WINDOWS) check(bash(del, {}, { shell: null }) !== null && bash(del, {}, { shell: '' }) !== null, 'under PowerShell a command is read as PowerShell');
 if (WINDOWS) check(bash(del, {}, { shell: '$BASH_VERSION' }) !== null, 'under an unknown shell a command is read both ways');
 
 // Through the shells Vibe starts hooks in: the command line reaches the guard, and the answer comes back clean.

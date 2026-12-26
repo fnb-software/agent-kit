@@ -7,8 +7,7 @@
 //
 // Vibe runs these hooks only for a session started in the project's root folder, and only when that folder is trusted.
 // Otherwise it runs none, and nothing a project holds can refuse that. Also past them: a hook of the user's or of a plugin
-// that runs after these and rewrites the input, an MCP, connector or client tool in the main session, and a model that
-// gives `write_file` both `file_path` and the `path` it is renamed from, should Vibe accept that.
+// that runs after these and rewrites the input, and an MCP, connector or client tool in the main session.
 import { existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -23,14 +22,19 @@ const ANY = words(`self.wait self.sleep file_system.read_file skill.read process
   agents.list_configs agents.list agents.spawn agents.send_message agents.interrupt ui.ask_user_question
   vibe.todo vibe.web_fetch vibe.web_search vibe.unified_harness_scratchpad vibe.get_goal`);
 /** What only the main session may call. */
-const MAIN = words(`ui.ask_enable_connector vibe.cron vibe.list_sessions vibe.read_session vibe.rename_session vibe.request_answer
-  vibe.archive_sessions vibe.restore_sessions vibe.mark_sessions_seen vibe.pin_sessions vibe.create_goal vibe.update_goal
-  vibe.compact_context vibe.list_projects vibe.set_pr_archive_on_merge`);
+const MAIN = words(`ui.ask_enable_connector vibe.cron vibe.list_sessions vibe.read_session vibe.request_answer
+  vibe.create_goal vibe.update_goal vibe.compact_context vibe.list_projects vibe.set_pr_archive_on_merge`);
 /** What no caller may call, and why. */
 const NEVER = {
   'process.write': 'what is typed into a running process is not judged: put it all in one command',
   'vibe.start_session': 'another session may run without these guards',
   'vibe.send_to_session': 'another session may run without these guards',
+  // Vibe scopes these to its own "project", which for a session in none is every other session that is in none.
+  'vibe.archive_sessions': "it may change another project's sessions",
+  'vibe.restore_sessions': "it may change another project's sessions",
+  'vibe.rename_session': "it may change another project's sessions",
+  'vibe.pin_sessions': "it may change another project's sessions",
+  'vibe.mark_sessions_seen': "it may change another project's sessions",
   'vibe.move_to_project': 'the session would leave this project and its guards',
   'vibe.enter_worktree': 'the session would move to a folder that may run without these guards',
   'vibe.set_pr_auto_fix': 'Vibe would push by itself',
@@ -53,6 +57,10 @@ function experimental(input) {
   if (isObject(meta)) return meta.runtime != null && meta.runtime !== 'local';
   return existsSync(join(session, 'target', 'session.json'));
 }
+
+// Vibe trims a path before it uses it (Python's strip, which also takes \x1c to \x1f and \x85).
+const SPACE = '[\\s\\x1c-\\x1f\\x85]+';
+const strip = (value) => value.replace(new RegExp(`^${SPACE}|${SPACE}$`, 'g'), '');
 
 /** A path as Vibe's own tools read it: `~` is the home folder, and on Windows `/c/x` is `C:/x`. */
 function path(given) {
@@ -92,14 +100,14 @@ function classify(input) {
         return { refused: 'Blocked: process.start with "env" is not judged: set the variables in the command.' };
       }
       if (args.cwd !== undefined && args.cwd !== null && typeof args.cwd !== 'string') throw new Error('the cwd of process.start is not text');
-      if (args.cwd?.trim()) dir = resolve(cwd, path(args.cwd.trim()));
+      if (args.cwd && strip(args.cwd)) dir = resolve(cwd, path(strip(args.cwd)));
     }
     return { subagent, shell: { command: args.command, cwd: dir, shells: shells() } };
   }
   if (tool === 'file_system.write_file' || tool === 'file_system.edit') {
     const file = args.file_path ?? args.path;
-    if (!text(file) || (args.path !== undefined && args.path !== file)) throw new Error(`no single file path in the input of ${tool}`);
-    return { subagent, file: { path: path(file), cwd } };
+    if (!text(file) || !strip(file) || (args.path !== undefined && args.path !== file)) throw new Error(`no single file path in the input of ${tool}`);
+    return { subagent, file: { path: path(strip(file)), cwd } };
   }
   if (ANY.has(tool)) return {};
   const [group, ...rest] = tool.split('.');

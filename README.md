@@ -127,12 +127,12 @@ The guards only, in a single session: the kit writes no Vibe agents and no lead.
 
 To have them, add `"tools": ["vibe"]` to `.claude/agent-kit.json`, run `npx --no agent-kit sync` and commit `.vibe/` and `.claude/`. Then start Vibe **in the project's root folder** and trust that folder. Check with `/hooks` that the three `agent-kit-guard-*` hooks are listed.
 
-**Without both, there are no guards, and nothing says so.** In an untrusted folder, or started in a subfolder, Vibe loads none of the project's hooks. Nothing a project holds can refuse to run there: Vibe has no such setting. The same goes for a `.vibe/hooks.toml` that is not valid TOML. Vibe does not load `.claude/rules/` by itself: `AGENTS.md` has to send it there.
+**Without both, there are no guards, and nothing says so.** In an untrusted folder, or started in a subfolder, Vibe loads none of the project's hooks. Nothing a project holds can refuse to run there: Vibe has no such setting. A `.vibe/hooks.toml` that is not valid TOML loads no hooks either; Vibe reports that one among the session's issues. Vibe does not load `.claude/rules/` by itself: `AGENTS.md` has to send it there.
 
 In a guarded session:
 
 - The three guards judge `bash`, the background processes (`process.start`) and, for the own-project guard, `write_file` and `edit`, as they do for Claude Code.
-- Refused to everyone: typing into a running process; starting or writing to another session, or moving this one to another folder; Vibe's own pull request automation; any other tool of Vibe's that the guards do not know.
+- Refused to everyone: typing into a running process; starting, writing to, archiving, restoring, renaming, pinning or marking as seen a session, or moving this one to another folder; Vibe's own pull request automation; any other tool of Vibe's that the guards do not know.
 - The experimental runtime is refused: a project cannot turn it off, so set `experimental_target_runtime = false` (your own `~/.vibe/config.toml`) or `VIBE_EXPERIMENTAL_TARGET_RUNTIME=false`.
 - A subagent is judged as an unknown one: with git and `gh` it only reads. It gets the shell, the file tools and a short list of others; no MCP or connector tool.
 
@@ -144,7 +144,7 @@ Removing `"vibe"` from `tools` and running `sync` removes the hooks.
 
 Agents change nothing outside the project the session was started in, and take no instructions from elsewhere. Nothing is to be configured.
 
-- **Inside**: the repository's folder and its worktrees, temporary folders, and Claude Code's own data about this project (`~/.claude/projects/<this project>/`, such as its memory) and its plans (`~/.claude/plans/`). Anything else is outside, your home folder and `~/.claude/settings.json` included.
+- **Inside**: the repository's folder and its worktrees, temporary folders, and Claude Code's own data about this project (`~/.claude/projects/<this project>/`, such as its memory) and its plans (`~/.claude/plans/`). A Vibe session has neither of those two: only the repository, its worktrees and temporary folders. Anything else is outside, your home folder and `~/.claude/settings.json` included.
 - **Refused outside**: the file tools (Edit, Write, NotebookEdit); shell file commands and redirects whose paths can be read (`rm`, `mv`, `cp`, `>`, `Remove-Item`, `Set-Content` and the like), a path through a link included; git writes; `gh` writes to another repository; `git config --global`. A push or a `gh` write goes to the `origin` repository (or the one set with `gh repo set-default`) only, not to another remote such as a fork's `upstream`. Reading stays open.
 - **Issues elsewhere**: the one write in another repository is a new issue:
 
