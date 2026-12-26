@@ -99,6 +99,10 @@ add(false, [`git -C ${OUT} archive -o a.tar HEAD`, `git archive --output=${OUT}/
 add(false, [`cp -rt ${OUT} a`, `cp -at ${OUT} a b`, `cp -rt${OUT} a`, `install -d ${OUT}/x`, 'cd; rm x', 'cd && touch a']);
 add(true, ['cp -rt . a b', `cp -rt . ${OUT}/a`, 'install -d build/x', `install -m 644 ${OUT}/a .`, `cd && cd "${here}" && rm x`]);
 
+// A repository named without its owner, and `--` before a folder.
+add(false, ['gh repo delete --yes other', 'gh repo archive other -y', 'gh repo edit other --visibility public', `cd -- ${OUT} && rm x`, `pushd -- ${OUT} && touch a`]);
+add(true, ['gh repo archive repo -y', 'gh repo delete --yes', 'gh repo edit --visibility public', 'gh repo edit --squash-merge-commit-message pr-title', 'cd -- . && rm x']);
+
 // A session whose shell stayed in another project.
 add(true, ['ls', 'git log -1', `rm "${here}/x"`, `cd "${here}" && rm x`], { cwd: OUT });
 add(false, ['rm x', 'echo x > y', 'git commit -m x', 'mkdir a'], { cwd: OUT });

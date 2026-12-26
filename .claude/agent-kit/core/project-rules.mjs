@@ -239,7 +239,7 @@ const GH_REPOSITORY = ['pr', 'issue', 'label', 'release', 'run', 'workflow', 're
 /** The options that carry a text, which may hold an address that names no target. */
 const TEXT_VALUES = ['-b', '--body', '-t', '--title', '--subject', '-F', '--body-file', '-c', '--comment'];
 /** The options of `gh repo` whose value could read as the repository. */
-const REPO_VALUES = ['-d', '--description', '-h', '--homepage', '--visibility', '--default-branch', '--add-topic', '--remove-topic', '-b', '--branch', '-s', '--source'];
+const REPO_VALUES = ['-d', '--description', '-h', '--homepage', '--visibility', '--default-branch', '--add-topic', '--remove-topic', '-b', '--branch', '-s', '--source', '--squash-merge-commit-message'];
 const API_VALUES = ['-X', '--method', '-f', '-F', '--field', '--raw-field', '-H', '--header', '--input', '-q', '--jq', '-t', '--template', '--hostname', '--cache', '-p', '--preview'];
 
 function judgeGh(input, state, env) {
@@ -286,7 +286,9 @@ function judgeGh(input, state, env) {
   const url = ['pr', 'issue'].includes(area)
     ? positionals(after, texts).map((w) => /^https?:\/\/[^/\s]+\/([^/\s]+\/[^/\s]+)\/(pull|issues)\/\d+\S*$/.exec(w)?.[1]).find(Boolean) : undefined;
   const given = area === 'repo' && ['edit', 'delete', 'archive', 'unarchive', 'sync'].includes(action)
-    ? positionals(after, REPO_VALUES).find((w) => /^(https?:\/\/\S+|([\w.-]+\/)?[\w.-]+\/[\w.-]+)$/.test(w)) : undefined;
+    ? positionals(after, REPO_VALUES).find((w) => /^(https?:\/\/\S+|(([\w.-]+\/)?[\w.-]+\/)?[\w.-]+)$/.test(w)) : undefined;
+  // A name without its owner is a repository of the signed-in account.
+  if (given && !given.includes('/')) return [...own()].some((r) => r.split('/')[1] === given.toLowerCase()) ? null : `${given} is not this project's repository`;
   return to(url ?? given ?? named);
 }
 
@@ -428,7 +430,7 @@ function judgeWords(words, cmd, state) {
   if (program === 'git') return judgeGit(args, state, env);
   if (program === 'gh') return judgeGh(args, state, env);
   if (['cd', 'pushd', 'chdir', 'set-location', 'sl', 'push-location'].includes(program)) {
-    const target = args.find((a) => !/^(-[a-z]|\/d$)/i.test(a));
+    const target = args.find((a) => !/^(-[a-z]|--$|\/d$)/i.test(a));
     if (program === 'pushd' || program === 'push-location') state.stack.push(state.dir);
     // `cd -` and `pushd +1` go where the text does not say.
     // A bare `cd` goes home in bash; in PowerShell and cmd it stays or says where it is.
