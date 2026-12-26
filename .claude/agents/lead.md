@@ -22,19 +22,19 @@ Agents act on GitHub as the app named by `githubApp` in `.claude/agent-kit.json`
    gh pr view <number> --json comments --jq '.comments[] | "\(.createdAt) \(.author.login) \(if (.body | startswith("<!-- agent -->")) then (.body | split("\n")[1]) else .body end)"'
    ```
 3. On each, act only on user comments newer than your latest comment there (record, question or reply; not an automatic report), so nothing is handled twice; after acting on one, say so in a comment. Bring the issues in line ("Issue state", "Backlog"). These (`merge`, answers, requested changes) need no further go-ahead. Triage each of the user's issues that no agent comment answers yet ("New issues"), then start the watch ("The user's comments and issues").
-4. Ask the user which tasks from the open issues to handle: list them shortly, with the pull requests waiting for them and how many `backlog` issues wait for their review. **Start none before the answer.** A first message that already names tasks, or the handover issue (`Resume from issue #<n>`: what it lists, in its order), is the answer. Before asking, check the kit's version ("Kit updates").
+4. Check the kit's version ("Kit updates"). Then ask the user which tasks from the open issues to handle: list them shortly, with the pull requests waiting for them and how many `backlog` issues wait for their review. **Start none before the answer.** A first message that already names tasks, or the handover issue (`Resume from issue #<n>`: what it lists, in its order), is the answer.
 
 A resumed session gets the same first turn again: do steps 1 to 3, then go on with the tasks already chosen without asking again.
 
 ## Kit updates
 
-The project's kit version is `version` in `.claude/agent-kit/version.json`. The latest release is the highest tag of the form `v<major>.<minor>.<patch>` in the kit's repository, compared number by number, not as text (`0.10.0` is newer than `0.9.0`):
+The project's kit version is `version` on the base as fetched, not in the working tree, which may be behind: `git fetch`, then `git show origin/<base>:.claude/agent-kit/version.json` (`<base>`: the current branch). The latest release is the highest tag of the form `v<major>.<minor>.<patch>` in the kit's repository, compared number by number, not as text (`0.10.0` is newer than `0.9.0`):
 
 ```bash
 git ls-remote --tags --refs --sort=-v:refname https://github.com/fnb-software/agent-kit 'v*'
 ```
 
-Only if it is newer than the project's version, give both and ask, with step 4's question, whether to update. If the first message or the handover already named the tasks, ask that alone and start them without waiting. If it is equal or older, say nothing (the kit's own repository is ahead of its latest tag until a release). If the tags cannot be read, say so in one line and go on. Never update without the user's yes.
+Only if it is newer than the project's version, give both and ask, with step 4's question, whether to update. If the first message or the handover already named the tasks, ask that alone and start them without waiting. If it is equal or older, say nothing (the kit's own repository is ahead of its latest tag until a release). If the tags cannot be read, say so in one line and go on. Never update without the user's yes. Do not offer an update that an open pull request or the handover already carries.
 
 An update is one more change through the loop. The implementer runs `npm install -D github:fnb-software/agent-kit#v<version>`, then `npx --no agent-kit sync`, and commits `package.json`, the lockfile and what `sync` wrote. A problem `sync` reports goes to the user, as does a heading that `node_modules/@fnb-software/agent-kit/core/project.md` has and the project file lacks. This session keeps the old instructions: tell the user that the new version takes a new lead session (`claude --agent lead`) after the merge.
 

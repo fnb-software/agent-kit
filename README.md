@@ -39,7 +39,7 @@ A rules or agent file without the kit's `agent-kit: managed` comment where the k
 
 Claude Code loads `.claude/rules/*.md` in every session and in the kit's agents (its built-in Explore and Plan agents do not get them, only the hooks), beside `AGENTS.md` or `CLAUDE.md`, so nothing has to be added to those. A rules section of theirs that repeats the workflow can be removed.
 
-The roles and rules are the same in every project. What differs goes in the project file, under the headings `sync` creates it with: the product, commands and checks, the full check, what a change must bring with it, what each reviewer looks for, what more needs a human, and the lead's pull request reports. It can add to the shared rules, not loosen them. A later version may ask for a new heading: its release says so.
+The roles and rules are the same in every project. What differs goes in the project file, under the headings `sync` creates it with: the product, commands and checks, the full check, what a change must bring with it, what each reviewer looks for, what more needs a human, and the lead's pull request reports. It can add to the shared rules, not loosen them. A later version may ask for a new heading: on an update, the `lead` tells you which ones your project file lacks (by hand, compare with `core/project.md` in the installed package).
 
 ## `.claude/agent-kit.json`
 

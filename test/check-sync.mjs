@@ -84,7 +84,7 @@ const leadText = read(fresh, '.claude/agents/lead.md');
 const listTags = leadText.split('\n').find((l) => l.startsWith('git ls-remote --tags ')) ?? '';
 check(listTags.includes(` https://github.com/${repository.replace(/^github:/, '')} `), `the lead should read the tags of the repository package.json names: ${listTags}`);
 check(leadText.includes(`npm install -D ${repository}#v<version>`), 'the lead should have the new tag installed from the repository package.json names');
-check(leadText.includes('`.claude/agent-kit/version.json`'), "the lead should read the project's kit version");
+check(leadText.includes('`git show origin/<base>:.claude/agent-kit/version.json`'), "the lead should read the project's kit version from the fetched base");
 check(hook(fresh, 'guard-git.mjs', listTags).status === 0, "the installed git guard should let the lead's version check run");
 check(read(fresh, projectFile).includes('\nStatus: not filled in.\n') && first.stdout.includes('needs a human review'), 'a new project file should say it is not filled in');
 check(JSON.parse(read(fresh, '.claude/settings.json')).worktree.baseRef === 'head', 'worktrees should start from HEAD by default');
