@@ -8,7 +8,7 @@ A shared agent workflow that other projects install from git and sync into thems
 - `adapters/claude/`: Claude Code: the hook entry points around the rules, the agents' frontmatter and tool-specific lines (`roles.mjs`), and `sync.mjs`. Another tool gets a folder of its own beside it.
 - `bin/agent-kit.mjs`: the command.
 - `test/`: the checks. The guard checks sync a throwaway project and run the hooks as installed.
-- `.claude/`: the kit synced into this repository, committed. By hand, edit only `agent-kit.json`, `rules/agent-kit-project.md` and the settings in `settings.json` that `sync` leaves to a project.
+- `.claude/`: the kit synced into this repository, committed. By hand, edit only `agent-kit.json`, `rules/agent-kit-project.md` and the settings in `settings.json` that `sync` leaves to a project. A new file of this repository's own there also goes in `OWN` in `test/check-sync.mjs`.
 
 ## Rules
 
