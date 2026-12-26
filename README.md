@@ -1,6 +1,6 @@
 # agent-kit
 
-A shared agent workflow for projects, installed from git and synced into each one. Version 0.4.0 holds the four agent roles (`lead`, `implementer`, `code-reviewer`, `consistency-reviewer`), the rules they follow, the guard hooks and the GitHub App wrapper, for Claude Code.
+A shared agent workflow for projects, installed from git and synced into each one. Version 0.4.1 holds the four agent roles (`lead`, `implementer`, `code-reviewer`, `consistency-reviewer`), the rules they follow, the guard hooks and the GitHub App wrapper, for Claude Code.
 
 A change goes: the `lead` creates a branch and has `implementer` make it, opens the pull request, has one or two reviewers judge it, then merges it or leaves it for you. Run it with `claude --agent lead`. It needs `gh`, signed in to a GitHub repository.
 
@@ -9,7 +9,7 @@ A change goes: the `lead` creates a branch and has `implementer` make it, opens 
 In the project's root:
 
 ```sh
-npm install -D github:fnb-software/agent-kit#v0.4.0
+npm install -D github:fnb-software/agent-kit#v0.4.1
 npx --no agent-kit sync
 ```
 
@@ -36,6 +36,8 @@ With one, what agents write shows as the app, not as you. To create it:
 2. Install it on the project's repository (**Install App** on the app's page).
 3. Save its App ID in `app-id.txt` and a private key generated on its page as `private-key.pem`, both in the folder given under [`githubApp`](#claudeagent-kitjson), outside the repository.
 4. Set `githubApp` to the app's name as in its URL (`github.com/apps/<name>`), then check: `node .claude/agent-gh.mjs whoami` prints `<name>[bot]`.
+
+`origin` may be an HTTPS or SSH address of github.com, an SSH host alias included (`github.com-work:owner/repo.git`, with `HostName github.com` under `Host github.com-work` in your SSH config). The wrapper asks `ssh -G` where an alias leads, using the `ssh` on `PATH` and its usual config, not `core.sshCommand` or `GIT_SSH_COMMAND`. If it does not answer github.com (or `ssh.github.com`), for want of `ssh` or of the alias, the app is not used and the command runs as your own account, saying so. A push goes over HTTPS with the app's token, not with your SSH key; where it cannot, the wrapper says so.
 
 ## What `sync` writes
 

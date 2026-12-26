@@ -235,7 +235,18 @@ copyFileSync(process.execPath, join(bin, process.platform === 'win32' ? 'gh.exe'
 writeFileSync(join(root, 'fake-gh.cjs'), `if (/^gh(\\.exe)?$/i.test(require('node:path').basename(process.execPath))) {
   require('node:fs').writeFileSync(process.env.SEEN, JSON.stringify({ token: process.env.GH_TOKEN === 'fake-token', other: 'GITHUB_TOKEN' in process.env }));
   process.exit(0);
-}`);
+}
+// In the wrapper's own process, ssh -G is answered here: no check reads this machine's SSH config.
+const childProcess = require('node:child_process');
+const real = childProcess.spawnSync;
+const ALIASES = { 'github.com-fnb': 'github.com', 'gh-443': 'ssh.github.com', work: 'git.example.com', lookalike: 'github.com.example.net' };
+childProcess.spawnSync = (program, args, options) => {
+  if (program !== 'ssh') return real(program, args, options);
+  if (process.env.NO_SSH) return { error: new Error('spawn ssh ENOENT'), status: null, stdout: null };
+  const host = args.at(-1).split('@').at(-1);
+  return { status: 0, stdout: 'user git\\r\\nhostname ' + (ALIASES[host] || host) + '\\r\\nport 22\\r\\n' };
+};
+require('node:module').syncBuiltinESMExports();`);
 // `git push probe::x` runs git-remote-probe with the push's environment: it asks git for credentials as a push over HTTPS would.
 const ask = (host) => `printf 'protocol=https\\nhost=${host}\\n\\n' | git credential fill 2>/dev/null | grep -qx 'password=fake-token'`;
 writeFileSync(join(bin, 'git-remote-probe'), `#!/bin/sh
@@ -247,24 +258,49 @@ exit 1
 chmodSync(join(bin, 'git-remote-probe'), 0o755);
 writeFileSync(join(root, 'gitconfig'), '[credential]\n\thelper = "!f() { echo username=the-user; echo password=users-own; }; f"\n');
 const pathKey = Object.keys(process.env).find((k) => k.toUpperCase() === 'PATH') ?? 'PATH';
+let probeEnv = {};
 const probe = (...args) => {
   rmSync(seen, { force: true });
   const done = wrap(fake, {
     [pathKey]: `${bin}${delimiter}${process.env[pathKey]}`, SEEN: slashed(seen), GH_TOKEN: 'someone-elses', GITHUB_TOKEN: 'someone-elses',
-    NODE_OPTIONS: `--require "${slashed(join(root, 'fake-gh.cjs'))}"`, GIT_CONFIG_GLOBAL: join(root, 'gitconfig'), GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_COUNT: '0', GIT_ASKPASS: '', SSH_ASKPASS: '',
+    NODE_OPTIONS: `--require "${slashed(join(root, 'fake-gh.cjs'))}"`, GIT_CONFIG_GLOBAL: join(root, 'gitconfig'), GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_COUNT: '0', GIT_ASKPASS: '', SSH_ASKPASS: '', ...probeEnv,
   }, ...args);
   if (`${done.stdout}${done.stderr}`.includes('fake-token')) fail(`the wrapper printed the token: ${args.join(' ')}`);
   return { ...done, seen: existsSync(seen) ? readFileSync(seen, 'utf8') : '' };
 };
 const gh = probe('gh', 'pr', 'view', '7');
 if (gh.status !== 0 || gh.seen !== '{"token":true,"other":false}') fail(`gh should get the app's token as GH_TOKEN and no GITHUB_TOKEN (${gh.seen}) ${gh.stderr}`);
-for (const origin of ['https://github.com/owner/repo.git', 'git@github.com:owner/repo.git', 'ssh://git@github.com/owner/repo.git']) {
+// Plain addresses, then SSH aliases of github.com.
+for (const origin of ['https://github.com/owner/repo.git', 'git@github.com:owner/repo.git', 'ssh://git@github.com/owner/repo.git',
+  'github.com:owner/repo.git', 'ssh://git@ssh.github.com:443/owner/repo.git', 'github.com-fnb:owner/repo.git', 'git@github.com-fnb:owner/repo.git',
+  'ssh://git@github.com-fnb/owner/repo.git', 'ssh://gh-443:443/owner/repo.git']) {
   git(main, 'remote', 'set-url', 'origin', origin);
   const push = probe('git', 'push', 'probe::x', 'HEAD');
   if (push.seen !== 'token\nnone\nhttps://github.com/owner/repo.git\n' || push.stderr.includes('agent-gh:')) {
     fail(`with origin ${origin}, a push should have the token for github.com alone, over HTTPS (${JSON.stringify(push.seen)}) ${push.stderr}`);
   }
 }
+// A push address of its own, under an alias too.
+git(main, 'remote', 'set-url', 'origin', 'https://github.com/owner/repo.git');
+git(main, 'remote', 'set-url', '--push', 'origin', 'github.com-fnb:owner/repo.git');
+const aliased = probe('git', 'push', 'probe::x', 'HEAD');
+if (aliased.seen !== 'token\nnone\nhttps://github.com/owner/repo.git\n' || aliased.stderr.includes('agent-gh:')) fail(`a push address under an alias should be reached over HTTPS (${JSON.stringify(aliased.seen)}) ${aliased.stderr}`);
+git(main, 'config', '--unset', 'remote.origin.pushurl');
+
+// Elsewhere, or where it cannot be told: no app, no rewrite, and it says so.
+const notGithub = ['work:owner/repo.git', 'git@lookalike:owner/repo.git', 'github.com-unknown:owner/repo.git', 'github.com.example.net:owner/repo.git', 'git@notgithub.com:owner/repo.git',
+  'ssh://git@work/owner/repo.git', '-oProxyCommand=x:owner/repo.git', 'https://github.com-fnb/owner/repo.git', 'https://github.com.example.net/owner/repo.git',
+  'https://example.com/github.com/owner/repo.git', 'https://github.com@example.com/owner/repo.git'];
+for (const [origin, more] of [...notGithub.map((o) => [o, {}]), ['github.com-fnb:owner/repo.git', { NO_SSH: '1' }]]) {
+  git(main, 'config', 'remote.origin.url', origin);
+  probeEnv = more;
+  const who = probe('whoami');
+  const push = probe('git', 'push', 'probe::x', 'HEAD');
+  if (who.stdout.trim() !== "the user's own account" || !who.stderr.includes('not a github.com repository') || push.seen !== `none\nnone\n${origin}\n` || !push.stderr.includes("user's own account")) {
+    fail(`with origin ${origin}${more.NO_SSH ? ' and no ssh' : ''}, the app should not be used (${who.stdout.trim()}, ${JSON.stringify(push.seen)}) ${push.stderr}`);
+  }
+}
+probeEnv = {};
 git(main, 'remote', 'set-url', 'origin', 'https://github.com/owner/repo.git');
 git(main, 'config', 'url.git@github.com:.pushInsteadOf', 'https://github.com/');
 if (!probe('git', 'push', 'probe::x', 'HEAD').stderr.includes('unavailable for this push')) fail('the wrapper should warn when origin is still pushed to over SSH');
