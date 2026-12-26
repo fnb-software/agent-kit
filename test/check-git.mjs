@@ -110,6 +110,8 @@ implementer(false, ['git add -A', 'git commit -m x', 'git push origin master', '
 add(false, 'implementer', ['git commit -m x', "git commit -F - <<'M'\nFix\nM", 'git merge origin/master', 'git merge --abort', 'git push -u origin fix-scrum', 'git -C . commit -m x',
   `git add -A && ${AS_APP} git commit -m x && git push -u origin fix-scrum`, `${AS_APP} git commit -m x && git commit -m y`, 'bash -c "git commit -m x"', 'timeout 60 git push origin fix-scrum']);
 add(false, 'implementer', ['git commit -m x', '& git push -u origin fix-scrum'], { tool: 'PowerShell' });
+// A Monitor command is Bash's.
+add(false, 'implementer', ['git commit --dry-run', 'git log && git tag v1'], { tool: 'Monitor' });
 add(false, 'implementer', [`cd "${slashed(tree)}" && git commit -m x`]);
 for (const agent of ['code-reviewer', 'consistency-reviewer', 'implementer']) {
   add(false, agent, [COMMENT, 'gh pr comment 7 --body "<!-- agent -->\nfine"', 'gh pr comment 7 --body-file good.md', `${AS_APP} gh pr view 7 && ${COMMENT}`]);

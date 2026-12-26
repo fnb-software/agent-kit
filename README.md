@@ -1,6 +1,6 @@
 # agent-kit
 
-A shared agent workflow for projects, installed from git and synced into each one. Version 0.4.0 holds the four agent roles (`lead`, `implementer`, `code-reviewer`, `consistency-reviewer`), the rules they follow, the guard hooks and the GitHub App wrapper, for Claude Code.
+A shared agent workflow for projects, installed from git and synced into each one. Version 0.4.1 holds the four agent roles (`lead`, `implementer`, `code-reviewer`, `consistency-reviewer`), the rules they follow, the guard hooks and the GitHub App wrapper, for Claude Code.
 
 A change goes: the `lead` creates a branch and has `implementer` make it, opens the pull request, has one or two reviewers judge it, then merges it or leaves it for you. Run it with `claude --agent lead`. It needs `gh`, signed in to a GitHub repository.
 
@@ -9,7 +9,7 @@ A change goes: the `lead` creates a branch and has `implementer` make it, opens 
 In the project's root:
 
 ```sh
-npm install -D github:fnb-software/agent-kit#v0.4.0
+npm install -D github:fnb-software/agent-kit#v0.4.1
 npx --no agent-kit sync
 ```
 
@@ -43,7 +43,7 @@ With one, what agents write shows as the app, not as you. To create it:
 | --- | --- |
 | `.claude/agent-kit/` (code and `version.json`) | the kit: replaced on every run |
 | `.claude/hooks/guard-git.mjs`, `guard-browser.mjs`, `guard-project.mjs`, `.claude/agent-gh.mjs` | the kit: replaced on every run |
-| the three guard entries in `.claude/settings.json` (two under `Bash\|PowerShell`; `guard-project.mjs` also on the file tools; all `"onFailure": "block"`) | the kit: put right on every run; every other setting is kept |
+| the three guard entries in `.claude/settings.json` (two under `Bash\|PowerShell\|Monitor`; `guard-project.mjs` also on the file tools; all `"onFailure": "block"`) | the kit: put right on every run; every other setting is kept |
 | `worktree.baseRef: "head"` in `.claude/settings.json` | added when the project sets none |
 | `.claude/rules/agent-kit.md` (the shared rules), `.claude/agents/{lead,implementer,code-reviewer,consistency-reviewer}.md` | the kit: replaced on every run, unless the project wrote the file itself (below) |
 | `.claude/rules/agent-kit-project.md` (the project file) | the project: created when missing, never rewritten |
@@ -95,7 +95,7 @@ When the file is missing or wrong, the git guard blocks every shell command and 
 - **own project**: in every session, the main one and the lead included, nothing outside the project changes (below).
 - **browsers**: Microsoft Edge is never launched; Chrome, Chromium and Brave only with their own `--user-data-dir` and `--disable-sync`.
 
-They read the command text to catch mistakes and are not a sandbox. What gets past them is listed at the top of `core/git-rules.mjs`, `core/browser-rules.mjs` and `core/project-rules.mjs`.
+They judge the commands of the Bash, PowerShell and Monitor tools alike; a Monitor call that opens a WebSocket runs no command and passes. They read the command text to catch mistakes and are not a sandbox. What gets past them is listed at the top of `core/git-rules.mjs`, `core/browser-rules.mjs` and `core/project-rules.mjs`.
 
 ## Only its own project
 

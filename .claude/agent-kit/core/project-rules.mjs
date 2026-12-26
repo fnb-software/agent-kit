@@ -11,7 +11,7 @@
 // elsewhere, `robocopy` (`/MIR` deletes), `xcopy`, `Expand-Archive`, `Compress-Archive`, `Invoke-WebRequest -OutFile`,
 // `mklink`, `git fetch` in another repository (`--prune` included), `gh api graphql` and `gh api` paths outside `repos/`,
 // `gh repo create` and `fork`, `gh auth`, `config`, `gist`, `alias` and `extension`, a `git worktree add` inside another
-// project, `curl` on the GitHub API, the Monitor tool, MCP tools that write files or to GitHub, and an edit of this file.
+// project, `curl` on the GitHub API, MCP tools that write files or to GitHub, and an edit of this file.
 // It can also refuse what changes nothing: a `>` in a bash arithmetic test run from a folder outside, a file command that
 // would only print its help there, or, in another repository, a git command that only reads but is not known here as such
 // (`git branch -avv`, with its flags combined).

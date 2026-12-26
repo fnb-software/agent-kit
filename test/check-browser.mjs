@@ -85,6 +85,10 @@ add(true, [`node -e "require('child_process').execFileSync('taskkill', ['/f', '/
 add(true, ['node flagged.mjs', `node -e "console.log(require('fs').existsSync('C:/a/chrome.exe'))"`, `node -e "require('child_process').execSync('taskkill /im chrome.exe')"`,
   `node -e "require('child_process').spawn('git'); /chrome/.test('x')"`]);
 
+// A Monitor command is Bash's.
+add(false, ['msedge', `"${EDGE}" --headless`], 'Monitor');
+add(true, ['ls'], 'Monitor');
+
 const run = ({ command, tool, agent }) => new Promise((done) => {
   const child = spawn(process.execPath, [HOOK], { stdio: ['pipe', 'ignore', 'pipe'] });
   let error = '';

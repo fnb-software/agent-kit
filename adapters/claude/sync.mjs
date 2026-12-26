@@ -12,11 +12,15 @@ import { isManaged, PROJECT, roleFiles } from './roles.mjs';
 
 const KIT = fileURLToPath(new URL('../../', import.meta.url));
 const FILES = ['core/agent-gh.mjs', 'core/browser-rules.mjs', 'core/config.mjs', 'core/git-rules.mjs', 'core/project-rules.mjs',
-  'core/shell.mjs', 'adapters/claude/guard-browser.mjs', 'adapters/claude/guard-git.mjs', 'adapters/claude/guard-project.mjs'];
-/** The hook entries of the settings: which tools each guard judges. */
+  'core/shell.mjs', 'adapters/claude/guard-browser.mjs', 'adapters/claude/guard-git.mjs', 'adapters/claude/guard-project.mjs',
+  'adapters/claude/shell-input.mjs'];
+/**
+ * The hook entries of the settings: which tools each guard judges. Monitor is named: from Claude Code 2.1.314 a `Bash`
+ * matcher also runs on its commands, before that it did not.
+ */
 const HOOKS = [
-  { matcher: 'Bash|PowerShell', guards: ['guard-git.mjs', 'guard-browser.mjs'] },
-  { matcher: 'Bash|PowerShell|Edit|MultiEdit|Write|NotebookEdit', guards: ['guard-project.mjs'] },
+  { matcher: 'Bash|PowerShell|Monitor', guards: ['guard-git.mjs', 'guard-browser.mjs'] },
+  { matcher: 'Bash|PowerShell|Monitor|Edit|MultiEdit|Write|NotebookEdit', guards: ['guard-project.mjs'] },
 ];
 const GUARDS = HOOKS.flatMap((h) => h.guards);
 const MANAGED = '// Written by `npx --no agent-kit sync`, which overwrites it: change the kit, not this file.\n';

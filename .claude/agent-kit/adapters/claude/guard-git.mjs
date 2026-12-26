@@ -6,6 +6,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { loadConfig } from '../../core/config.mjs';
 import { configure, refusal } from '../../core/git-rules.mjs';
+import { shellCommand } from './shell-input.mjs';
 
 const project = (path) => fileURLToPath(new URL(`../../../${path}`, import.meta.url)); // a file of <project>/.claude/
 
@@ -13,13 +14,17 @@ const project = (path) => fileURLToPath(new URL(`../../../${path}`, import.meta.
 // is caught by the entry file, and by "onFailure": "block" in .claude/settings.json.
 try {
   const input = JSON.parse(readFileSync(0, 'utf8'));
-  configure({ config: loadConfig(project('agent-kit.json')), asApp: 'node .claude/agent-gh.mjs', script: project('agent-gh.mjs'), tool: 'Claude Code' });
-  // `claude --agent lead` also gives the main session an agent_type, so only agent_id tells a subagent.
-  const type = input.agent_id ? input.agent_type || 'unknown' : null;
-  const refused = refusal({ command: input.tool_input?.command ?? '', type, cwd: input.cwd, ps: input.tool_name === 'PowerShell' });
-  if (refused) {
-    process.stderr.write(`${refused}\n`);
-    process.exitCode = 2;
+  const shell = shellCommand(input);
+  // A WebSocket watch runs no command: there is nothing to judge, with or without a config.
+  if (shell) {
+    configure({ config: loadConfig(project('agent-kit.json')), asApp: 'node .claude/agent-gh.mjs', script: project('agent-gh.mjs'), tool: 'Claude Code' });
+    // `claude --agent lead` also gives the main session an agent_type, so only agent_id tells a subagent.
+    const type = input.agent_id ? input.agent_type || 'unknown' : null;
+    const refused = refusal({ ...shell, type, cwd: input.cwd });
+    if (refused) {
+      process.stderr.write(`${refused}\n`);
+      process.exitCode = 2;
+    }
   }
 } catch (error) {
   process.stderr.write(`Blocked: the git guard failed (${error.message}). If .claude/agent-kit.json is missing or wrong, fix it with the file tools, or, to create a missing one, run \`npm install\` then \`npx --no agent-kit sync\` in your own terminal.\n`);

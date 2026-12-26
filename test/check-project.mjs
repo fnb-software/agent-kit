@@ -127,6 +127,10 @@ file(false, 'Edit', '~/.gitconfig');
 cases.push({ allowed: true, tool: 'Write', path: join(homedir(), '.claude/projects/hashed-name/memory/a'), transcript: join(homedir(), '.claude/projects/hashed-name/s.jsonl') });
 cases.push({ allowed: false, tool: 'Write', path: '/agent-kit-outside/a', transcript: '/agent-kit-outside/s.jsonl' });
 
+// A Monitor command is Bash's.
+add(false, [`rm ${OUT}/a`, `ls; echo x > ${OUT}/a`], { tool: 'Monitor' });
+add(true, ['rm x', `cat ${OUT}/a`], { tool: 'Monitor' });
+
 const run = ({ command, tool = 'Bash', path, cwd = project, transcript, agent, raw }) => new Promise((done) => {
   const child = spawn(process.execPath, [HOOK], { stdio: ['pipe', 'ignore', 'pipe'] });
   let error = '';

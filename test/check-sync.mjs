@@ -28,11 +28,12 @@ const snapshot = (dir) => Object.fromEntries(readdirSync(dir, { recursive: true 
   .filter((f) => statSync(join(dir, f)).isFile()).sort().map((f) => [f.replaceAll('\\', '/'), read(dir, f)]));
 const hook = (dir, guard, command, extra = {}) => spawnSync(process.execPath, [join(dir, '.claude/hooks', guard)],
   { encoding: 'utf8', input: JSON.stringify({ tool_name: 'Bash', tool_input: { command }, cwd: dir, ...extra }) });
-const guards = (settings, matcher = 'Bash|PowerShell') => (settings.hooks?.PreToolUse ?? []).filter((g) => g.matcher === matcher).flatMap((g) => g.hooks);
-const FILE_MATCHER = 'Bash|PowerShell|Edit|MultiEdit|Write|NotebookEdit';
+const SHELL_MATCHER = 'Bash|PowerShell|Monitor';
+const guards = (settings, matcher = SHELL_MATCHER) => (settings.hooks?.PreToolUse ?? []).filter((g) => g.matcher === matcher).flatMap((g) => g.hooks);
+const FILE_MATCHER = 'Bash|PowerShell|Monitor|Edit|MultiEdit|Write|NotebookEdit';
 const wired = (settings, guard, matcher) => guards(settings, matcher).filter((h) => h.command === 'node' && h.args?.[0] === `\${CLAUDE_PROJECT_DIR}/.claude/hooks/${guard}` && h.onFailure === 'block' && !h.async && !h.asyncRewake).length === 1;
 const allWired = (settings, where) => {
-  for (const guard of ['guard-git.mjs', 'guard-browser.mjs']) check(wired(settings, guard), `${where}: ${guard} should be wired once, on both shells, blocking on failure`);
+  for (const guard of ['guard-git.mjs', 'guard-browser.mjs']) check(wired(settings, guard), `${where}: ${guard} should be wired once, on the shell tools, blocking on failure`);
   check(wired(settings, 'guard-project.mjs', FILE_MATCHER), `${where}: guard-project.mjs should be wired once, on the shells and the file tools, blocking on failure`);
 };
 
@@ -51,6 +52,17 @@ check(hook(fresh, 'guard-browser.mjs', 'ls').status === 0, 'the installed browse
 check(hook(fresh, 'guard-project.mjs', 'ls').status === 0 && hook(fresh, 'guard-project.mjs', 'rm /agent-kit-outside/a').status === 2, 'the installed own-project guard should block a deletion elsewhere and let a plain command run');
 const whoami = spawnSync(process.execPath, [join(fresh, '.claude/agent-gh.mjs'), 'whoami'], { cwd: fresh, encoding: 'utf8' });
 check(whoami.status === 0 && whoami.stdout.trim() === "the user's own account" && whoami.stderr.includes('no githubApp'), `with no app the wrapper should act as the user and say so: ${whoami.stdout}${whoami.stderr}`);
+
+// Monitor: the installed guards judge its command as Bash's, let a WebSocket watch through, and block what they cannot read.
+const monitor = (dir, guard, toolInput) => hook(dir, guard, '', { tool_name: 'Monitor', tool_input: toolInput }).status;
+const watched = { 'guard-git.mjs': 'git push', 'guard-browser.mjs': 'msedge', 'guard-project.mjs': 'rm /agent-kit-outside/a' };
+for (const [guard, command] of Object.entries(watched)) {
+  check(monitor(fresh, guard, { command }) === 2 && monitor(fresh, guard, { command: 'ls' }) === 0, `${guard} should judge a Monitor command`);
+  check(monitor(fresh, guard, { ws: { url: 'wss://example.com/x' } }) === 0, `${guard} should let a Monitor WebSocket watch through`);
+  for (const odd of [{}, { command: ['ls'] }, { ws: null }, { command: null, ws: { url: 'wss://example.com/x' } }]) {
+    check(monitor(fresh, guard, odd) === 2, `${guard} should block a Monitor input it cannot read: ${JSON.stringify(odd)}`);
+  }
+}
 
 // The agents, the shared rules and the project file.
 const ROLES = ['lead', 'implementer', 'code-reviewer', 'consistency-reviewer'];
@@ -178,6 +190,16 @@ const after = JSON.parse(read(upgraded, '.claude/settings.json'));
 allWired(after, 'a project of the previous version');
 check(after.hooks.PreToolUse.length === 3 && JSON.stringify(after.hooks.PreToolUse[0]) === JSON.stringify(edits), `its own file-tool hook should be kept: ${JSON.stringify(after.hooks.PreToolUse)}`);
 
+// A project on 0.4.0 gets its entries put right in place of the old ones, with a hook of its own left where it was.
+const unmatched = [{ matcher: 'Bash|PowerShell', hooks: [shell('guard-git.mjs'), shell('guard-browser.mjs'), other] },
+  { matcher: 'Bash|PowerShell|Edit|MultiEdit|Write|NotebookEdit', hooks: [shell('guard-project.mjs')] }];
+const last = folder('last', { '.claude/settings.json': JSON.stringify({ env: { X: '1' }, hooks: { PreToolUse: unmatched }, worktree: { baseRef: 'head' } }), '.claude/agent-kit.json': config });
+check(run('sync', last).status === 0, 'sync into a project on 0.4.0 should pass');
+const updated = JSON.parse(read(last, '.claude/settings.json'));
+allWired(updated, 'a project on 0.4.0');
+check(updated.env.X === '1' && updated.hooks.PreToolUse.length === 3 && JSON.stringify(updated.hooks.PreToolUse[0]) === JSON.stringify({ matcher: 'Bash|PowerShell', hooks: [other] }),
+  `its own hook should be kept, with no entry left over: ${JSON.stringify(updated.hooks.PreToolUse)}`);
+
 // Settings that cannot take the hooks stop the sync before anything is written.
 for (const [name, content] of [['not-json', '{ // no'], ['not-object', '[]'], ['odd-hooks', '{"hooks":{"PreToolUse":{}}}']]) {
   const dir = folder(name, { '.claude/settings.json': content });
@@ -223,6 +245,7 @@ for (const [name, content] of Object.entries(broken)) {
     check(done.status === 2 && done.stderr.includes('agent-kit.json'), `config ${name}: the git guard should block and say why (exit ${done.status}) ${done.stderr}`);
   }
   check(hook(bad, 'guard-browser.mjs', 'msedge').status === 2, `config ${name}: the browser guard should still block Edge`);
+  check(monitor(bad, 'guard-git.mjs', { command: 'ls' }) === 2 && monitor(bad, 'guard-git.mjs', { ws: { url: 'wss://example.com/x' } }) === 0, `config ${name}: the git guard should block a Monitor command, not a WebSocket watch`);
   const wrapper = spawnSync(process.execPath, [join(bad, '.claude/agent-gh.mjs'), 'whoami'], { cwd: bad, encoding: 'utf8' });
   check(wrapper.status === 1, `config ${name}: the wrapper should stop`);
   if (content !== null) {

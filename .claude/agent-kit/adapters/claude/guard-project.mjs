@@ -5,6 +5,7 @@ import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { configure, fileRefusal, refusal } from '../../core/project-rules.mjs';
+import { shellCommand } from './shell-input.mjs';
 
 const project = (path) => fileURLToPath(new URL(`../../../../${path}`, import.meta.url)); // a file of <project>/
 
@@ -25,10 +26,11 @@ try {
     fileIssue: `node "${project('.claude/agent-gh.mjs').replaceAll('\\', '/')}" file-issue`,
     tool: 'Claude Code',
   });
-  const { command, file_path: file, notebook_path: notebook } = input.tool_input ?? {};
+  const { file_path: file, notebook_path: notebook } = input.tool_input ?? {};
   let refused;
-  if (input.tool_name === 'Bash' || input.tool_name === 'PowerShell') {
-    refused = refusal({ command: command ?? '', cwd: input.cwd, ps: input.tool_name === 'PowerShell' });
+  if (['Bash', 'PowerShell', 'Monitor'].includes(input.tool_name)) {
+    const shell = shellCommand(input); // null: a WebSocket watch, which runs no command
+    refused = shell && refusal({ ...shell, cwd: input.cwd });
   } else {
     const path = file ?? notebook;
     if (typeof path !== 'string') throw new Error(`no file path in the input of ${input.tool_name}`);
