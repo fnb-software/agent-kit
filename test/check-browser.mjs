@@ -71,7 +71,9 @@ add(true, ['Get-Process msedge', 'Stop-Process -Name msedge', `Test-Path "${EDGE
 // A node script nobody reviewed.
 add(false, ['node shot.mjs', 'node path.mjs', `node "${slashed(join(root, 'shot.mjs'))}"`, `cd "${slashed(root)}" && timeout 60 node --no-warnings shot.mjs`,
   `node -e "require('node:child_process').spawn('msedge')"`, "node - <<'X'\nspawn('msedge')\nX", "node <<'X'\nlaunch({ channel: 'msedge' })\nX"]);
-add(false, ['node .\\shot.mjs', 'Start-Process node -ArgumentList shot.mjs'], 'PowerShell');
+add(false, ['Start-Process node -ArgumentList shot.mjs'], 'PowerShell');
+// Windows only: elsewhere PowerShell hands `.\shot.mjs` to node unchanged, and node finds no such file.
+if (process.platform === 'win32') add(false, ['node .\\shot.mjs'], 'PowerShell');
 add(true, ['node tracked.mjs', 'node plain.mjs', 'node none.mjs', 'node --check shot.mjs', 'cat shot.mjs', 'node -e "console.log(1)"']);
 
 // Unreviewed code that starts Chrome needs the flags too.
