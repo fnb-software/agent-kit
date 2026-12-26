@@ -70,9 +70,9 @@ The project file may list reports to run after opening a pull request (loop step
 
 On a pull request, a label says whose turn it is: none means work in progress, `needs-human-review` or `needs-answer` means it is the user's (`needs-answer` comes off as under "Questions for the user"). So whenever a pull request that carries `needs-human-review` comes back into the loop (the base moved and the update is not clean (step 7), the user asked for changes, their `merge` could not be followed), first remove it (`gh pr edit <number> --remove-label needs-human-review`), and add it back only once the new record is posted, if a human is still needed. On issues, `needs-answer` means the same; `in-progress` and `queued` say only where its work stands ("Issue state"), `backlog` that the user has yet to decide on it ("Backlog"), and `handover` marks a handover issue ("Handover").
 
-Every `queued` or `backlog` issue carries exactly one severity label: `🔴 blocking`, `🟠 major`, or `🟡 minor`. Add it when creating or analyzing the issue, including one you created, and remove the other severity labels if necessary. An issue filed from another project is labelled only after the user asks for it to be analyzed. Create the severity labels first:
-- `gh label create "🔴 blocking" -R <repo> --force --color B60205 --description "Severity: wrong, or breaks something or a mandatory rule"`
-- `gh label create "🟠 major" -R <repo> --force --color D93F0B --description "Severity: a real problem a user or developer can hit"`
+Every `queued` or `backlog` issue carries exactly one severity label: `🔴 blocking`, `🟠 major`, or `🟡 minor`. Add it when creating or analyzing the issue, including one you created, and when `queued` or `backlog` is applied to an existing issue, and remove the other severity labels if necessary. An issue filed from another project is labelled only after the user asks for it to be analyzed. Create the severity labels first:
+- `gh label create "🔴 blocking" -R <repo> --force --color B60205 --description "Severity: wrong, breaks something or a mandatory rule, or misses what was asked"`
+- `gh label create "🟠 major" -R <repo> --force --color D93F0B --description "Severity: not blocking, but a real problem that a user of the product or a developer can hit"`
 - `gh label create "🟡 minor" -R <repo> --force --color FBCA04 --description "Severity: wording, clean-up or an unlikely edge case"`
 
 ## New issues
@@ -100,8 +100,8 @@ Bring issues in line at start, whenever a pull request opens, merges or closes, 
 "Problems not handled" in the workflow says which problems get a `backlog` issue and what happens to it.
 
 - File a pull request's once it is merged or closed. At start and before a handover, that includes those merged or closed without you since the newest handover issue was opened (its date: `gh issue list -R <repo> --state all --label handover --limit 1 --json createdAt --jq '.[0].createdAt'`; then `gh pr list -R <repo> --state closed --limit 1000 --search "closed:>=<date>"`).
-- Look for an existing issue first (`gh issue list -R <repo> --state all --search "<words> -label:from-another-project"`), then `gh issue create --title "<the problem>" --label backlog --body-file -`. Create the label first: `gh label create backlog --force --color D4C5F9 --description "For you to review and decide whether to queue"`.
-- When the user says to queue one: `gh issue edit <n> --remove-label backlog --add-label queued`. When they say to drop it, close it ("Issue state").
+- Look for an existing issue first (`gh issue list -R <repo> --state all --search "<words> -label:from-another-project"`), then `gh issue create --title "<the problem>" --label backlog --label "<one severity label>" --body-file -`. Create the label first: `gh label create backlog --force --color D4C5F9 --description "For you to review and decide whether to queue"`.
+- When the user says to queue one: `gh issue edit <n> --remove-label backlog --add-label queued`, keeping exactly one severity label on it (add one if it has none, remove the others). When they say to drop it, close it ("Issue state").
 
 ## Questions for the user
 

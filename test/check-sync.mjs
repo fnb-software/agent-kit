@@ -106,6 +106,13 @@ for (const label of ['🔴 blocking', '🟠 major', '🟡 minor']) {
 }
 check(leadText.includes('Every `queued` or `backlog` issue carries exactly one severity label'), 'the lead should require exactly one severity label on queued and backlog issues');
 check(leadText.includes('An issue filed from another project is labelled only after the user asks for it to be analyzed'), 'the lead should wait for the user before labelling an issue from another project');
+for (const description of ['Severity: wrong, breaks something or a mandatory rule, or misses what was asked',
+  'Severity: not blocking, but a real problem that a user of the product or a developer can hit',
+  'Severity: wording, clean-up or an unlikely edge case']) {
+  check(leadText.includes(`--description "${description}"`), `the lead's severity label descriptions should match the workflow's levels: "${description}"`);
+}
+check(leadText.includes('when `queued` or `backlog` is applied to an existing issue'), 'the lead should add a severity label when queued or backlog is applied to an existing issue');
+check(leadText.includes('--label backlog --label "<one severity label>"'), 'the lead should create backlog issues with a severity label');
 const listTags = leadText.split('\n').find((l) => l.startsWith('git ls-remote --tags ')) ?? '';
 check(listTags.includes(` https://github.com/${repository.replace(/^github:/, '')} `), `the lead should read the tags of the repository package.json names: ${listTags}`);
 check(leadText.includes(`npm install -D ${repository}#v<version>`), 'the lead should have the new tag installed from the repository package.json names');
