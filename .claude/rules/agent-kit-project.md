@@ -12,7 +12,7 @@ After the last edit, `npm test` (about 4 minutes on Windows: give it a timeout o
 
 ## Full check
 
-Run by the lead, never listed by a reviewer as not verified: `npm test`, for every change.
+`npm test`, for every change; the lead's, never listed by a reviewer as not verified. A CI run stands in for the lead's own run: workflow `test.yml`, jobs `test (ubuntu-latest)` and `test (windows-latest)`, both.
 
 ## Implementing
 
