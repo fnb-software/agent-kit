@@ -1,15 +1,25 @@
 # agent-kit
 
-A shared agent workflow for projects, installed from git and synced into each one. Version 0.4.1 holds the four agent roles (`lead`, `implementer`, `code-reviewer`, `consistency-reviewer`), the rules they follow, the guard hooks and the GitHub App wrapper, for Claude Code.
+A shared agent workflow for projects, installed from git and synced into each one. Version 0.5.0 holds the four agent roles (`lead`, `implementer`, `code-reviewer`, `consistency-reviewer`), the rules they follow, the guard hooks and the GitHub App wrapper, for Claude Code.
 
 A change goes: the `lead` creates a branch and has `implementer` make it, opens the pull request, has one or two reviewers judge it, then merges it or leaves it for you. Run it with `claude --agent lead`. It needs `gh`, signed in to a GitHub repository.
+
+## Claude Code version
+
+The kit requires Claude Code **2.1.332 or later**, for everyone who works in the project. That is the first version with the `PreSkillShellCommand` hook: an older one runs the shell commands embedded in skills without asking the guards, and may warn at start that the hook event is unknown. Before 2.1.314, the commands Claude runs with Monitor go unguarded too. The `lead` checks `claude --version` when it starts and tells you when it is older; that is a notice, not a block.
+
+Only you can enforce it, with [`requiredMinimumVersion`](https://code.claude.com/docs/en/settings-reference#requiredminimumversion) in Claude Code's managed settings, which the kit cannot set: Claude Code ignores it in a project's settings.
+
+```json
+{ "requiredMinimumVersion": "2.1.332" }
+```
 
 ## Set up a project
 
 In the project's root:
 
 ```sh
-npm install -D github:fnb-software/agent-kit#v0.4.1
+npm install -D github:fnb-software/agent-kit#v0.5.0
 npx --no agent-kit sync
 ```
 
@@ -45,7 +55,7 @@ With one, what agents write shows as the app, not as you. To create it:
 | --- | --- |
 | `.claude/agent-kit/` (code and `version.json`) | the kit: replaced on every run |
 | `.claude/hooks/guard-git.mjs`, `guard-browser.mjs`, `guard-project.mjs`, `.claude/agent-gh.mjs` | the kit: replaced on every run |
-| the three guard entries in `.claude/settings.json` (two under `Bash\|PowerShell`; `guard-project.mjs` also on the file tools; all `"onFailure": "block"`) | the kit: put right on every run; every other setting is kept |
+| the guard entries in `.claude/settings.json`: under `PreToolUse`, two on `Bash\|PowerShell` and `guard-project.mjs` also on the file tools; under `PreSkillShellCommand`, all three on `Bash\|PowerShell`; all `"onFailure": "block"` | the kit: put right on every run; every other setting is kept |
 | `worktree.baseRef: "head"` in `.claude/settings.json` | added when the project sets none |
 | `.claude/rules/agent-kit.md` (the shared rules), `.claude/agents/{lead,implementer,code-reviewer,consistency-reviewer}.md` | the kit: replaced on every run, unless the project wrote the file itself (below) |
 | `.claude/rules/agent-kit-project.md` (the project file) | the project: created when missing, never rewritten |
@@ -97,6 +107,8 @@ When the file is missing or wrong, the git guard blocks every shell command and 
 - **own project**: in every session, the main one and the lead included, nothing outside the project changes (below).
 - **browsers**: Microsoft Edge is never launched; Chrome, Chromium and Brave only with their own `--user-data-dir` and `--disable-sync`.
 
+All three judge the shell commands Claude runs, with its shell tools or Monitor, and those embedded in a skill or command (`` !`<command>` ``), which are refused the same way: the skill still loads, without that command's output. As with a tool call, a subagent's is judged as that subagent's.
+
 They read the command text to catch mistakes and are not a sandbox. What gets past them is listed at the top of `core/git-rules.mjs`, `core/browser-rules.mjs` and `core/project-rules.mjs`.
 
 ## Only its own project
@@ -114,7 +126,7 @@ Agents change nothing outside the project the session was started in, and take n
   It labels the issue `from-another-project`, creating the label there when missing, and writes above the text the repository it comes from (its name shows there, private or not), the kit version, the platform and the Node version. It uses a token of the app for that repository that may only write issues, so the app has to be installed there; without it, your own account files the issue, and GitHub drops the label if you may not set it.
 - **Issues from elsewhere**: the `lead` leaves an issue labelled `from-another-project` alone until you ask about it, and only lists its number.
 
-If a guard fails or is wrong, it says so and blocks: remove its entry from `.claude/settings.json` in your own editor, or install the previous version.
+If a guard fails or is wrong, it says so and blocks: remove its entries, under `PreToolUse` and `PreSkillShellCommand`, from `.claude/settings.json` in your own editor, or install the previous version.
 
 ## Develop
 
