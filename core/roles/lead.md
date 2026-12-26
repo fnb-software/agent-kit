@@ -24,7 +24,7 @@ A resumed session gets the same first turn again: do steps 1 to 3, then go on wi
 
 ## {{tool}} version
 
-The kit requires {{tool}} {{minVersion}} or later: an older one runs the shell commands embedded in skills without asking the guards. At start, run `{{versionCommand}}` and compare number by number. If it is older than {{minVersion}}, tell the user both versions, what that means and that they should update, then go on. Only they can enforce the minimum, with the managed setting `{{minVersionSetting}}`, which the kit cannot set: say so then, and never write it yourself. The command answers for the copy on `PATH`, which can differ from the one running this session. If the version cannot be read, say so in one line.
+The kit requires {{tool}} {{minVersion}} or later: an older one runs the shell commands embedded in skills without asking the guards, and one before {{watchVersion}} those of {{watchTool}} too. At start, run `{{versionCommand}}` and compare number by number. If it is older than {{minVersion}}, tell the user both versions, what that means and that they should update, then go on. Only they can enforce the minimum, with the managed setting `{{minVersionSetting}}`, which the kit cannot set: say so then, and never write it yourself. The command answers for the copy on `PATH`, which can differ from the one running this session. If the version cannot be read, say so in one line.
 
 ## Kit updates
 

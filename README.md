@@ -6,7 +6,7 @@ A change goes: the `lead` creates a branch and has `implementer` make it, opens 
 
 ## Claude Code version
 
-The kit requires Claude Code **2.1.332 or later**, for everyone who works in the project. That is the first version with the `PreSkillShellCommand` hook: an older one runs the shell commands embedded in skills without asking the guards, and may warn at start that the hook event is unknown. The `lead` checks `claude --version` when it starts and tells you when it is older; that is a notice, not a block.
+The kit requires Claude Code **2.1.332 or later**, for everyone who works in the project. That is the first version with the `PreSkillShellCommand` hook: an older one runs the shell commands embedded in skills without asking the guards, and may warn at start that the hook event is unknown. Before 2.1.314, the commands Claude runs with Monitor go unguarded too. The `lead` checks `claude --version` when it starts and tells you when it is older; that is a notice, not a block.
 
 Only you can enforce it, with [`requiredMinimumVersion`](https://code.claude.com/docs/en/settings-reference#requiredminimumversion) in Claude Code's managed settings, which the kit cannot set: Claude Code ignores it in a project's settings.
 
@@ -126,7 +126,7 @@ Agents change nothing outside the project the session was started in, and take n
   It labels the issue `from-another-project`, creating the label there when missing, and writes above the text the repository it comes from (its name shows there, private or not), the kit version, the platform and the Node version. It uses a token of the app for that repository that may only write issues, so the app has to be installed there; without it, your own account files the issue, and GitHub drops the label if you may not set it.
 - **Issues from elsewhere**: the `lead` leaves an issue labelled `from-another-project` alone until you ask about it, and only lists its number.
 
-If a guard fails or is wrong, it says so and blocks: remove its entry from `.claude/settings.json` in your own editor, or install the previous version.
+If a guard fails or is wrong, it says so and blocks: remove its entries, under `PreToolUse` and `PreSkillShellCommand`, from `.claude/settings.json` in your own editor, or install the previous version.
 
 ## Develop
 

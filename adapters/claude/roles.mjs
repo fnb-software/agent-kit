@@ -23,6 +23,8 @@ const VALUES = {
   config: '.claude/agent-kit.json', leadCommand: 'claude --agent lead',
   // The oldest version with the PreSkillShellCommand hook, which sync.mjs wires the guards on.
   minVersion: '2.1.332', versionCommand: 'claude --version', minVersionSetting: 'requiredMinimumVersion',
+  // Before this version, the guard matchers do not run on the commands of this tool.
+  watchTool: 'Monitor', watchVersion: '2.1.314',
 };
 function fill(text, values = {}) {
   return text.replace(/\{\{(\w+)\}\}/g, (all, key) => {

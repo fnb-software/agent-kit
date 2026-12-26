@@ -40,6 +40,6 @@ try {
     process.exitCode = 2;
   }
 } catch (error) {
-  process.stderr.write(`Blocked: the own-project guard failed (${error.stack ?? error.message}). This is a fault of the agent kit: tell the user. To get on, the user removes the guard-project.mjs entry from .claude/settings.json in their own editor, or installs the previous version of the kit.\n`);
+  process.stderr.write(`Blocked: the own-project guard failed (${error.stack ?? error.message}). This is a fault of the agent kit: tell the user. To get on, the user removes both guard-project.mjs entries, under PreToolUse and PreSkillShellCommand, from .claude/settings.json in their own editor, or installs the previous version of the kit.\n`);
   process.exitCode = 2;
 }
