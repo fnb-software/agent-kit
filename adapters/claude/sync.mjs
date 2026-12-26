@@ -144,8 +144,9 @@ export function sync(target) {
   write(join(claude, 'agent-gh.mjs'), `${MANAGED}import './agent-kit/core/agent-gh.mjs';\n`);
   if (!isDeepStrictEqual(before, settings)) write(settingsPath, json(settings));
 
-  const lines = [`agent-kit ${version} written to ${claude}`, ...writeVibe()];
-  const problems = [];
+  const inVibe = writeVibe();
+  const lines = [`agent-kit ${version} written to ${claude}`, ...inVibe.lines];
+  const problems = [...inVibe.problems];
   for (const file of managed) {
     const path = join(target, file.path);
     if (existsSync(path) && !isManaged(file, readFileSync(path, 'utf8'))) {
