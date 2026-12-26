@@ -13,7 +13,7 @@
     "core"
   ],
   "scripts": {
-    "test": "node test/check-git.mjs && node test/check-browser.mjs && node test/check-project.mjs && node test/check-sync.mjs && node test/check-vibe.mjs"
+    "test": "node test/all.mjs"
   },
   "engines": {
     "node": ">=20"

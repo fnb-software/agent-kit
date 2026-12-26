@@ -8,12 +8,12 @@ A shared agent workflow that other projects install from git and sync into thems
 - `adapters/claude/`: Claude Code: the hook entry points around the rules, the agents' frontmatter and tool-specific lines (`roles.mjs`), and `sync.mjs`. Another tool gets a folder of its own beside it.
 - `adapters/vibe/`: Mistral Vibe, only for a project that asks (`"tools"` in its config): the hook entry points, the record of each subagent's role, the agent files and what `sync` writes under `.vibe/`.
 - `bin/agent-kit.mjs`: the command.
-- `test/`: the checks. The guard checks sync a throwaway project and run the hooks as installed.
+- `test/`: the checks. The guard checks sync a throwaway project and judge most cases in the installed adapters, in worker threads; processes run the installed hooks to check the wiring.
 - `.claude/`: the kit synced into this repository, committed. By hand, edit only `agent-kit.json`, `rules/agent-kit-project.md` and the settings in `settings.json` that `sync` leaves to a project. A new file of this repository's own there also goes in `OWN` in `test/check-sync.mjs`.
 
 ## Rules
 
-- `npm test` (about 4 minutes on Windows: give it a timeout of 10 minutes) before every commit; add a case for any behaviour you add or change.
+- `npm test` (about a minute on Windows, more on a slow or busy machine: give it a timeout of 10 minutes) before every commit; it warns over 60 s, and in CI fails over 120 s; add a case for any behaviour you add or change.
 - Never loosen a guard without saying so in the pull request. A guard that cannot run, load its code or read its config blocks.
 - The kit holds nothing of one project: that goes in the project's `.claude/agent-kit.json` and project file (`.claude/rules/agent-kit-project.md`), which `sync` never overwrites.
 - The texts in `core/` are permission rules: dropping or softening one is loosening a guard.

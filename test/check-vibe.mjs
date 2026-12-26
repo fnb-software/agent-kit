@@ -1,11 +1,13 @@
-// Checks the Vibe adapter: the hooks as installed in a throwaway project that asks for them, run with the input Vibe 3.2.9
-// gives a pre_tool hook and through the shells it runs them in, and what `sync` writes, keeps and takes away.
-import { spawnSync } from 'node:child_process';
+// Checks the Vibe adapter, installed in a throwaway project that asks for it, with the input Vibe 3.2.9 gives its hooks:
+// most calls judged in the adapters (hooks.mjs), the rest by the hooks run as processes, for the wiring, and through the
+// shells it runs them in. And what `sync` writes, keeps and takes away.
+import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { changed, close, inProcess } from './hooks.mjs';
 
 const BIN = fileURLToPath(new URL('../bin/agent-kit.mjs', import.meta.url));
 const WINDOWS = process.platform === 'win32';
@@ -57,12 +59,23 @@ check(!existsSync(join(project, '.vibe/config.toml')), 'no Vibe config should be
 
 const input = (tool_name, tool_input, extra = {}) => JSON.stringify({ session_id: 's', transcript_path: '', cwd: project,
   parent_session_id: null, hook_event_name: 'pre_tool', tool_name, tool_call_id: 'c', tool_input, ...extra });
+/** What a hook's process has answered, by `guard, shell, environment, answer`: nothing else of a call changes how it is wired. */
+const wired = new Set();
+/** One hook's answer to this input: from the adapter it loads and, the first time for each of those, from the installed
+ * hook run as a process, which checks the wiring. */
+const answer = async (name, stdin, { dir, shell, env }) => {
+  const argv = shell === null ? [] : [shell];
+  const done = await inProcess(join(dir, `.claude/agent-kit/adapters/vibe/${name}.mjs`), { input: stdin, argv, env });
+  const seen = `${name} ${shell === null ? 'no shell' : shell} ${JSON.stringify(env)} ${done.status} ${done.stdout !== ''}`;
+  if (wired.has(seen)) return done;
+  wired.add(seen);
+  return spawnSync(process.execPath, [join(dir, `.vibe/hooks/agent-kit-${name}.mjs`), ...argv], { encoding: 'utf8', cwd: dir, input: stdin, env: { ...process.env, ...env } });
+};
 /** The hooks in turn, as Vibe runs them; the first refusal wins. Returns its reason, or null when all let the call run.
  * `names`: only these, where the others have no say and would only slow the checks. */
-const call = (tool, args, extra, { dir = project, shell = '5.2.0(1)-release', env, names = NAMES } = {}) => {
+const call = async (tool, args, extra, { dir = project, shell = '5.2.0(1)-release', env, names = NAMES } = {}) => {
   for (const name of names) {
-    const done = spawnSync(process.execPath, [join(dir, `.vibe/hooks/agent-kit-${name}.mjs`), ...(shell === null ? [] : [shell])],
-      { encoding: 'utf8', cwd: dir, input: input(tool, args, { cwd: dir, ...extra }), env: { ...process.env, ...env } });
+    const done = await answer(name, input(tool, args, { cwd: dir, ...extra }), { dir, shell, env });
     if (done.status === 0 && done.stdout === '') continue;
     let out;
     try { out = JSON.parse(done.stdout); } catch { return `status ${done.status}: ${done.stderr}`; }
@@ -75,56 +88,56 @@ const bash = (command, extra, how) => call('file_system.bash', { command }, extr
 const SUB = { parent_session_id: 'parent' };
 const outside = WINDOWS ? 'C:/agent-kit-outside/a' : '/agent-kit-outside/a';
 
-check(bash('ls') === null, 'a plain command should run');
-check(bash('git push')?.includes('agent-gh.mjs'), 'a bare push should be refused');
-check(bash('node .claude/agent-gh.mjs git push') === null, 'a push through the wrapper should run');
-check(bash('msedge') !== null, 'Edge should be refused');
-check(bash(`rm ${outside}`) !== null && bash('rm a') === null, 'a deletion elsewhere should be refused, one inside not');
+check((await bash('ls')) === null, 'a plain command should run');
+check((await bash('git push'))?.includes('agent-gh.mjs'), 'a bare push should be refused');
+check((await bash('node .claude/agent-gh.mjs git push')) === null, 'a push through the wrapper should run');
+check((await bash('msedge')) !== null, 'Edge should be refused');
+check((await bash(`rm ${outside}`)) !== null && (await bash('rm a')) === null, 'a deletion elsewhere should be refused, one inside not');
 for (const [who, extra] of [['a subagent', SUB], ['a caller with no parent field', { parent_session_id: undefined }], ['an empty parent', { parent_session_id: '' }]]) {
-  check(bash('git status', extra) === null, `${who} may read with git`);
+  check((await bash('git status', extra)) === null, `${who} may read with git`);
   for (const command of ['git add a', 'node .claude/agent-gh.mjs git commit -m x', 'node .claude/agent-gh.mjs gh pr merge 1']) {
-    check(bash(command, extra) !== null, `${who} should be refused: ${command}`);
+    check((await bash(command, extra)) !== null, `${who} should be refused: ${command}`);
   }
 }
 
 // Background processes.
 const start = (args, extra) => call('process.start', args, extra);
-check(start({ command: 'npm test' }) === null && start({ command: 'git push' }) !== null && start({ command: 'msedge' }) !== null, 'a background command is judged as any command');
-check(start({ command: 'rm a', cwd: dirname(outside) }) !== null, "a background command is judged in the folder it is started in");
-check(start({ command: 'ls', env: { GIT_DIR: 'x' } }) !== null && start({ command: 'ls', env: {} }) === null, 'a background command with its own variables is refused');
-check(call('process.write', { process_id: 'p', text: 'git push\n' }) !== null, 'typing into a process is refused');
+check((await start({ command: 'npm test' })) === null && (await start({ command: 'git push' })) !== null && (await start({ command: 'msedge' })) !== null, 'a background command is judged as any command');
+check((await start({ command: 'rm a', cwd: dirname(outside) })) !== null, "a background command is judged in the folder it is started in");
+check((await start({ command: 'ls', env: { GIT_DIR: 'x' } })) !== null && (await start({ command: 'ls', env: {} })) === null, 'a background command with its own variables is refused');
+check((await call('process.write', { process_id: 'p', text: 'git push\n' })) !== null, 'typing into a process is refused');
 
 // The file tools.
 for (const tool of ['file_system.write_file', 'file_system.edit']) {
-  check(call(tool, { file_path: 'a.txt' }) === null, `${tool} inside the project should run`);
-  check(call(tool, { file_path: 'a.txt' }, SUB)?.includes('writes no file'), `${tool}: an unknown subagent should write no file`);
-  check(call(tool, { file_path: outside })?.includes('outside this project'), `${tool} elsewhere should be refused`);
-  check(call(tool, { file_path: '~/agent-kit-outside' }, {}, real) !== null, `${tool} in the home folder should be refused`);
-  check(call(tool, {}) !== null && call(tool, { file_path: 'a', path: outside }) !== null, `${tool} without one clear path should be refused`);
+  check((await call(tool, { file_path: 'a.txt' })) === null, `${tool} inside the project should run`);
+  check((await call(tool, { file_path: 'a.txt' }, SUB))?.includes('writes no file'), `${tool}: an unknown subagent should write no file`);
+  check((await call(tool, { file_path: outside }))?.includes('outside this project'), `${tool} elsewhere should be refused`);
+  check((await call(tool, { file_path: '~/agent-kit-outside' }, {}, real)) !== null, `${tool} in the home folder should be refused`);
+  check((await call(tool, {})) !== null && (await call(tool, { file_path: 'a', path: outside })) !== null, `${tool} without one clear path should be refused`);
   // Vibe trims a path: it is judged trimmed.
   for (const given of [` ${outside}`, `\n${outside}`, `\t${outside} `, `\x85${outside}`, `\x1f${outside}`, ' ~/agent-kit-outside']) {
-    check(call(tool, { file_path: given }, {}, real)?.includes('outside this project'), `${tool} elsewhere behind whitespace should be refused: ${JSON.stringify(given)}`);
+    check((await call(tool, { file_path: given }, {}, real))?.includes('outside this project'), `${tool} elsewhere behind whitespace should be refused: ${JSON.stringify(given)}`);
   }
-  check(call(tool, { file_path: ' a.txt\n' }) === null && call(tool, { file_path: ' \n' }) !== null, `${tool}: a padded path inside should run, a blank one not`);
+  check((await call(tool, { file_path: ' a.txt\n' })) === null && (await call(tool, { file_path: ' \n' })) !== null, `${tool}: a padded path inside should run, a blank one not`);
 }
-check(start({ command: 'rm a', cwd: ` ${dirname(outside)} ` }) !== null, 'the folder of a background command is judged trimmed');
-if (WINDOWS) check(call('file_system.write_file', { file_path: project.replace(/^(\w):/, (_, d) => `/${d.toLowerCase()}`).replaceAll('\\', '/') + '/a' }) === null, "a Git Bash drive path inside the project should pass");
+check((await start({ command: 'rm a', cwd: ` ${dirname(outside)} ` })) !== null, 'the folder of a background command is judged trimmed');
+if (WINDOWS) check((await call('file_system.write_file', { file_path: project.replace(/^(\w):/, (_, d) => `/${d.toLowerCase()}`).replaceAll('\\', '/') + '/a' })) === null, "a Git Bash drive path inside the project should pass");
 
 // Every other tool.
-for (const tool of ['file_system.read_file', 'agents.spawn', 'self.wait', 'vibe.todo']) check(call(tool, {}) === null && call(tool, {}, SUB) === null, `${tool} should be open to every caller`);
+for (const tool of ['file_system.read_file', 'agents.spawn', 'self.wait', 'vibe.todo']) check((await call(tool, {})) === null && (await call(tool, {}, SUB)) === null, `${tool} should be open to every caller`);
 for (const tool of ['vibe.cron', 'vibe.compact_context', 'vibe.list_sessions', 'vibe.read_session', 'github.merge_pull_request']) {
-  check(call(tool, {}) === null, `${tool} should be open to the main session`);
-  check(call(tool, {}, SUB) !== null, `${tool} should be refused to a subagent`);
+  check((await call(tool, {})) === null, `${tool} should be open to the main session`);
+  check((await call(tool, {}, SUB)) !== null, `${tool} should be refused to a subagent`);
 }
 for (const tool of ['vibe.start_session', 'vibe.send_to_session', 'vibe.enter_worktree', 'vibe.move_to_project', 'vibe.set_pr_auto_merge',
   'vibe.set_pr_auto_fix', 'vibe.something_new',
   'vibe.archive_sessions', 'vibe.restore_sessions', 'vibe.rename_session', 'vibe.pin_sessions', 'vibe.mark_sessions_seen', 'file_system.something_new', 'process.something_new', 'agents.something_new', 'bash']) {
-  check(call(tool, {}) !== null, `${tool} should be refused to the main session`);
+  check((await call(tool, {})) !== null, `${tool} should be refused to the main session`);
 }
 
 // Input that cannot be read, and the experimental runtime.
-check(call('file_system.bash', {}) !== null, 'a shell call without a command is refused');
-check(call('file_system.read_file', {}, { hook_event_name: 'post_tool' }) !== null, 'another hook point is refused');
+check((await call('file_system.bash', {})) !== null, 'a shell call without a command is refused');
+check((await call('file_system.read_file', {}, { hook_event_name: 'post_tool' })) !== null, 'another hook point is refused');
 for (const name of NAMES) {
   const done = spawnSync(process.execPath, [join(project, `.vibe/hooks/agent-kit-${name}.mjs`)], { encoding: 'utf8', input: '{' });
   check(done.status === 0 && JSON.parse(done.stdout).decision === 'deny', `${name}: input that is not JSON should be refused`);
@@ -135,16 +148,16 @@ for (const [name, files, refused] of [
   ['unnamed', { 'meta.json': '{}' }, false], ['empty', {}, false],
 ]) {
   const session = folder(`session-${name}`, files);
-  const found = call('file_system.read_file', {}, { transcript_path: session });
+  const found = (await call('file_system.read_file', {}, { transcript_path: session }));
   check(refused ? found?.includes('experimental') : found === null, `a ${name} session should ${refused ? 'be refused' : 'pass'}: ${found}`);
 }
-check(call('file_system.read_file', {}, {}, { env: { VIBE_EXPERIMENTAL_TARGET_RUNTIME: 'true' } })?.includes('experimental'), 'the experimental runtime asked for by the environment is refused');
+check((await call('file_system.read_file', {}, {}, { env: { VIBE_EXPERIMENTAL_TARGET_RUNTIME: 'true' } }))?.includes('experimental'), 'the experimental runtime asked for by the environment is refused');
 
 // The shell the command runs in decides how it is read: `del` is PowerShell's and cmd's, not bash's.
 const del = `Remove-Item ${outside}`;
 // PowerShell runs these hooks on Windows only.
-if (WINDOWS) check(bash(del, {}, { shell: null }) !== null && bash(del, {}, { shell: '' }) !== null, 'under PowerShell a command is read as PowerShell');
-if (WINDOWS) check(bash(del, {}, { shell: '$BASH_VERSION' }) !== null, 'under an unknown shell a command is read both ways');
+if (WINDOWS) check((await bash(del, {}, { shell: null })) !== null && (await bash(del, {}, { shell: '' })) !== null, 'under PowerShell a command is read as PowerShell');
+if (WINDOWS) check((await bash(del, {}, { shell: '$BASH_VERSION' })) !== null, 'under an unknown shell a command is read both ways');
 
 // Through the shells Vibe starts hooks in: the command line reaches the guard, and the answer comes back clean.
 const shells = WINDOWS
@@ -154,12 +167,21 @@ const shells = WINDOWS
   : [['sh', '/bin/sh', (c) => ['-c', c], `rm ${outside}`]];
 for (const [name, program, argv, removal] of shells) {
   if (program.includes('bash.exe') && !existsSync(program)) { console.log(`(${name} not found: its check was skipped)`); continue; }
-  const through = (command) => commands.filter((c) => !c.includes('guard-role')).map((c) => spawnSync(program, argv(c), { encoding: 'utf8', cwd: project, input: input('file_system.bash', { command }) }));
+  // At once: each hook judges by itself, and starting a shell and node is slow.
+  const through = (command) => Promise.all(commands.filter((c) => !c.includes('guard-role')).map((c) => new Promise((done) => {
+    const child = spawn(program, argv(c), { cwd: project });
+    let stdout = '';
+    child.stdout.setEncoding('utf8').on('data', (d) => { stdout += d; });
+    child.stderr.resume();
+    child.on('close', (status) => done({ status, stdout }));
+    child.stdin.end(input('file_system.bash', { command }));
+  })));
   const said2 = spawnSync(program, argv(commands.find((c) => c.includes('guard-role'))), { encoding: 'utf8', cwd: project,
     input: JSON.stringify({ hook_event_name: 'pre_agent', session_id: `through-${name}`, parent_session_id: null, agent_name: 'default', cwd: project }) });
   check(said2.status === 0 && said2.stdout.trim() === '', `${name}: an agent should be recorded in silence: ${said2.status} ${said2.stdout}${said2.stderr}`);
-  check(through('ls').every((d) => d.status === 0 && d.stdout.trim() === ''), `${name}: a plain command should run`);
-  const said = through(removal).map((d) => d.stdout.trim()).filter(Boolean);
+  const [plain, removed] = await Promise.all([through('ls'), through(removal)]);
+  check(plain.every((d) => d.status === 0 && d.stdout.trim() === ''), `${name}: a plain command should run`);
+  const said = removed.map((d) => d.stdout.trim()).filter(Boolean);
   check(said.length === 1 && JSON.parse(said[0]).decision === 'deny', `${name}: a deletion elsewhere should be refused: ${said}`);
 }
 
@@ -175,11 +197,19 @@ const inner = join(roles, '.claude', 'worktrees', 'one'); // inside the main tre
 const beside = join(root, 'roles-two');
 git('worktree', 'add', '-b', 'one', inner);
 git('worktree', 'add', '-b', 'two', beside);
+changed();
 check(existsSync(join(inner, 'a.txt')) && existsSync(join(beside, 'a.txt')), 'the worktrees of the role checks should exist');
 
-/** The role hook, as Vibe runs it before a turn. */
-const turn = (session_id, agent_name, parent_session_id, extra = {}) => spawnSync(process.execPath, [join(roles, '.vibe/hooks/agent-kit-guard-role.mjs')], { encoding: 'utf8', cwd: roles,
-  input: JSON.stringify({ session_id, transcript_path: '', cwd: roles, parent_session_id, hook_event_name: 'pre_agent', agent_name, turn_id: 't', input_kind: 'user', prompt: 'x', ...extra }) });
+/** The role hook, as Vibe runs it before a turn: in a process the first time for each shape of input, then in its adapter. */
+const turn = async (session_id, agent_name, parent_session_id, extra = {}) => {
+  const stdin = JSON.stringify({ session_id, transcript_path: '', cwd: roles, parent_session_id, hook_event_name: 'pre_agent', agent_name, turn_id: 't', input_kind: 'user', prompt: 'x', ...extra });
+  const spawned = () => spawnSync(process.execPath, [join(roles, '.vibe/hooks/agent-kit-guard-role.mjs')], { encoding: 'utf8', cwd: roles, input: stdin });
+  // Which answer it will give is not known before it has recorded: an input of a new shape goes to a process.
+  const shape = `turn ${agent_name} ${parent_session_id === null} ${Object.keys(extra).join()}`;
+  if (wired.has(shape)) return inProcess(join(roles, '.claude/agent-kit/adapters/vibe/guard-role.mjs'), { input: stdin });
+  wired.add(shape);
+  return spawned();
+};
 const here = (session_id, parent_session_id) => ({ session_id, parent_session_id });
 const as = (who, tool, args) => call(tool, args, who, { dir: roles, names: tool === 'file_system.bash' || tool === 'process.start' ? ['guard-git', 'guard-project'] : ['guard-project'] });
 const sh = (who, command) => as(who, 'file_system.bash', { command });
@@ -188,66 +218,66 @@ const slashed = (path) => path.replaceAll('\\', '/');
 const commit = `cd "${slashed(inner)}" && node .claude/agent-gh.mjs git commit -m x`;
 const comment = "node .claude/agent-gh.mjs gh pr comment 1 --body-file - <<'REPORT'\n<!-- agent -->\nfine\nREPORT";
 
-check(turn('lead', 'default', null).status === 0 && turn('lead', 'default', null).stdout === '', 'the main session should be recorded in silence');
+check((await turn('lead', 'default', null)).status === 0 && (await turn('lead', 'default', null)).stdout === '', 'the main session should be recorded in silence');
 const impl = here('child-i', 'lead');
-check(sh(impl, commit)?.includes('unknown') && writes(impl, join(inner, 'a.txt')) !== null, 'a subagent with no record is unknown');
-turn('child-i', 'implementer', 'lead');
-check(sh(impl, commit) === null, `an implementer may commit in its worktree: ${sh(impl, commit)}`);
-check(sh(impl, comment) === null, 'an implementer may comment');
-check(sh(impl, 'node .claude/agent-gh.mjs gh pr merge 1') !== null && sh(impl, 'git push origin main') !== null, 'an implementer may not merge or push to the base');
-check(sh(impl, 'node .claude/agent-gh.mjs git commit -m x')?.includes('main checkout'), 'an implementer may not commit in the main tree');
+check((await sh(impl, commit))?.includes('unknown') && (await writes(impl, join(inner, 'a.txt'))) !== null, 'a subagent with no record is unknown');
+await turn('child-i', 'implementer', 'lead');
+check((await sh(impl, commit)) === null, `an implementer may commit in its worktree: ${(await sh(impl, commit))}`);
+check((await sh(impl, comment)) === null, 'an implementer may comment');
+check((await sh(impl, 'node .claude/agent-gh.mjs gh pr merge 1')) !== null && (await sh(impl, 'git push origin main')) !== null, 'an implementer may not merge or push to the base');
+check((await sh(impl, 'node .claude/agent-gh.mjs git commit -m x'))?.includes('main checkout'), 'an implementer may not commit in the main tree');
 for (const tool of ['file_system.write_file', 'file_system.edit']) {
   for (const path of [join(inner, 'a.txt'), join(inner, 'new/b'), join(beside, 'a.txt'), join(tmpdir(), 'agent-kit-scratch')]) {
-    check(writes(impl, path, tool) === null, `an implementer's ${tool} should run: ${path} ${writes(impl, path, tool)}`);
+    check((await writes(impl, path, tool)) === null, `an implementer's ${tool} should run: ${path} ${(await writes(impl, path, tool))}`);
   }
   for (const path of ['a.txt', join(roles, 'new'), '.git/config', '.vibe/hooks.toml', '.claude/agent-kit/core/shell.mjs', join(inner, '../../../a.txt'), join(roles, '.git/worktrees/one/HEAD')]) {
-    check(writes(impl, path, tool)?.includes('main working tree'), `an implementer's ${tool} in the main tree should be refused: ${path}`);
+    check((await writes(impl, path, tool))?.includes('main working tree'), `an implementer's ${tool} in the main tree should be refused: ${path}`);
   }
 }
-check(writes(impl, outside)?.includes('outside this project'), 'an implementer writes nothing elsewhere either');
+check((await writes(impl, outside))?.includes('outside this project'), 'an implementer writes nothing elsewhere either');
 const into = `cd "${slashed(inner)}" && `;
 for (const command of ['echo x > a.txt', 'rm a.txt', `cp ${slashed(join(inner, 'a.txt'))} b`, `cd "${slashed(inner)}" && touch "${slashed(roles)}/b"`]) {
-  check(sh(impl, command)?.includes('main working tree'), `an implementer's command should be refused: ${command}`);
+  check((await sh(impl, command))?.includes('main working tree'), `an implementer's command should be refused: ${command}`);
 }
 for (const command of [`${into}echo x > b && rm b`, `echo x > "${slashed(beside)}/b"`, 'cat a.txt', 'git status', 'git fetch', 'npm test']) {
-  check(sh(impl, command) === null, `an implementer's command should run: ${command} ${sh(impl, command)}`);
+  check((await sh(impl, command)) === null, `an implementer's command should run: ${command} ${(await sh(impl, command))}`);
 }
-check(as(impl, 'process.start', { command: 'rm a', cwd: inner }) === null && as(impl, 'process.start', { command: 'rm a.txt' }) !== null, 'a background command is held to the same');
+check((await as(impl, 'process.start', { command: 'rm a', cwd: inner })) === null && (await as(impl, 'process.start', { command: 'rm a.txt' })) !== null, 'a background command is held to the same');
 
 for (const role of ['code-reviewer', 'consistency-reviewer']) {
   const id = `child-${role}`;
-  turn(id, role, 'lead');
+  await turn(id, role, 'lead');
   const who = here(id, 'lead');
-  check(sh(who, comment) === null, `${role} may comment: ${sh(who, comment)}`);
-  check(sh(who, commit)?.includes(role) && sh(who, 'git add a') !== null && sh(who, 'git diff') === null, `${role} only reads with git`);
+  check((await sh(who, comment)) === null, `${role} may comment: ${(await sh(who, comment))}`);
+  check((await sh(who, commit))?.includes(role) && (await sh(who, 'git add a')) !== null && (await sh(who, 'git diff')) === null, `${role} only reads with git`);
   for (const tool of ['file_system.write_file', 'file_system.edit']) {
-    check(writes(who, join(inner, 'a.txt'), tool)?.includes('writes no file') && writes(who, join(tmpdir(), 'x'), tool) !== null, `${role}: the guard should refuse its ${tool}`);
+    check((await writes(who, join(inner, 'a.txt'), tool))?.includes('writes no file') && (await writes(who, join(tmpdir(), 'x'), tool)) !== null, `${role}: the guard should refuse its ${tool}`);
   }
   // The limit the reviewer is told of: a shell write in the project passes.
-  check(sh(who, 'echo x > a.txt') === null && sh(who, `echo x > "${slashed(outside)}"`)?.includes('outside this project'), `${role}: a shell write is refused outside the project only`);
+  check((await sh(who, 'echo x > a.txt')) === null && (await sh(who, `echo x > "${slashed(outside)}"`))?.includes('outside this project'), `${role}: a shell write is refused outside the project only`);
 }
 // A later turn of the same child, as a sent message starts one.
-turn('child-i', 'implementer', 'lead', { input_kind: 'context' });
-check(sh(impl, commit) === null, 'a later turn should keep the role');
+await turn('child-i', 'implementer', 'lead', { input_kind: 'context' });
+check((await sh(impl, commit)) === null, 'a later turn should keep the role');
 
 // What gives no role.
-const unknown = (who, why) => check(sh(who, commit)?.includes('subagent unknown') && sh(who, comment) !== null && writes(who, join(inner, 'a.txt'))?.includes('writes no file'), `${why} should be unknown: ${sh(who, commit)}`);
-turn('child-g', 'default', 'lead');
-unknown(here('child-g', 'lead'), 'a generic child');
-turn('child-e', 'explore', 'lead');
-unknown(here('child-e', 'lead'), 'another agent type');
-turn('boss', 'implementer', null);
-turn('child-b', 'implementer', 'boss');
-unknown(here('child-b', 'boss'), "a child named as its parent's agent");
-turn('child-o', 'implementer', 'nobody');
-unknown(here('child-o', 'nobody'), 'a child whose parent has no record');
-turn('fork-1', 'implementer', 'lead');
-unknown(here('fork-1', 'lead'), 'a fork, even one recorded with a role');
-turn('fork-2', 'default', 'child-i');
-unknown(here('fork-2', 'child-i'), 'a fork of an implementer');
-unknown(here('child-i', 'other'), 'a call naming another parent than the record');
-unknown(here('child-n', 'lead'), 'a child that was never recorded');
-check(sh(here('lead', null), 'node .claude/agent-gh.mjs git commit -m x') === null && writes(here('lead', null), 'a.txt') === null, 'the main session keeps its rights');
+const unknown = async (who, why) => check((await sh(who, commit))?.includes('subagent unknown') && (await sh(who, comment)) !== null && (await writes(who, join(inner, 'a.txt')))?.includes('writes no file'), `${why} should be unknown: ${(await sh(who, commit))}`);
+await turn('child-g', 'default', 'lead');
+await unknown(here('child-g', 'lead'), 'a generic child');
+await turn('child-e', 'explore', 'lead');
+await unknown(here('child-e', 'lead'), 'another agent type');
+await turn('boss', 'implementer', null);
+await turn('child-b', 'implementer', 'boss');
+await unknown(here('child-b', 'boss'), "a child named as its parent's agent");
+await turn('child-o', 'implementer', 'nobody');
+await unknown(here('child-o', 'nobody'), 'a child whose parent has no record');
+await turn('fork-1', 'implementer', 'lead');
+await unknown(here('fork-1', 'lead'), 'a fork, even one recorded with a role');
+await turn('fork-2', 'default', 'child-i');
+await unknown(here('fork-2', 'child-i'), 'a fork of an implementer');
+await unknown(here('child-i', 'other'), 'a call naming another parent than the record');
+await unknown(here('child-n', 'lead'), 'a child that was never recorded');
+check((await sh(here('lead', null), 'node .claude/agent-gh.mjs git commit -m x')) === null && (await writes(here('lead', null), 'a.txt')) === null, 'the main session keeps its rights');
 
 // The records: where they are, who may write them, and what a broken one gives.
 const records = join(HOME, '.agent-kit', 'vibe-sessions');
@@ -255,32 +285,32 @@ const recordOf = (id) => join(records, `${createHash('sha256').update(id).digest
 const record = recordOf('child-i');
 check(existsSync(record), `the record should be in the home folder: ${record}`);
 for (const [who, extra] of [['the main session', here('lead', null)], ['an implementer', impl]]) {
-  check(writes(extra, record)?.includes('guards record') && writes(extra, join(HOME, '.agent-kit/x'), 'file_system.edit') !== null, `${who} should not write a record with the file tools`);
+  check((await writes(extra, record))?.includes('guards record') && (await writes(extra, join(HOME, '.agent-kit/x'), 'file_system.edit')) !== null, `${who} should not write a record with the file tools`);
   for (const command of [`echo x > "${slashed(record)}"`, 'rm -rf ~/.agent-kit', `cp a.txt "$HOME/.agent-kit/vibe-sessions/y.json"`]) {
-    check(sh(extra, command)?.includes('guards record'), `${who} should not write a record by the shell: ${command} ${sh(extra, command)}`);
+    check((await sh(extra, command))?.includes('guards record'), `${who} should not write a record by the shell: ${command} ${(await sh(extra, command))}`);
   }
 }
 const sound = readFileSync(record, 'utf8');
 for (const [why, content] of [['not JSON', '{'], ['of another session', sound.replace('child-i', 'child-x')], ['of another role', sound.replace('implementer', 'lead')], ['empty', 'null']]) {
   writeFileSync(record, content);
-  unknown(impl, `a record ${why}`);
+  await unknown(impl, `a record ${why}`);
 }
-turn('child-i', 'implementer', 'lead');
-check(sh(impl, commit) === null, 'the next turn should put the record right');
+await turn('child-i', 'implementer', 'lead');
+check((await sh(impl, commit)) === null, 'the next turn should put the record right');
 for (const [why, extra] of [['without agent_name', { agent_name: undefined }], ['without a parent field', { parent_session_id: undefined }], ['of another hook', { hook_event_name: 'pre_tool' }]]) {
-  const done = turn('child-i', 'implementer', 'lead', extra);
+  const done = await turn('child-i', 'implementer', 'lead', extra);
   check(done.status === 0 && JSON.parse(done.stdout).decision === 'deny', `an input ${why} should block the turn: ${done.stdout}`);
-  check(sh(impl, commit) === null, `an input ${why} should not undo a child's record`);
-  turn('boss', 'default', null);
-  turn('boss', 'default', null, extra);
+  check((await sh(impl, commit)) === null, `an input ${why} should not undo a child's record`);
+  await turn('boss', 'default', null);
+  await turn('boss', 'default', null, extra);
   if (extra.hook_event_name === undefined) check(!existsSync(recordOf('boss')), `an input ${why} should leave no record of another session`);
 }
 // The first record of a child stands, whatever a later input says of it.
 for (const [id, parent] of [['child-g', 'lead'], ['child-e', 'lead']]) {
-  turn(id, 'default', parent);
-  turn(id, 'implementer', parent, { agent_name: undefined });
-  check(turn(id, 'implementer', parent).status === 0, 'a later input should pass in silence');
-  unknown(here(id, parent), `${id}, recorded again as an implementer,`);
+  await turn(id, 'default', parent);
+  await turn(id, 'implementer', parent, { agent_name: undefined });
+  check((await turn(id, 'implementer', parent)).status === 0, 'a later input should pass in silence');
+  await unknown(here(id, parent), `${id}, recorded again as an implementer,`);
 }
 // The role hook and module are not an agent's to run.
 const hookPath = '.vibe/hooks/agent-kit-guard-role.mjs';
@@ -291,7 +321,7 @@ for (const command of [
   `node --input-type=module <<'EOF'\nimport('./.claude/agent-kit/adapters/vibe/role.mjs');\nEOF`,
 ]) {
   for (const who of [here('lead', null), here('child-g', 'lead')]) {
-    check(sh(who, command)?.includes('only the tool itself runs'), `running the role hook should be refused: ${command} ${sh(who, command)}`);
+    check((await sh(who, command))?.includes('only the tool itself runs'), `running the role hook should be refused: ${command} ${(await sh(who, command))}`);
   }
 }
 // Naming them in an ordinary command runs nothing.
@@ -306,11 +336,11 @@ for (const command of [
   `${gh} gh pr create --title x --body "$(cat ${cites}\n)"`,
 ]) {
   // git's own rules may refuse some of these: the role hook's refusal is what is checked.
-  const said = sh(here('lead', null), command);
+  const said = (await sh(here('lead', null), command));
   check(!said?.includes('only the tool itself runs'), `this only names the hook: ${command} ${said}`);
 }
 for (const command of [`cat ${hookPath}`, `${gh} git commit -m "Fix guard-role.mjs"`, `${gh} gh pr comment 1 --body-file - ${cites}`]) {
-  check(sh(here('lead', null), command) === null, `this should run: ${command} ${sh(here('lead', null), command)}`);
+  check((await sh(here('lead', null), command)) === null, `this should run: ${command} ${(await sh(here('lead', null), command))}`);
 }
 // The wrapper's name elsewhere in the command does not open the hook.
 for (const command of [
@@ -318,14 +348,14 @@ for (const command of [
   `node -r .claude/agent-gh.mjs ${hookPath}`, `node -e "import('./.claude/agent-kit/adapters/vibe/role.mjs')" .claude/agent-gh.mjs`,
   `bun ${hookPath} agent-gh.mjs`,
 ]) {
-  check(sh(here('lead', null), command)?.includes('only the tool itself runs'), `this would run the role hook: ${command} ${sh(here('lead', null), command)}`);
-  check(sh(here('child-g', 'lead'), command) !== null, `an unknown subagent should be refused it too: ${command}`);
+  check((await sh(here('lead', null), command))?.includes('only the tool itself runs'), `this would run the role hook: ${command} ${(await sh(here('lead', null), command))}`);
+  check((await sh(here('child-g', 'lead'), command)) !== null, `an unknown subagent should be refused it too: ${command}`);
 }
 rmSync(records, { recursive: true });
 writeFileSync(records, 'in the way');
-const blocked = turn('lead', 'default', null);
+const blocked = await turn('lead', 'default', null);
 check(blocked.status === 0 && JSON.parse(blocked.stdout).decision === 'deny', `a record that cannot be written should block the turn: ${blocked.stdout}`);
-unknown(impl, 'a session whose records are gone');
+await unknown(impl, 'a session whose records are gone');
 rmSync(records);
 
 // ---- Agent files -------------------------------------------------------------------------------------------------
@@ -360,8 +390,8 @@ check(sync(own).status === 0 && existsSync(join(own, '.vibe/agents/implementer.t
 const broken = opted('broken');
 sync(broken);
 writeFileSync(join(broken, CONFIG), '{');
-check(bash('ls', {}, { dir: broken })?.includes('agent-kit.json'), 'a broken config should block shell commands and say why');
-check(call('file_system.edit', { file_path: CONFIG }, {}, { dir: broken }) === null, 'a broken config should stay editable');
+check((await bash('ls', {}, { dir: broken }))?.includes('agent-kit.json'), 'a broken config should block shell commands and say why');
+check((await call('file_system.edit', { file_path: CONFIG }, {}, { dir: broken })) === null, 'a broken config should stay editable');
 rmSync(join(broken, '.claude/agent-kit'), { recursive: true });
 for (const name of [...NAMES, 'guard-role']) {
   const done = spawnSync(process.execPath, [join(broken, `.vibe/hooks/agent-kit-${name}.mjs`)], { encoding: 'utf8', input: input('file_system.read_file', {}) });
@@ -448,4 +478,5 @@ check(sync(taken).status === 1 && read(taken, '.vibe/hooks/agent-kit-guard-git.m
 
 try { rmSync(root, { recursive: true, force: true }); } catch { /* left in the temporary folder */ }
 console.log(`${checks - failures}/${checks} Vibe adapter checks passed`);
+close();
 if (failures) process.exitCode = 1;
