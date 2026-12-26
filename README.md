@@ -15,7 +15,7 @@ npx --no agent-kit sync
 
 `--no` makes `npx` run only what is installed, never fetch a package of that name: run `npm install` first in a fresh clone or worktree.
 
-The tag exists once that version is released. Then fill in `.claude/agent-kit.json` and the project file, `.claude/rules/agent-kit-project.md` (delete its `Status: not filled in` line: until then every change needs your review), and commit `.claude/`: a fresh clone or worktree has only what is committed, and the hooks run from there, not from `node_modules`.
+The tag exists once that version is released. Then fill in `.claude/agent-kit.json` (for `githubApp`, see [The GitHub App](#the-github-app) below) and the project file, `.claude/rules/agent-kit-project.md` (delete its `Status: not filled in` line: until then every change needs your review).
 
 Add to the project's `.gitignore` (`sync` does not), or they show as untracked:
 
@@ -24,13 +24,15 @@ Add to the project's `.gitignore` (`sync` does not), or they show as untracked:
 .claude/settings.local.json
 ```
 
+Then commit `.gitignore` and `.claude/`: a fresh clone or worktree has only what is committed, and the hooks run from there, not from `node_modules`.
+
 `npm install` records the kit in the lock file as a `git+ssh` URL with no integrity hash. In the one case seen, npm still fetched the public tarball over HTTPS with SSH disabled; a private copy of the kit would differ.
 
 ### The GitHub App
 
 With one, what agents write shows as the app, not as you. To create it:
 
-1. In your account's or organization's developer settings, create a GitHub App. It needs no webhook. Give it these repository permissions: **Contents**, **Issues** and **Pull requests** on read and write (**Metadata**, read, comes with them). GitHub also asks for **Workflows** (read and write) to push a change under `.github/workflows/`: add it only if agents are to make such changes.
+1. In the developer settings of the account or organization that owns the repository, create a GitHub App (a private app can only be installed there). It needs no webhook. Give it these repository permissions: **Contents**, **Issues** and **Pull requests** on read and write (**Metadata**, read, comes with them). GitHub also asks for **Workflows** (read and write) to push a change under `.github/workflows/`: add it only if agents are to make such changes.
 2. Install it on the project's repository (**Install App** on the app's page).
 3. Save its App ID in `app-id.txt` and a private key generated on its page as `private-key.pem`, both in the folder given under [`githubApp`](#claudeagent-kitjson), outside the repository.
 4. Set `githubApp` to the app's name as in its URL (`github.com/apps/<name>`), then check: `node .claude/agent-gh.mjs whoami` prints `<name>[bot]`.
