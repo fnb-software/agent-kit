@@ -69,7 +69,7 @@ for (const rule of ['Never commit or push to the base branch directly', 'never f
   check(workflow.includes(rule), `the shared rules should say "${rule}"`);
 }
 for (const [role, rules] of Object.entries({
-  lead: ["never write an answer or `merge` in the user's place", 'you can add a reason, never remove one', '--match-head-commit', 'No change is merged or handed over before step 9 holds',
+  lead: ["never write an answer or `merge` in the user's place", 'you can add a reason, never remove one', '--match-head-commit', 'No change is merged or handed over before step 9 holds', "Never update without the user's yes",
     'never work around it (`--admin`, force)', "never approve a pull request, or merge one that needs a human without the user", 'a change is never reviewed by the model that wrote it'],
   implementer: ['You do not create branches, open or edit pull requests, label, merge, close, rebase, amend or force', 'never work around it', 'Stay in your worktree'],
   'code-reviewer': ['Never `gh pr review` or an approval', 'Never edit', 'one write: the comment', 'first line is still `<!-- agent -->`'],
@@ -78,6 +78,14 @@ for (const [role, rules] of Object.entries({
   const text = read(fresh, `.claude/agents/${role}.md`);
   for (const rule of rules) check(text.includes(rule), `${role} should say "${rule}"`);
 }
+// The lead's version check: it reads this kit's own tags and version file, and the installed git guard lets the command run.
+const { repository } = JSON.parse(readFileSync(join(KIT, 'package.json'), 'utf8'));
+const leadText = read(fresh, '.claude/agents/lead.md');
+const listTags = leadText.split('\n').find((l) => l.startsWith('git ls-remote --tags ')) ?? '';
+check(listTags.includes(` https://github.com/${repository.replace(/^github:/, '')} `), `the lead should read the tags of the repository package.json names: ${listTags}`);
+check(leadText.includes(`npm install -D ${repository}#v<version>`), 'the lead should have the new tag installed from the repository package.json names');
+check(leadText.includes('`.claude/agent-kit/version.json`'), "the lead should read the project's kit version");
+check(hook(fresh, 'guard-git.mjs', listTags).status === 0, "the installed git guard should let the lead's version check run");
 check(read(fresh, projectFile).includes('\nStatus: not filled in.\n') && first.stdout.includes('needs a human review'), 'a new project file should say it is not filled in');
 check(JSON.parse(read(fresh, '.claude/settings.json')).worktree.baseRef === 'head', 'worktrees should start from HEAD by default');
 // A managed file is put back; the project file is the project's.
