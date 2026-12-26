@@ -220,10 +220,16 @@ const self = folder('self');
 for (const file of OWN) if (existsSync(join(KIT, file))) cpSync(join(KIT, file), join(self, file), { recursive: true });
 const selfSync = run('sync', self);
 check(selfSync.status === 0, `sync on this repository's own config should pass: ${selfSync.stderr}`);
-const listed = spawnSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', '.claude'], { cwd: KIT, encoding: 'utf8' });
-check(listed.status === 0, `git should list this repository's .claude/: ${listed.stderr}`);
+const inClaude = (...which) => {
+  const listed = spawnSync('git', ['ls-files', '-z', ...which, '--', '.claude'], { cwd: KIT, encoding: 'utf8' });
+  check(listed.status === 0, `git should list this repository's .claude/: ${listed.stderr}`);
+  return (listed.stdout ?? '').split('\0').filter(Boolean);
+};
+// A file only on disk is not in a fresh clone.
+const tracked = new Set(inClaude('--cached'));
+for (const file of Object.keys(snapshot(self))) check(tracked.has(file), `${file} is not in git: \`git add\` it, or a fresh clone lacks it`);
 const lf = (dir, path) => (existsSync(join(dir, path)) ? read(dir, path).replaceAll('\r\n', '\n') : null);
-for (const file of new Set([...Object.keys(snapshot(self)), ...(listed.stdout ?? '').split('\0').filter(Boolean)])) {
+for (const file of new Set([...Object.keys(snapshot(self)), ...inClaude('--cached', '--others', '--exclude-standard')])) {
   check(lf(self, file) === lf(KIT, file), `${file} is not what sync writes: run \`node bin/agent-kit.mjs sync .\` and commit, or delete a file the kit no longer writes`);
 }
 
