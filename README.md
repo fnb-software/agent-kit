@@ -1,6 +1,6 @@
 # agent-kit
 
-A shared agent workflow for projects, installed from git and synced into each one. Version 0.2.0 holds the four agent roles (`lead`, `implementer`, `code-reviewer`, `consistency-reviewer`), the rules they follow, the guard hooks and the GitHub App wrapper, for Claude Code.
+A shared agent workflow for projects, installed from git and synced into each one. Version 0.3.0 holds the four agent roles (`lead`, `implementer`, `code-reviewer`, `consistency-reviewer`), the rules they follow, the guard hooks and the GitHub App wrapper, for Claude Code.
 
 A change goes: the `lead` creates a branch and has `implementer` make it, opens the pull request, has one or two reviewers judge it, then merges it or leaves it for you. Run it with `claude --agent lead`. It needs `gh`, signed in to a GitHub repository.
 
@@ -9,7 +9,7 @@ A change goes: the `lead` creates a branch and has `implementer` make it, opens 
 In the project's root:
 
 ```sh
-npm install -D github:fnb-software/agent-kit#v0.2.0
+npm install -D github:fnb-software/agent-kit#v0.3.0
 npx --no agent-kit sync
 ```
 
@@ -29,7 +29,7 @@ The tag exists once that version is released. Then fill in `.claude/agent-kit.js
 | `.claude/rules/agent-kit-project.md` (the project file) | the project: created when missing, never rewritten |
 | `.claude/agent-kit.json` | the project: created when missing, never rewritten |
 
-Updates are explicit: install a newer tag, run `npx --no agent-kit sync`, review the diff, commit.
+Updates are explicit: nothing changes until you say so. When a session starts, the `lead` compares the project's version with the latest release tag of this repository and, when that one is newer, asks whether to update. On a yes, the update goes through a pull request that you review; start a new lead session after merging it. By hand: install the newer tag, run `npx --no agent-kit sync`, review the diff, commit.
 
 ### A project with its own agents
 
@@ -39,7 +39,7 @@ A rules or agent file without the kit's `agent-kit: managed` comment where the k
 
 Claude Code loads `.claude/rules/*.md` in every session and in the kit's agents (its built-in Explore and Plan agents do not get them, only the hooks), beside `AGENTS.md` or `CLAUDE.md`, so nothing has to be added to those. A rules section of theirs that repeats the workflow can be removed.
 
-The roles and rules are the same in every project. What differs goes in the project file, under the headings `sync` creates it with: the product, commands and checks, the full check, what a change must bring with it, what each reviewer looks for, what more needs a human, and the lead's pull request reports. It can add to the shared rules, not loosen them. A later version may ask for a new heading: its release says so.
+The roles and rules are the same in every project. What differs goes in the project file, under the headings `sync` creates it with: the product, commands and checks, the full check, what a change must bring with it, what each reviewer looks for, what more needs a human, and the lead's pull request reports. It can add to the shared rules, not loosen them. A later version may ask for a new heading: on an update, the `lead` tells you which ones your project file lacks (by hand, compare with `core/project.md` in the installed package).
 
 ## `.claude/agent-kit.json`
 
