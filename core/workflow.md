@@ -35,7 +35,7 @@ Each finding, and each item not verified or not addressed, has one level, always
 - 🟠 **Major**: not blocking, but a real problem that a user of the product or a developer can hit.
 - 🟡 **Minor**: wording, clean-up or an unlikely edge case.
 
-Every `queued` or `backlog` issue carries exactly one severity label: `🔴 blocking`, `🟠 major`, or `🟡 minor`. The lead adds it when creating or analyzing the issue, and removes the other severity labels if it changes. An issue filed from another project is labelled only after the user asks for it to be analyzed.
+Every `queued` or `backlog` issue carries exactly one severity label: `🔴 blocking`, `🟠 major`, or `🟡 minor`. The lead, or the main session without one, adds it when creating or analyzing any issue in this project, the user's included, and when `queued` or `backlog` is applied to an existing issue; it removes the other severity labels if the severity changes. The lead's "Labels" section gives the label-creation commands. Existing open `queued` and `backlog` issues are brought in line at start too: read their labels and add a missing severity label, removing extras, except for an issue filed from another project that the user has not asked about. An issue filed from another project is labelled only after the user asks for it to be analyzed.
 
 ## Problems not handled
 
