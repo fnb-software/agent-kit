@@ -1,6 +1,6 @@
 # agent-kit
 
-A shared agent workflow for projects, installed from git and synced into each one. Version 0.3.0 holds the four agent roles (`lead`, `implementer`, `code-reviewer`, `consistency-reviewer`), the rules they follow, the guard hooks and the GitHub App wrapper, for Claude Code.
+A shared agent workflow for projects, installed from git and synced into each one. Version 0.4.0 holds the four agent roles (`lead`, `implementer`, `code-reviewer`, `consistency-reviewer`), the rules they follow, the guard hooks and the GitHub App wrapper, for Claude Code.
 
 A change goes: the `lead` creates a branch and has `implementer` make it, opens the pull request, has one or two reviewers judge it, then merges it or leaves it for you. Run it with `claude --agent lead`. It needs `gh`, signed in to a GitHub repository.
 
@@ -9,7 +9,7 @@ A change goes: the `lead` creates a branch and has `implementer` make it, opens 
 In the project's root:
 
 ```sh
-npm install -D github:fnb-software/agent-kit#v0.3.0
+npm install -D github:fnb-software/agent-kit#v0.4.0
 npx --no agent-kit sync
 ```
 
@@ -22,8 +22,8 @@ The tag exists once that version is released. Then fill in `.claude/agent-kit.js
 | Path | Owner |
 | --- | --- |
 | `.claude/agent-kit/` (code and `version.json`) | the kit: replaced on every run |
-| `.claude/hooks/guard-git.mjs`, `guard-browser.mjs`, `.claude/agent-gh.mjs` | the kit: replaced on every run |
-| the two guard entries in `.claude/settings.json` (`Bash\|PowerShell`, `"onFailure": "block"`) | the kit: put right on every run; every other setting is kept |
+| `.claude/hooks/guard-git.mjs`, `guard-browser.mjs`, `guard-project.mjs`, `.claude/agent-gh.mjs` | the kit: replaced on every run |
+| the three guard entries in `.claude/settings.json` (two under `Bash\|PowerShell`; `guard-project.mjs` also on the file tools; all `"onFailure": "block"`) | the kit: put right on every run; every other setting is kept |
 | `worktree.baseRef: "head"` in `.claude/settings.json` | added when the project sets none |
 | `.claude/rules/agent-kit.md` (the shared rules), `.claude/agents/{lead,implementer,code-reviewer,consistency-reviewer}.md` | the kit: replaced on every run, unless the project wrote the file itself (below) |
 | `.claude/rules/agent-kit-project.md` (the project file) | the project: created when missing, never rewritten |
@@ -72,9 +72,27 @@ When the file is missing or wrong, the git guard blocks every shell command and 
 ## What the guards do
 
 - **git and gh**: in every session, a `commit`, `merge`, `push` or `gh` write goes through `node .claude/agent-gh.mjs <git|gh> ...`. The guard knows subagents by these exact names: `implementer` may write on its branch, in its worktree, and comment on pull requests; `code-reviewer` and `consistency-reviewer` may only comment on pull requests. Any other subagent only reads.
+- **own project**: in every session, the main one and the lead included, nothing outside the project changes (below).
 - **browsers**: Microsoft Edge is never launched; Chrome, Chromium and Brave only with their own `--user-data-dir` and `--disable-sync`.
 
-They read the command text to catch mistakes and are not a sandbox. What gets past them is listed at the top of `core/git-rules.mjs` and `core/browser-rules.mjs`.
+They read the command text to catch mistakes and are not a sandbox. What gets past them is listed at the top of `core/git-rules.mjs`, `core/browser-rules.mjs` and `core/project-rules.mjs`.
+
+## Only its own project
+
+Agents change nothing outside the project the session was started in, and take no instructions from elsewhere. Nothing is to be configured.
+
+- **Inside**: the repository's folder and its worktrees, temporary folders, and Claude Code's own data about this project (`~/.claude/projects/<this project>/`, such as its memory) and its plans (`~/.claude/plans/`). Anything else is outside, your home folder and `~/.claude/settings.json` included.
+- **Refused outside**: the file tools (Edit, Write, NotebookEdit); shell file commands and redirects whose paths can be read (`rm`, `mv`, `cp`, `>`, `Remove-Item`, `Set-Content` and the like), a path through a link included; git writes; `gh` writes to another repository; `git config --global`. A push or a `gh` write goes to the `origin` repository (or the one set with `gh repo set-default`) only, not to another remote such as a fork's `upstream`. Reading stays open.
+- **Issues elsewhere**: the one write in another repository is a new issue:
+
+  ```sh
+  node .claude/agent-gh.mjs file-issue <owner>/<repo> --title "<title>" --body-file -
+  ```
+
+  It labels the issue `from-another-project`, creating the label there when missing, and writes above the text the repository it comes from (its name shows there, private or not), the kit version, the platform and the Node version. It uses a token of the app for that repository that may only write issues, so the app has to be installed there; without it, your own account files the issue, and GitHub drops the label if you may not set it.
+- **Issues from elsewhere**: the `lead` leaves an issue labelled `from-another-project` alone until you ask about it, and only lists its number.
+
+If a guard fails or is wrong, it says so and blocks: remove its entry from `.claude/settings.json` in your own editor, or install the previous version.
 
 ## Develop
 

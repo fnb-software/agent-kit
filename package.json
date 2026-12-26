@@ -1,7 +1,7 @@
 {
   "name": "@fnb-software/agent-kit",
   "private": true,
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "A shared agent workflow for projects: agent roles and their rules, guard hooks and a GitHub App wrapper, synced into each project.",
   "type": "module",
   "bin": {
@@ -13,7 +13,7 @@
     "core"
   ],
   "scripts": {
-    "test": "node test/check-git.mjs && node test/check-browser.mjs && node test/check-sync.mjs"
+    "test": "node test/check-git.mjs && node test/check-browser.mjs && node test/check-project.mjs && node test/check-sync.mjs"
   },
   "engines": {
     "node": ">=20"
