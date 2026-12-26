@@ -13,7 +13,7 @@ const READ_FIRST = "- These instructions are all you start with. Before anything
 const REVIEWER = `## In Mistral Vibe
 
 ${READ_FIRST}
-- You have no tool that writes files: the shell is for reading and for posting your report, never for writing a file.
+- The guards refuse your \`write_file\` and \`edit\` calls and your git writes. They do not refuse a shell command that writes a file in the project: never write one that way. The shell is for reading and for posting your report.
 - Read the files of the worktree your brief names by their absolute paths, and begin a command about the branch with \`cd "<that worktree>" && \`: every shell command starts again in the project's root.
 - Your model is \`mistral-5-0-nano\`, the Vibe implementer's too: the exception for Vibe's reviewers in \`{{workflow}}\`, under "Pull requests". Say in your report that the change needs a human review and, when the implementer of Vibe wrote it, that you ran on the writer's model.
 `;
@@ -30,14 +30,13 @@ ${READ_FIRST}
 - When a guard says your role is unknown, report it and stop.
 `,
   },
-  // Vibe's names of the tools that write files.
-  'code-reviewer': { model: 'mistral-5-0-nano', disabled: ['write_file', 'edit'], appendix: REVIEWER },
-  'consistency-reviewer': { model: 'mistral-5-0-nano', disabled: ['write_file', 'edit'], appendix: REVIEWER },
+  'code-reviewer': { model: 'mistral-5-0-nano', appendix: REVIEWER },
+  'consistency-reviewer': { model: 'mistral-5-0-nano', appendix: REVIEWER },
 };
 
 /** `{ name, path, content }` of each agent file. */
 export function agentFiles() {
-  return Object.entries(ROLES).map(([name, { model, disabled, appendix }]) => {
+  return Object.entries(ROLES).map(([name, { model, appendix }]) => {
     const instructions = fill([coreText(`roles/${name}.md`), appendix].join('\n'), { ...VALUES, ...WORKERS[name].values });
     // A literal TOML string, which these would end or could not hold.
     if (/'''|'$/.test(instructions)) throw new Error(`the instructions of ${name} cannot be written as a TOML literal string`);
@@ -46,7 +45,6 @@ export function agentFiles() {
       'agent_type = "subagent"',
       `description = ${JSON.stringify(WORKERS[name].description)}`,
       `active_model = "${model}"`,
-      ...(disabled ? [`disabled_tools = ${JSON.stringify(disabled)}`] : []),
       `instructions = '''\n${instructions}'''`,
       '',
     ].join('\n');
