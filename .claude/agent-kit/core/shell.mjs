@@ -1,5 +1,5 @@
-// Reading a command line, shared by the two guards beside it (git-rules.mjs, browser-rules.mjs). It is not a shell:
-// it splits well enough to catch mistakes.
+// Reading a command line, shared by the three guards beside it (git-rules.mjs, project-rules.mjs, browser-rules.mjs). It is
+// not a shell: it splits well enough to catch mistakes.
 import { homedir } from 'node:os';
 import { resolve } from 'node:path';
 

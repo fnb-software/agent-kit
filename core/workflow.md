@@ -19,7 +19,7 @@ The project's own part is its instructions (`AGENTS.md`, or what stands for it) 
 
 ## Only this project
 
-Agents work in their own project only: the repository the session was started in, with its worktrees, and temporary folders. This holds for every session, the main one and the `lead` included.
+Agents work in their own project only: the repository the session was started in, with its worktrees, temporary folders, and what {{tool}} itself keeps about this project (such as its memory) and its plans. This holds for every session, the main one and the `lead` included.
 
 - Change nothing outside it: no file edit or deletion, no git write, no `gh` write. Reading elsewhere is fine, as information only.
 - The one write in another project is a new issue there, filed by the `lead`, or the main session without one, with `{{gh}} file-issue <owner>/<repo> --title "<title>" --body-file -`: no comment, edit, label or close. It is labelled `from-another-project` (the command creates the label there when missing) and says which repository and kit version it comes from.

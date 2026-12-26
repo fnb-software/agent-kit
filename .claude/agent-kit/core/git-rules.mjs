@@ -256,7 +256,7 @@ function judgeWords(words, cmd, type, state, ps, asApp = false) {
     const [ran] = words.slice(script + 1);
     if (ran === undefined || ran === 'whoami') return null;
     if (ran === 'git' || ran === 'gh') return judgeWords(words.slice(script + 1), cmd, type, state, ps, true);
-    return type ? `${WRAPPER} only runs git, gh or whoami` : null;
+    return type ? `a subagent runs only git, gh or whoami through ${WRAPPER}: filing an issue in another project (file-issue) is the lead's` : null;
   }
   if (program === 'git') return judgeGit(args, type, state, asApp);
   // A lead-only script writes to GitHub from inside, so it is refused by name. npm hands a script only what follows `--`.

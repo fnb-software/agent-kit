@@ -8,12 +8,15 @@
 // or a repository (only `~` and the home variables are read), a path given by a pipe or a file (`xargs rm`,
 // `... | Remove-Item`), a command it cannot read, file commands it does not know (`rsync`, `curl -o`, `wget`, `tar`,
 // `unzip`, `patch`, `perl -i`, .NET calls, output options of other programs), package managers and build tools pointed
-// elsewhere, `gh api graphql` and `gh api` paths outside `repos/`, `gh repo create` and `fork`, `gh auth`, `config`, `gist`,
-// `alias` and `extension`, a `git worktree add` inside another project, `curl` on the GitHub API, the Monitor tool, MCP
-// tools that write files or to GitHub, and an edit of this file. It can also refuse what changes nothing: a `>` in a bash
-// arithmetic test run from a folder outside, or a file command that would only print its help there.
+// elsewhere, `robocopy` (`/MIR` deletes), `xcopy`, `Expand-Archive`, `Compress-Archive`, `Invoke-WebRequest -OutFile`,
+// `mklink`, `git fetch` in another repository (`--prune` included), `gh api graphql` and `gh api` paths outside `repos/`,
+// `gh repo create` and `fork`, `gh auth`, `config`, `gist`, `alias` and `extension`, a `git worktree add` inside another
+// project, `curl` on the GitHub API, the Monitor tool, MCP tools that write files or to GitHub, and an edit of this file.
+// It can also refuse what changes nothing: a `>` in a bash arithmetic test run from a folder outside, a file command that
+// would only print its help there, or, in another repository, a git command that only reads but is not known here as such
+// (`git branch -avv`, with its flags combined).
 import { execFileSync } from 'node:child_process';
-import { existsSync, realpathSync } from 'node:fs';
+import { existsSync, readdirSync, realpathSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path';
 import { apiWrites, GH_LOCAL, GH_READS, positionals, reads } from './git-rules.mjs';
@@ -79,7 +82,7 @@ function roots() {
 }
 
 const device = (word) => /^\/dev\//.test(word) || /^\$null$/i.test(word) || (WINDOWS && /(^|[\\/])(nul|con)$/i.test(word));
-const inside = (path, follow) => { const found = canonical(path, follow); return roots().some((root) => within(found, root)); };
+const inside = (path, follow, more = []) => { const found = canonical(path, follow); return [...roots(), ...more].some((root) => within(found, root)); };
 
 const HOME = /^(~|\$HOME|\$\{HOME\}|\$env:(HOME|USERPROFILE)|%USERPROFILE%)(?=$|[\\/])/i;
 
@@ -104,7 +107,7 @@ function locate(word, dir, ps) {
 function change(word, state, { follow = true } = {}) {
   if (word === undefined || device(word)) return null;
   const path = locate(word, state.dir, state.ps);
-  return path === null || inside(path, follow || /[\\/*]$/.test(word)) ? null : `${path} is outside this project`;
+  return path === null || inside(path, follow || /[\\/*]$/.test(word), state.added) ? null : `${path} is outside this project`;
 }
 const first = (reasons) => reasons.find(Boolean) ?? null;
 
@@ -146,6 +149,28 @@ const elsewhere = (repository) => `${repository} is another project's repository
 const CLONE_VALUES = ['-b', '--branch', '--depth', '-o', '--origin', '--reference', '--reference-if-able', '--separate-git-dir',
   '-c', '--config', '--template', '-j', '--jobs', '--filter', '--shallow-since', '--shallow-exclude', '-u', '--upload-pack'];
 
+/** Whether a git command not known to `reads` changes nothing either: reading elsewhere stays open. */
+function looks(sub, args) {
+  const [word] = positionals(args);
+  if (['fsck', 'verify-commit', 'verify-tag', 'verify-pack'].includes(sub)) return !args.includes('--lost-found');
+  if (sub === 'submodule') return word === undefined || word === 'summary';
+  if (sub === 'bisect') return word === 'log';
+  if (sub === 'sparse-checkout') return word === 'list';
+  if (sub === 'lfs') return ['ls-files', 'status', 'env'].includes(word);
+  return sub === 'bundle' && ['verify', 'list-heads'].includes(word);
+}
+
+/** A worktree this command creates is the project's from here on: it is not listed until git has run. */
+function adding(args, state) {
+  if (state.dir === null || !trees().some((tree) => within(canonical(state.dir), canonical(tree)))) return;
+  const path = locate(positionals(args, ['-b', '-B', '--reason'])[0], state.dir, state.ps);
+  if (path && vacant(path)) state.added.push(canonical(path));
+}
+/** Whether git could make a worktree there: nothing yet, or an empty folder. */
+function vacant(path) {
+  try { return !readdirSync(path).length; } catch (error) { return error.code === 'ENOENT'; }
+}
+
 /** Why this push would reach another project, or null. */
 function push(args, dir, state) {
   const words = positionals(args, ['-o', '--push-option', '--receive-pack', '--exec', '--repo']);
@@ -185,7 +210,12 @@ function judgeGit(args, state, env) {
     const words = positionals(rest, CLONE_VALUES);
     return change((sub === 'clone' ? words[1] : words[0]) ?? '.', at);
   }
-  if (reads(sub, rest)) return null;
+  if (reads(sub, rest) || looks(sub, rest)) return null;
+  if (sub === 'archive') {
+    // It reads the repository: only the file it writes counts.
+    const n = rest.findIndex((a) => /^(-o|--output)/.test(a));
+    return n < 0 ? null : change(rest[n].replace(/^(-o|--output=?)/, '') || rest[n + 1], at);
+  }
   if (sub === 'config') {
     if (rest.some((a) => a === '--global' || a === '--system')) return "git config --global and --system change the user's own settings";
     const file = rest.findIndex((a) => a === '-f' || a === '--file');
@@ -194,6 +224,7 @@ function judgeGit(args, state, env) {
   // Where the write lands: the folders named for it, else the one it runs in.
   const places = [gitDir, workTree, env.GIT_COMMON_DIR, env.GIT_INDEX_FILE, gitDir === undefined ? '.' : undefined];
   const reason = first(places.map((p) => change(p, at)));
+  if (!reason && sub === 'worktree' && rest[0] === 'add') adding(rest.slice(1), at);
   if (reason || sub !== 'push') return reason && `git ${sub}: ${reason}`;
   const from = gitDir === undefined ? dir : locate(gitDir, dir, state.ps);
   const pushed = push(rest, from, state);
@@ -205,6 +236,10 @@ function judgeGit(args, state, env) {
 const GH_MORE_READS = { secret: ['list'], variable: ['list', 'get'], cache: ['list'], ruleset: ['list', 'view', 'check'] };
 /** The areas whose writes change a repository. */
 const GH_REPOSITORY = ['pr', 'issue', 'label', 'release', 'run', 'workflow', 'repo', 'secret', 'variable', 'cache', 'ruleset'];
+/** The options that carry a text, which may hold an address that names no target. */
+const TEXT_VALUES = ['-b', '--body', '-t', '--title', '--subject', '-F', '--body-file', '-c', '--comment'];
+/** The options of `gh repo` whose value could read as the repository. */
+const REPO_VALUES = ['-d', '--description', '-h', '--homepage', '--visibility', '--default-branch', '--add-topic', '--remove-topic', '-b', '--branch', '-s', '--source'];
 const API_VALUES = ['-X', '--method', '-f', '-F', '--field', '--raw-field', '-H', '--header', '--input', '-q', '--jq', '-t', '--template', '--hostname', '--cache', '-p', '--preview'];
 
 function judgeGh(input, state, env) {
@@ -232,7 +267,10 @@ function judgeGh(input, state, env) {
   }
   const action = positionals(rest)[0];
   if (!action || GH_READS[area]?.includes(action) || GH_MORE_READS[area]?.includes(action)) return null;
-  const words = positionals(rest.slice(rest.indexOf(action) + 1));
+  const listed = positionals(rest)[1];
+  if (area === 'repo' && ['deploy-key', 'autolink'].includes(action) && ['list', 'view'].includes(listed)) return null;
+  const after = rest.slice(rest.indexOf(action) + 1);
+  const words = positionals(after);
   const option = (...names) => { const n = rest.findIndex((a) => names.includes(a)); return n >= 0 ? rest[n + 1] : rest.find((a) => names.some((o) => a.startsWith(`${o}=`)))?.replace(/^[^=]*=/, ''); };
   if (area === 'repo' && action === 'clone') return change(words[1] ?? '.', state);
   if (GH_LOCAL[area]?.includes(action)) {
@@ -241,12 +279,15 @@ function judgeGh(input, state, env) {
     return change('.', state); // gh pr checkout
   }
   if (!GH_REPOSITORY.includes(area) || (area === 'repo' && ['create', 'fork'].includes(action))) return null;
-  const direct = rest[rest.indexOf(action) + 1] ?? '';
   if (area === 'issue' && action === 'transfer' && words[1]) { const reason = to(words[1]); if (reason) return reason; }
   // A pull request or an issue given by its address, or the repository `gh repo` is given.
-  const url = /^https?:\/\/[^/]+\/([^/]+\/[^/]+)\/(pull|issues)\/\d+/.exec(direct)?.[1];
-  const repository = url ?? (area === 'repo' && ['edit', 'delete', 'archive', 'unarchive', 'sync'].includes(action) && /^[^-].*\//.test(direct) ? direct : named);
-  return to(repository);
+  // `gh pr review -c` is a switch, not a comment's text.
+  const texts = action === 'review' ? TEXT_VALUES.filter((o) => o !== '-c' && o !== '--comment') : TEXT_VALUES;
+  const url = ['pr', 'issue'].includes(area)
+    ? positionals(after, texts).map((w) => /^https?:\/\/[^/\s]+\/([^/\s]+\/[^/\s]+)\/(pull|issues)\/\d+\S*$/.exec(w)?.[1]).find(Boolean) : undefined;
+  const given = area === 'repo' && ['edit', 'delete', 'archive', 'unarchive', 'sync'].includes(action)
+    ? positionals(after, REPO_VALUES).find((w) => /^(https?:\/\/\S+|([\w.-]+\/)?[\w.-]+\/[\w.-]+)$/.test(w)) : undefined;
+  return to(url ?? given ?? named);
 }
 
 // ---- File commands -----------------------------------------------------------------------------------------------
@@ -316,14 +357,17 @@ function judgeUnix(program, input, state) {
   let options = true;
   for (let n = 0; n < args.length; n++) {
     const a = args[n];
-    const [, attached] = /^(?:--target-directory=|-t(?=.))(.*)$/s.exec(a) ?? [];
+    // `-t` may close a group of flags, as in `cp -rt dir`.
+    const [, attached] = /^(?:--target-directory=|-[a-su-zA-Z]*t(?=.))(.*)$/s.exec(a) ?? [];
     if (options && a === '--') options = false;
-    else if (options && (spec.move || spec.copy) && (a === '-t' || a === '--target-directory')) target = args[++n];
+    else if (options && (spec.move || spec.copy) && (/^-[a-su-zA-Z]*t$/.test(a) || a === '--target-directory')) target = args[++n];
     else if (options && (spec.move || spec.copy) && attached !== undefined) target = attached;
     else if (options && a.startsWith('-') && a.length > 1) { if (spec.values?.includes(a)) n++; }
     else if (a) words.push(a);
   }
   const keep = { follow: false };
+  // `install -d` makes every folder it is given.
+  if (program === 'install' && args.some((a) => /^(-[a-zA-Z]*d|--directory$)/.test(a))) return first(words.map((w) => change(w, state)));
   if (spec.all) return first(words.map((w) => change(w, state, spec.keep ? keep : {})));
   if (spec.one) return change(words[0], state, keep);
   if (spec.move) return first([...words.slice(0, target === null && words.length > 1 ? -1 : undefined).map((w) => change(w, state, keep)), change(target ?? (words.length > 1 ? words.at(-1) : undefined), state)]);
@@ -387,7 +431,9 @@ function judgeWords(words, cmd, state) {
     const target = args.find((a) => !/^(-[a-z]|\/d$)/i.test(a));
     if (program === 'pushd' || program === 'push-location') state.stack.push(state.dir);
     // `cd -` and `pushd +1` go where the text does not say.
-    state.dir = /^[-+]\d*$/.test(target ?? '') ? null : locate(target, state.dir, ps);
+    // A bare `cd` goes home in bash; in PowerShell and cmd it stays or says where it is.
+    const home = target === undefined && program === 'cd' && !ps && !state.cmd;
+    state.dir = /^[-+]\d*$/.test(target ?? '') ? null : locate(home ? '~' : target, state.dir, ps);
     return null;
   }
   if (program === 'popd' || program === 'pop-location') { state.dir = state.stack.pop() ?? null; return null; }
@@ -414,14 +460,32 @@ function judgeWords(words, cmd, state) {
     return inner(rest.length === 1 ? rest[0] : rest.map((a) => (a === '' || /[\s&|;()<>]/.test(a) ? `"${a}"` : a)).join(' '), { ps: true, cmd: true });
   }
   if (['eval', 'iex', 'invoke-expression'].includes(program)) return inner(args.join(' '));
-  if (program === 'find') {
-    const e = args.findIndex((a) => a === '-exec' || a === '-execdir');
-    const start = args.slice(0, args.findIndex((a) => /^[-(!]/.test(a)) >>> 0);
-    if (args.includes('-delete') || (e >= 0 && ['rm', 'mv', 'shred', 'truncate'].includes(name(args[e + 1] ?? '')))) {
-      const reason = first((start.length ? start : ['.']).map((p) => change(p, state)));
+  if (program === 'find') return judgeFind(args, cmd, state);
+  return null;
+}
+
+/** `find -delete` changes its start folders; `-exec` runs a command in which `{}` is something in one of them. */
+function judgeFind(args, cmd, state) {
+  const paths = args.slice(args.findIndex((a) => !/^-([HLP]|O\d)$/.test(a)) >>> 0);
+  const found = paths.slice(0, paths.findIndex((a) => /^[-(!]/.test(a)) >>> 0);
+  const start = found.length ? found : ['.'];
+  if (args.includes('-delete')) {
+    const reason = first(start.map((p) => change(p, state)));
+    if (reason) return reason;
+  }
+  for (let n = 0; n < args.length; n++) {
+    if (!/^-(exec|execdir|ok|okdir)$/.test(args[n])) continue;
+    let end = n + 1;
+    while (end < args.length && args[end] !== ';' && args[end] !== '+') end++;
+    const run = args.slice(n + 1, end);
+    const moves = /dir$/.test(args[n]); // `-execdir` and `-okdir` run in the found file's folder
+    for (const folder of start) {
+      const file = moves ? '_' : `${folder.replace(/[\\/]+$/, '')}/_`;
+      const at = moves ? { ...copy(state), dir: locate(folder, state.dir, state.ps) } : copy(state);
+      const reason = judgeWords(run.map((a) => a.replaceAll('{}', () => file)), cmd, at);
       if (reason) return reason;
     }
-    return e >= 0 ? judgeWords(args.slice(e + 1).filter((a) => a !== '{}' && a !== ';' && a !== '+'), cmd, state) : null;
+    n = end;
   }
   return null;
 }
@@ -461,7 +525,7 @@ const message = (reason) => `Blocked: ${reason}. Agents change nothing outside t
 
 /** The text that refuses this command, or null to let it run. */
 export function refusal({ command, cwd, ps }) {
-  const reason = judge(command, { dir: cwd || null, ps, env: {}, stack: [] });
+  const reason = judge(command, { dir: cwd || null, ps, env: {}, stack: [], added: [] });
   return reason && message(reason);
 }
 

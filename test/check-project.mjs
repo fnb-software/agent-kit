@@ -79,6 +79,26 @@ if (WINDOWS) {
   add(false, ['Remove-Item C:\\agent-kit-outside\\x'], PS);
 }
 
+// A flag before the address changes nothing; an address in a text names no target.
+const THERE = 'https://github.com/someone/other';
+add(false, [`gh pr merge --squash ${THERE}/pull/3`, `gh pr close -d ${THERE}/pull/3`, `gh issue comment --body x ${THERE}/issues/3`, `gh pr review -c --body x ${THERE}/pull/3`,
+  `node .claude/agent-gh.mjs gh pr merge --squash ${THERE}/pull/3`, 'gh repo delete --yes someone/other', 'gh repo edit --visibility public someone/other', 'gh repo archive -y someone/other',
+  'gh repo sync --source owner/repo someone/other']);
+add(true, [`gh pr comment 7 --body ${THERE}/pull/3`, `gh issue close 3 -c ${THERE}/issues/1`, `gh pr create --title x --body "see ${THERE}/pull/3"`, 'gh repo edit --default-branch release/next',
+  'gh repo edit --homepage https://example.com/a/b', 'gh repo sync --source someone/other', 'gh repo delete --yes owner/repo']);
+// What `find` runs is judged on what it finds.
+add(false, [`find . -name "*.md" -exec cp {} ${OUT}/ \\;`, `find ${OUT} -name "*.md" -exec sed -i s/a/b/ {} +`, `find ${OUT} -exec chmod +x {} \\;`, `find ${OUT} -execdir touch a \\;`,
+  `find -L ${OUT} -delete`, `find . ${OUT} -exec touch {} \\;`, `find . -exec cat {} \\; -exec cp {} ${OUT}/ \\;`]);
+add(true, [`find ${OUT} -exec cp {} . \\;`, `find ${OUT} -exec grep x {} +`, 'find . -execdir touch {}.bak \\;', 'find . -exec mv {} {}.bak \\;', 'find . -exec sed -i s/a/b/ {} +', `find ${OUT} -exec cp -t . {} +`]);
+// Reading elsewhere.
+add(true, [`git -C ${OUT} archive HEAD`, `git -C ${OUT} archive -o "${here}/a.tar" HEAD`, `git -C ${OUT} fsck`, `git -C ${OUT} verify-commit HEAD`, `git -C ${OUT} submodule`, `git -C ${OUT} bisect log`,
+  `git -C ${OUT} sparse-checkout list`, `git -C ${OUT} lfs ls-files`, `git -C ${OUT} bundle verify x`, 'gh repo deploy-key list -R someone/other', 'gh repo autolink list -R someone/other']);
+add(false, [`git -C ${OUT} archive -o a.tar HEAD`, `git archive --output=${OUT}/a.tar HEAD`, `git -C ${OUT} fsck --lost-found`, `git -C ${OUT} submodule update`, `git -C ${OUT} bisect start`,
+  `git -C ${OUT} sparse-checkout set a`, `git -C ${OUT} lfs pull`, 'gh repo deploy-key add k -R someone/other']);
+// Grouped flags, and a bare `cd`, which goes home.
+add(false, [`cp -rt ${OUT} a`, `cp -at ${OUT} a b`, `cp -rt${OUT} a`, `install -d ${OUT}/x`, 'cd; rm x', 'cd && touch a']);
+add(true, ['cp -rt . a b', `cp -rt . ${OUT}/a`, 'install -d build/x', `install -m 644 ${OUT}/a .`, `cd && cd "${here}" && rm x`]);
+
 // A session whose shell stayed in another project.
 add(true, ['ls', 'git log -1', `rm "${here}/x"`, `cd "${here}" && rm x`], { cwd: OUT });
 add(false, ['rm x', 'echo x > y', 'git commit -m x', 'mkdir a'], { cwd: OUT });
@@ -155,6 +175,15 @@ for (const start of [outer, beside, join(outer, 'sub')]) {
   configure({ project: start, temp: [], fileIssue: 'file-issue', tool: 'the tool' });
   for (const inside of [join(outer, 'a'), join(beside, 'a'), join(outer, '.git/info/exclude')]) check(fileRefusal({ path: inside, cwd: start }) === null, `from ${start}, ${inside} should be inside`);
   for (const outside of [join(root, 'other/a'), join(root, 'a'), join(tmpdir(), 'a'), `${outer}-2/a`]) check(fileRefusal({ path: outside, cwd: start }) !== null, `from ${start}, ${outside} should be outside`);
+}
+// A worktree the same command creates, beside the repository.
+configure({ project: outer, temp: [], fileIssue: 'file-issue', tool: 'the tool' });
+for (const command of ['git worktree add ../wt-new -b f && cp .env ../wt-new/', 'git worktree add -b f ../wt-new && cd ../wt-new && npm ci > log && git add -A']) {
+  check(refusal({ command, cwd: outer }) === null, `a worktree this command adds should be inside: ${command}`);
+}
+for (const [command, cwd] of [['cp .env ../wt-new/', outer], ['cp .env ../wt-new/ && git worktree add ../wt-new', outer], ['git worktree add ../wt-new && cp .env ../wt-other/', outer],
+  ['git worktree add ../repo-feature x; rm -rf ../wt-new', outer], [`git -C "${slashed(other)}" log && cd "${slashed(other)}" && git worktree add ../wt-new && cp a ../wt-new/`, outer]]) {
+  check(refusal({ command, cwd }) !== null, `should be refused: ${command}`);
 }
 const bare = join(root, 'not-a-repository');
 mkdirSync(bare);

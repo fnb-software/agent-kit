@@ -67,7 +67,7 @@ Only these invocations by a subagent, also inside `bash -c`, after `timeout` and
 
 Everything else gets past: `pnpm`, `yarn`, `bun`, `npx`, `tsx` and other runners, `bash` or `python` running the file, another script that calls it. The main session is not restricted. This is not a sandbox.
 
-When the file is missing or wrong, the git guard blocks every shell command and `agent-gh.mjs` stops. Fix it in an editor; for a missing one, `npx --no agent-kit sync` creates the default again. The browser guard reads no config and keeps working.
+When the file is missing or wrong, the git guard blocks every shell command and `agent-gh.mjs` stops. Fix it in an editor; for a missing one, `npx --no agent-kit sync` creates the default again. The browser and own-project guards read no config and keep working.
 
 ## What the guards do
 
