@@ -92,6 +92,7 @@ for (const rule of ['Never commit or push to the base branch directly', 'never f
   "One exception, for the reviewer subagents of Mistral Vibe (its `code-reviewer` and `consistency-reviewer`) and no others, and only while the account's plan serves no second model there",
   "Every change they review needs a human review, and when a reviewer ran on the writer's model, the review record says so",
   'The exception does not apply to a reviewer running in Claude Code, whichever tool wrote the change',
+  'Where the plan does serve a second model there, the verdicts of those reviewers do not count as the required review',
   '- a Mistral Vibe reviewer reviewed it']) {
   check(workflow.includes(rule), `the shared rules should say "${rule}"`);
 }

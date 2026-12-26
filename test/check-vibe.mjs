@@ -336,7 +336,9 @@ for (const role of ROLES) {
   check(text.startsWith('# agent-kit: managed.') && text.includes('\nagent_type = "subagent"\n') && /\ndescription = ".+"\n/.test(text), `${role}: a marked subagent with a description`);
   check(text.includes('\nactive_model = "mistral-5-0-nano"\n'), `${role}: its model`);
   check(text.includes("the exception for Vibe's reviewers") === reviewer && text.includes('Say in your report that the change needs a human review') === reviewer, `${role}: only a reviewer is told it runs on the implementer's model`);
-  check(text.includes('The guards refuse your `write_file` and `edit` calls') === reviewer && !text.includes('disabled_tools'), `${role}: only a reviewer is told the guards refuse its writes`);
+  check(text.includes('\ndisabled_tools = ["write_file","edit"]\n') === reviewer, `${role}: only a reviewer has the file tools denied`);
+  check(text.includes('The guards refuse your `write_file` and `edit` calls') === reviewer, `${role}: only a reviewer is told the guards refuse its writes`);
+  check(["whenever `mistral-5-0-nano` wrote it", 'your verdict does not count as the required review'].every((s) => text.includes(s) === reviewer), `${role}: only a reviewer is told when to disclose its model and when its verdict does not count`);
   const [, instructions] = /\ninstructions = '''\n([\s\S]*)'''\n$/.exec(text) ?? [];
   check(instructions && !instructions.includes("'''") && !/\{\{|\r/.test(text), `${role}: instructions, with no placeholder or CR left`);
   check(['AGENTS.md', '.claude/rules/agent-kit.md', '.claude/rules/agent-kit-project.md', 'node .claude/agent-gh.mjs'].every((t) => instructions?.includes(t)), `${role}: the instructions should send it to the rules`);
