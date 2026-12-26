@@ -330,7 +330,8 @@ for (const role of ROLES) {
   const text = read(project, `.vibe/agents/${role}.toml`);
   const reviewer = role !== 'implementer';
   check(text.startsWith('# agent-kit: managed.') && text.includes('\nagent_type = "subagent"\n') && /\ndescription = ".+"\n/.test(text), `${role}: a marked subagent with a description`);
-  check(text.includes(`\nactive_model = "${reviewer ? 'mistral-medium-latest' : 'mistral-5-0-nano'}"\n`), `${role}: its model`);
+  check(text.includes('\nactive_model = "mistral-5-0-nano"\n'), `${role}: its model`);
+  check(text.includes("the exception for Vibe's reviewers") === reviewer && text.includes('Say in your report that the change needs a human review') === reviewer, `${role}: only a reviewer is told it runs on the implementer's model`);
   check(text.includes('\ndisabled_tools = ["write_file","edit"]\n') === reviewer, `${role}: only a reviewer loses the file tools`);
   const [, instructions] = /\ninstructions = '''\n([\s\S]*)'''\n$/.exec(text) ?? [];
   check(instructions && !instructions.includes("'''") && !/\{\{|\r/.test(text), `${role}: instructions, with no placeholder or CR left`);

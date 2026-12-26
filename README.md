@@ -132,7 +132,7 @@ To have them, add `"tools": ["vibe"]` to `.claude/agent-kit.json`, run `npx --no
 
 ### The subagents
 
-Their texts are the ones of the Claude Code agents. Their models are fixed: `mistral-5-0-nano` for the implementer, `mistral-medium-latest` for both reviewers, which also have no file-writing tool. With a model your account does not serve, Vibe either refuses to spawn the agent or spawns one that fails on its first turn.
+Their texts are the ones of the Claude Code agents. All three run on `mistral-5-0-nano`, and the reviewers have no file-writing tool. A reviewer on the implementer's model is an exception the shared rules make for Vibe's reviewers only, as a trial, while the account's plan serves no second model: every change they review needs a human review, and the review record says when a reviewer ran on the writer's model. The model is fixed, also on a plan that serves another. With a model your account does not serve, Vibe either refuses to spawn the agent or spawns one that fails on its first turn.
 
 Vibe gives a subagent no worktree of its own: whoever spawns the implementer creates one (`git worktree add`) and names its absolute path in the brief. The guards refuse the implementer's writes in the main working tree, by the file tools and by the shell commands they can read. A script, an interpreter, a build tool or a package manager run in the wrong folder writes there all the same, as does a path the guards cannot read (a variable, a substitution).
 
