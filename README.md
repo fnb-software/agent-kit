@@ -127,7 +127,7 @@ The guards only, in a single session: the kit writes no Vibe agents and no lead.
 
 To have them, add `"tools": ["vibe"]` to `.claude/agent-kit.json`, run `npx --no agent-kit sync` and commit `.vibe/` and `.claude/`. Then start Vibe **in the project's root folder** and trust that folder. Check with `/hooks` that the three `agent-kit-guard-*` hooks are listed.
 
-**Without both, there are no guards.** In an untrusted folder, or started in a subfolder, Vibe loads none of the project's hooks. A headless run in an untrusted folder warns that `.vibe/` is ignored, and carries on. Nothing a project holds can refuse to run there: Vibe has no such setting. A `.vibe/hooks.toml` that is not valid TOML loads no hooks either; Vibe reports that one among the session's issues. Vibe does not load `.claude/rules/` by itself: `AGENTS.md` has to send it there.
+**Without both, there are no guards.** In an untrusted folder, or started in a subfolder, Vibe loads none of the project's hooks. A headless run in an untrusted folder warns that `.vibe/` is ignored, and carries on. Whether a start in a subfolder warns was not tested. Nothing a project holds can refuse to run there: Vibe has no such setting. A `.vibe/hooks.toml` that is not valid TOML loads no hooks either; Vibe reports that one among the session's issues. Vibe does not load `.claude/rules/` by itself: `AGENTS.md` has to send it there.
 
 In a guarded session:
 
