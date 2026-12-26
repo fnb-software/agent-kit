@@ -1,4 +1,5 @@
-// A throwaway project the kit is synced into: the checks run the hooks as installed, with made-up config values.
+// A throwaway project the kit is synced into, with made-up config values: the checks judge most cases in its installed
+// adapters (hooks.mjs), and run its hooks as processes for the wiring.
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';

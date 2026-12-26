@@ -1,5 +1,6 @@
-// Checks the Vibe adapter: the hooks as installed in a throwaway project that asks for them, run with the input Vibe 3.2.9
-// gives a pre_tool hook and through the shells it runs them in, and what `sync` writes, keeps and takes away.
+// Checks the Vibe adapter, installed in a throwaway project that asks for it, with the input Vibe 3.2.9 gives its hooks:
+// most calls judged in the adapters (hooks.mjs), the rest by the hooks run as processes, for the wiring, and through the
+// shells it runs them in. And what `sync` writes, keeps and takes away.
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';

@@ -1,5 +1,5 @@
-// Feeds sample hook inputs to the installed .claude/hooks/guard-project.mjs, in a throwaway project, and checks what it
-// refuses; tries the rules themselves where the temporary folders would hide the case; and files an issue through the
+// Feeds sample hook inputs to the installed own-project guard, in a throwaway project, and checks what it refuses: most in
+// its adapter (hooks.mjs), the rest to .claude/hooks/guard-project.mjs run as a process, for the wiring. Tries the rules themselves where the temporary folders would hide the case; and files an issue through the
 // installed .claude/agent-gh.mjs with a stand-in for gh and GitHub. No network.
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { generateKeyPairSync } from 'node:crypto';

@@ -1,5 +1,5 @@
-// Feeds sample hook inputs to the installed .claude/hooks/guard-git.mjs, in a throwaway repository, and checks what it blocks;
-// then tries the installed .claude/agent-gh.mjs there, without the app's files and with made-up ones.
+// Feeds sample hook inputs to the installed git guard, in a throwaway repository, and checks what it blocks: most in its
+// adapter (hooks.mjs), the rest to .claude/hooks/guard-git.mjs run as a process, for the wiring. Then tries the installed .claude/agent-gh.mjs there, without the app's files and with made-up ones.
 import { spawn, execFileSync } from 'node:child_process';
 import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -210,7 +210,8 @@ const table = [...cases, { allowed: false, agent: null, command: null }].map((c)
   return { ...c, spawned };
 });
 const total = table.length;
-// Judged while the wrapper is tried below: it commits and names remotes, and no judgement here reads either.
+// Judged while the wrapper is tried below, in a repository of its own: every git command reads .git/config, which that
+// rewrites.
 const judged = Promise.all(Array.from({ length: 6 }, async () => {
   while (table.length) {
     const c = table.shift();
@@ -220,13 +221,19 @@ const judged = Promise.all(Array.from({ length: 6 }, async () => {
 }));
 
 // The wrapper itself: what it refuses, the user's account without the app's files, the bot's name with them.
-git(main, 'remote', 'add', 'origin', 'https://github.com/owner/repo.git');
-git(main, 'config', 'user.name', 'the-user');
-git(main, 'config', 'user.email', 'user@example.com');
-git(main, 'config', 'commit.gpgsign', 'false');
+const own = join(root, 'wrapper-main');
+const ownTree = join(root, 'wrapper-tree');
+execFileSync('git', ['init', '-q', '-b', 'master', own]);
+git(own, 'commit', '-q', '--allow-empty', '-m', 'start');
+git(own, 'worktree', 'add', '-q', '-b', 'fix-scrum', ownTree);
+git(own, 'remote', 'add', 'origin', 'https://github.com/owner/repo.git');
+git(own, 'config', 'user.name', 'the-user');
+git(own, 'config', 'user.email', 'user@example.com');
+git(own, 'config', 'commit.gpgsign', 'false');
 const wrap = (appDir, extra, ...args) => new Promise((done) => {
-  const child = spawn(process.execPath, [WRAPPER, ...args], { cwd: tree, env: { ...process.env, ...extra, MY_AGENTS_APP_DIR: appDir } });
+  const child = spawn(process.execPath, [WRAPPER, ...args], { cwd: ownTree, env: { ...process.env, ...extra, MY_AGENTS_APP_DIR: appDir } });
   const out = { stdout: '', stderr: '' };
+  child.stdin.end(); // nothing to read: a command that asks fails instead of waiting
   for (const stream of ['stdout', 'stderr']) child[stream].setEncoding('utf8').on('data', (d) => { out[stream] += d; });
   child.on('close', (status) => done({ status, ...out }));
 });
@@ -235,7 +242,7 @@ await Promise.all([['gh', 'auth', 'token'], ['gh', 'auth', 'status', '--show-tok
   ['git', '-c', 'alias.x=!env', 'x'], ['git', 'credential', 'fill'], ['env'], ['token'], []].map(async (args) => {
   if ((await wrap(none, {}, ...args)).status !== 1) fail(`the wrapper should refuse: ${args.join(' ')}`);
 }));
-const author = () => execFileSync('git', ['-C', tree, 'log', '-1', '--format=%an <%ae>|%cn <%ce>'], { encoding: 'utf8' }).trim();
+const author = () => execFileSync('git', ['-C', ownTree, 'log', '-1', '--format=%an <%ae>|%cn <%ce>'], { encoding: 'utf8' }).trim();
 const user = await wrap(none, {}, 'git', 'commit', '-q', '--allow-empty', '-m', 'as the user');
 if (user.status !== 0 || author() !== 'the-user <user@example.com>|the-user <user@example.com>' || !user.stderr.includes("user's own account")) {
   fail(`without the app's files the wrapper should commit as the user and say so (${author()}) ${user.stderr}`);
@@ -301,25 +308,25 @@ if (gh.status !== 0 || gh.seen !== '{"token":true,"other":false}') fail(`gh shou
 for (const origin of ['https://github.com/owner/repo.git', 'git@github.com:owner/repo.git', 'ssh://git@github.com/owner/repo.git',
   'github.com:owner/repo.git', 'ssh://git@ssh.github.com:443/owner/repo.git', 'github.com-fnb:owner/repo.git', 'git@github.com-fnb:owner/repo.git',
   'ssh://git@github.com-fnb/owner/repo.git', 'ssh://gh-443:443/owner/repo.git']) {
-  git(main, 'remote', 'set-url', 'origin', origin);
+  git(own, 'remote', 'set-url', 'origin', origin);
   const push = await probe('git', 'push', 'probe::x', 'HEAD');
   if (push.seen !== 'token\nnone\nhttps://github.com/owner/repo.git\n' || push.stderr.includes('agent-gh:')) {
     fail(`with origin ${origin}, a push should have the token for github.com alone, over HTTPS (${JSON.stringify(push.seen)}) ${push.stderr}`);
   }
 }
 // A push address of its own, under an alias too.
-git(main, 'remote', 'set-url', 'origin', 'https://github.com/owner/repo.git');
-git(main, 'remote', 'set-url', '--push', 'origin', 'github.com-fnb:owner/repo.git');
+git(own, 'remote', 'set-url', 'origin', 'https://github.com/owner/repo.git');
+git(own, 'remote', 'set-url', '--push', 'origin', 'github.com-fnb:owner/repo.git');
 const aliased = await probe('git', 'push', 'probe::x', 'HEAD');
 if (aliased.seen !== 'token\nnone\nhttps://github.com/owner/repo.git\n' || aliased.stderr.includes('agent-gh:')) fail(`a push address under an alias should be reached over HTTPS (${JSON.stringify(aliased.seen)}) ${aliased.stderr}`);
-git(main, 'config', '--unset', 'remote.origin.pushurl');
+git(own, 'config', '--unset', 'remote.origin.pushurl');
 
 // Elsewhere, or where it cannot be told: no app, no rewrite, and it says so.
 const notGithub = ['work:owner/repo.git', 'git@lookalike:owner/repo.git', 'github.com-unknown:owner/repo.git', 'github.com.example.net:owner/repo.git', 'git@notgithub.com:owner/repo.git',
   'ssh://git@work/owner/repo.git', '-oProxyCommand=x:owner/repo.git', 'https://github.com-fnb/owner/repo.git', 'https://github.com.example.net/owner/repo.git',
   'https://example.com/github.com/owner/repo.git', 'https://github.com@example.com/owner/repo.git'];
 for (const [origin, more] of [...notGithub.map((o) => [o, {}]), ['github.com-fnb:owner/repo.git', { NO_SSH: '1' }]]) {
-  git(main, 'config', 'remote.origin.url', origin);
+  git(own, 'config', 'remote.origin.url', origin);
   probeEnv = more;
   // Together: neither changes the repository, and only the push writes what is seen.
   const [who, push] = await Promise.all([probe('whoami'), probe('git', 'push', 'probe::x', 'HEAD')]);
@@ -328,8 +335,8 @@ for (const [origin, more] of [...notGithub.map((o) => [o, {}]), ['github.com-fnb
   }
 }
 probeEnv = {};
-git(main, 'remote', 'set-url', 'origin', 'https://github.com/owner/repo.git');
-git(main, 'config', 'url.git@github.com:.pushInsteadOf', 'https://github.com/');
+git(own, 'remote', 'set-url', 'origin', 'https://github.com/owner/repo.git');
+git(own, 'config', 'url.git@github.com:.pushInsteadOf', 'https://github.com/');
 if (!(await probe('git', 'push', 'probe::x', 'HEAD')).stderr.includes('unavailable for this push')) fail('the wrapper should warn when origin is still pushed to over SSH');
 await judged;
 rmSync(root, { recursive: true, force: true });

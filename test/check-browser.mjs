@@ -1,4 +1,5 @@
-// Feeds sample hook inputs to the installed .claude/hooks/guard-browser.mjs and checks what it blocks. Nothing is run: no browser starts.
+// Feeds sample hook inputs to the installed browser guard and checks what it blocks: most in its adapter (hooks.mjs), the
+// rest to .claude/hooks/guard-browser.mjs run as a process, for the wiring. No browser starts.
 import { spawn, execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
