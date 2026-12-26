@@ -15,7 +15,7 @@ const REVIEWER = `## In Mistral Vibe
 ${READ_FIRST}
 - You have no tool that writes files: the shell is for reading and for posting your report, never for writing a file.
 - Read the files of the worktree your brief names by their absolute paths, and begin a command about the branch with \`cd "<that worktree>" && \`: every shell command starts again in the project's root.
-- Your model is \`zai-glm-5-3\`.
+- Your model is \`mistral-medium-latest\`.
 `;
 
 const ROLES = {
@@ -31,8 +31,8 @@ ${READ_FIRST}
 `,
   },
   // Vibe's names of the tools that write files.
-  'code-reviewer': { model: 'zai-glm-5-3', disabled: ['write_file', 'edit'], appendix: REVIEWER },
-  'consistency-reviewer': { model: 'zai-glm-5-3', disabled: ['write_file', 'edit'], appendix: REVIEWER },
+  'code-reviewer': { model: 'mistral-medium-latest', disabled: ['write_file', 'edit'], appendix: REVIEWER },
+  'consistency-reviewer': { model: 'mistral-medium-latest', disabled: ['write_file', 'edit'], appendix: REVIEWER },
 };
 
 /** `{ name, path, content }` of each agent file. */
