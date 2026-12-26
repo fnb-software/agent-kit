@@ -28,12 +28,14 @@ const snapshot = (dir) => Object.fromEntries(readdirSync(dir, { recursive: true 
   .filter((f) => statSync(join(dir, f)).isFile()).sort().map((f) => [f.replaceAll('\\', '/'), read(dir, f)]));
 const hook = (dir, guard, command, extra = {}) => spawnSync(process.execPath, [join(dir, '.claude/hooks', guard)],
   { encoding: 'utf8', input: JSON.stringify({ tool_name: 'Bash', tool_input: { command }, cwd: dir, ...extra }) });
-const guards = (settings, matcher = 'Bash|PowerShell') => (settings.hooks?.PreToolUse ?? []).filter((g) => g.matcher === matcher).flatMap((g) => g.hooks);
+const guards = (settings, matcher = 'Bash|PowerShell', event = 'PreToolUse') => (settings.hooks?.[event] ?? []).filter((g) => g.matcher === matcher).flatMap((g) => g.hooks);
 const FILE_MATCHER = 'Bash|PowerShell|Edit|MultiEdit|Write|NotebookEdit';
-const wired = (settings, guard, matcher) => guards(settings, matcher).filter((h) => h.command === 'node' && h.args?.[0] === `\${CLAUDE_PROJECT_DIR}/.claude/hooks/${guard}` && h.onFailure === 'block' && !h.async && !h.asyncRewake).length === 1;
+const wired = (settings, guard, matcher, event) => guards(settings, matcher, event).filter((h) => h.command === 'node' && h.args?.[0] === `\${CLAUDE_PROJECT_DIR}/.claude/hooks/${guard}` && h.onFailure === 'block' && !h.async && !h.asyncRewake).length === 1;
 const allWired = (settings, where) => {
   for (const guard of ['guard-git.mjs', 'guard-browser.mjs']) check(wired(settings, guard), `${where}: ${guard} should be wired once, on both shells, blocking on failure`);
   check(wired(settings, 'guard-project.mjs', FILE_MATCHER), `${where}: guard-project.mjs should be wired once, on the shells and the file tools, blocking on failure`);
+  // The shell commands embedded in skills.
+  for (const guard of ['guard-git.mjs', 'guard-browser.mjs', 'guard-project.mjs']) check(wired(settings, guard, 'Bash|PowerShell', 'PreSkillShellCommand'), `${where}: ${guard} should be wired once on skills' shell commands, blocking on failure`);
 };
 
 // A fresh project: the files, the hooks, a default config, the version.
@@ -51,6 +53,19 @@ check(hook(fresh, 'guard-browser.mjs', 'ls').status === 0, 'the installed browse
 check(hook(fresh, 'guard-project.mjs', 'ls').status === 0 && hook(fresh, 'guard-project.mjs', 'rm /agent-kit-outside/a').status === 2, 'the installed own-project guard should block a deletion elsewhere and let a plain command run');
 const whoami = spawnSync(process.execPath, [join(fresh, '.claude/agent-gh.mjs'), 'whoami'], { cwd: fresh, encoding: 'utf8' });
 check(whoami.status === 0 && whoami.stdout.trim() === "the user's own account" && whoami.stderr.includes('no githubApp'), `with no app the wrapper should act as the user and say so: ${whoami.stdout}${whoami.stderr}`);
+
+// A skill's embedded command, as PreSkillShellCommand hands it over, is judged as a tool call is, on both shells.
+const embedded = (dir, guard, tool_name, command) => spawnSync(process.execPath, [join(dir, '.claude/hooks', guard)], { encoding: 'utf8',
+  input: JSON.stringify({ hook_event_name: 'PreSkillShellCommand', tool_name, tool_input: { command }, cwd: dir,
+    tool_use_id: 't1', command_name: 'pr-summary', command_source: 'projectSettings', invoked_by: 'claude' }) }).status;
+for (const [guard, refused] of [['guard-git.mjs', 'git push'], ['guard-browser.mjs', 'msedge'], ['guard-project.mjs', 'rm /agent-kit-outside/a']]) {
+  for (const tool of ['Bash', 'PowerShell']) {
+    check(embedded(fresh, guard, tool, refused) === 2, `${guard} should block a skill's ${tool} command: ${refused}`);
+    check(embedded(fresh, guard, tool, 'git status') === 0, `${guard} should let a skill's plain ${tool} command run`);
+  }
+  // A command it cannot read blocks.
+  for (const command of [undefined, null, ['ls']]) check(embedded(fresh, guard, 'Bash', command) === 2, `${guard} should block an input without a command: ${JSON.stringify(command)}`);
+}
 
 // The agents, the shared rules and the project file.
 const ROLES = ['lead', 'implementer', 'code-reviewer', 'consistency-reviewer'];
@@ -90,6 +105,10 @@ check(listTags.includes(` https://github.com/${repository.replace(/^github:/, ''
 check(leadText.includes(`npm install -D ${repository}#v<version>`), 'the lead should have the new tag installed from the repository package.json names');
 check(leadText.includes('`git show origin/<base>:.claude/agent-kit/version.json`'), "the lead should read the project's kit version from the fetched base");
 check(hook(fresh, 'guard-git.mjs', listTags).status === 0, "the installed git guard should let the lead's version check run");
+// The lead checks the tool's version against the oldest one that has the skill-command hook.
+check(leadText.includes('requires Claude Code 2.1.332 or later') && leadText.includes('run `claude --version`') && leadText.includes('`requiredMinimumVersion`'), 'the lead should check the minimum version and name the setting that enforces it');
+check(readFileSync(join(KIT, 'README.md'), 'utf8').includes('"requiredMinimumVersion": "2.1.332"'), 'README.md should state the same minimum version');
+for (const guard of ['guard-git.mjs', 'guard-project.mjs']) check(hook(fresh, guard, 'claude --version').status === 0, `${guard} should let the lead read the version`);
 // The lead names its repository in what it reads and watches, and leaves alone what another project filed.
 check(!leadText.includes('repos/{owner}/{repo}'), "the lead's gh api paths should name the repository, not the folder's");
 for (const command of ['gh issue list -R <repo> --limit 1000', 'gh pr list -R <repo> --json', 'repos/$REPO/issues/comments', 'REPO=<repo>']) check(leadText.includes(command), `the lead should run "${command}"`);
@@ -178,8 +197,27 @@ const after = JSON.parse(read(upgraded, '.claude/settings.json'));
 allWired(after, 'a project of the previous version');
 check(after.hooks.PreToolUse.length === 3 && JSON.stringify(after.hooks.PreToolUse[0]) === JSON.stringify(edits), `its own file-tool hook should be kept: ${JSON.stringify(after.hooks.PreToolUse)}`);
 
+// A project on 0.4.1, with its own hook on skills' commands, gets the new entries once and keeps what it had.
+const everything = 'Bash|PowerShell|Edit|MultiEdit|Write|NotebookEdit';
+const skillHooks = { matcher: 'Bash', hooks: [other] };
+const beside = { matcher: 'Bash|PowerShell', hooks: [other] };
+for (const [name, skills, kept] of [['none', undefined, []], ['its-own', [skillHooks, beside], [skillHooks, beside]]]) {
+  const from = { permissions: { deny: ['Bash(x)'] }, hooks: { PreToolUse: [previous.hooks.PreToolUse[1], { matcher: everything, hooks: [shell('guard-project.mjs')] }], PreSkillShellCommand: skills }, worktree: { baseRef: 'head' } };
+  const dir = folder(`from-041-${name}`, { '.claude/settings.json': JSON.stringify(from), '.claude/agent-kit.json': config });
+  check(run('sync', dir).status === 0, `${name}: sync into a 0.4.1 project should pass`);
+  const once = read(dir, '.claude/settings.json');
+  const got = JSON.parse(once);
+  allWired(got, `a 0.4.1 project (${name})`);
+  const ourCount = (groups) => groups.flatMap((g) => g.hooks).filter((h) => h.args?.[0].includes('/hooks/guard-')).length;
+  check(ourCount(got.hooks.PreToolUse) === 3 && ourCount(got.hooks.PreSkillShellCommand) === 3, `${name}: no entry should be duplicated: ${once}`);
+  const theirsLeft = got.hooks.PreSkillShellCommand.map((g) => ({ ...g, hooks: g.hooks.filter((h) => !h.args?.[0].includes('/hooks/guard-')) })).filter((g) => g.hooks.length);
+  check(JSON.stringify(theirsLeft) === JSON.stringify(kept) && JSON.stringify(got.permissions) === '{"deny":["Bash(x)"]}', `${name}: its own settings should be kept: ${once}`);
+  run('sync', dir);
+  check(read(dir, '.claude/settings.json') === once, `${name}: a second sync should change nothing`);
+}
+
 // Settings that cannot take the hooks stop the sync before anything is written.
-for (const [name, content] of [['not-json', '{ // no'], ['not-object', '[]'], ['odd-hooks', '{"hooks":{"PreToolUse":{}}}']]) {
+for (const [name, content] of [['not-json', '{ // no'], ['not-object', '[]'], ['odd-hooks', '{"hooks":{"PreToolUse":{}}}'], ['odd-skill-hooks', '{"hooks":{"PreSkillShellCommand":{}}}']]) {
   const dir = folder(name, { '.claude/settings.json': content });
   check(run('sync', dir).status === 1, `${name}: sync should fail`);
   check(JSON.stringify(snapshot(dir)) === JSON.stringify({ '.claude/settings.json': content }), `${name}: nothing should be written`);

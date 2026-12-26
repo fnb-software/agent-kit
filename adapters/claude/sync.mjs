@@ -13,12 +13,16 @@ import { isManaged, PROJECT, roleFiles } from './roles.mjs';
 const KIT = fileURLToPath(new URL('../../', import.meta.url));
 const FILES = ['core/agent-gh.mjs', 'core/browser-rules.mjs', 'core/config.mjs', 'core/git-rules.mjs', 'core/project-rules.mjs',
   'core/shell.mjs', 'adapters/claude/guard-browser.mjs', 'adapters/claude/guard-git.mjs', 'adapters/claude/guard-project.mjs'];
-/** The hook entries of the settings: which tools each guard judges. */
-const HOOKS = [
-  { matcher: 'Bash|PowerShell', guards: ['guard-git.mjs', 'guard-browser.mjs'] },
-  { matcher: 'Bash|PowerShell|Edit|MultiEdit|Write|NotebookEdit', guards: ['guard-project.mjs'] },
-];
-const GUARDS = HOOKS.flatMap((h) => h.guards);
+/** The hook entries of the settings: by event, which tools each guard judges. */
+const HOOKS = {
+  PreToolUse: [
+    { matcher: 'Bash|PowerShell', guards: ['guard-git.mjs', 'guard-browser.mjs'] },
+    { matcher: 'Bash|PowerShell|Edit|MultiEdit|Write|NotebookEdit', guards: ['guard-project.mjs'] },
+  ],
+  // The shell commands embedded in a skill or command run without PreToolUse. Claude Code 2.1.332 or later.
+  PreSkillShellCommand: [{ matcher: 'Bash|PowerShell', guards: ['guard-git.mjs', 'guard-browser.mjs', 'guard-project.mjs'] }],
+};
+const GUARDS = [...new Set(Object.values(HOOKS).flat().flatMap((h) => h.guards))];
 const MANAGED = '// Written by `npx --no agent-kit sync`, which overwrites it: change the kit, not this file.\n';
 const DEFAULT_CONFIG = { githubApp: null, leadOnlyScripts: [] };
 
@@ -34,16 +38,10 @@ const json = (value) => `${JSON.stringify(value, null, 2)}\n`;
 const isGuard = (hook, guard) => [hook?.command, ...(Array.isArray(hook?.args) ? hook.args : [])]
   .some((w) => typeof w === 'string' && w.replaceAll('\\', '/').includes(`.claude/hooks/${guard}`));
 
-/** The project's settings with the guard hooks and, if it set none, worktrees starting from HEAD; all else as it was. */
-export function withGuards(settings) {
-  if (!isObject(settings)) throw new Error('it is not a JSON object');
-  const result = structuredClone(settings);
-  result.hooks ??= {};
-  if (!isObject(result.hooks)) throw new Error('"hooks" is not an object');
-  result.hooks.PreToolUse ??= [];
-  const groups = result.hooks.PreToolUse;
+/** One event's list of hook groups with our entries as `entries` has them, and every other hook as it was. */
+function wire(groups, event, entries) {
   if (!Array.isArray(groups) || !groups.every((g) => isObject(g) && Array.isArray(g.hooks))) {
-    throw new Error('"hooks.PreToolUse" is not a list of { matcher, hooks }');
+    throw new Error(`"hooks.${event}" is not a list of { matcher, hooks }`);
   }
   // Our entries are taken out wherever they are, so that a narrowed matcher or a dropped "onFailure" is put right.
   const emptied = new Set();
@@ -53,13 +51,22 @@ export function withGuards(settings) {
     group.hooks = kept;
   }
   const ours = new Set();
-  for (const { matcher, guards } of HOOKS) {
+  for (const { matcher, guards } of entries) {
     let group = groups.find((g) => g.matcher === matcher);
     if (!group) groups.push(group = { matcher, hooks: [] });
     group.hooks.push(...guards.map((guard) => ({ type: 'command', command: 'node', args: [`\${CLAUDE_PROJECT_DIR}/.claude/hooks/${guard}`], onFailure: 'block' })));
     ours.add(group);
   }
-  result.hooks.PreToolUse = groups.filter((g) => ours.has(g) || !emptied.has(g));
+  return groups.filter((g) => ours.has(g) || !emptied.has(g));
+}
+
+/** The project's settings with the guard hooks and, if it set none, worktrees starting from HEAD; all else as it was. */
+export function withGuards(settings) {
+  if (!isObject(settings)) throw new Error('it is not a JSON object');
+  const result = structuredClone(settings);
+  result.hooks ??= {};
+  if (!isObject(result.hooks)) throw new Error('"hooks" is not an object');
+  for (const [event, entries] of Object.entries(HOOKS)) result.hooks[event] = wire(result.hooks[event] ?? [], event, entries);
   // The lead's steps count on it. A project's own value is its own.
   result.worktree ??= {};
   if (isObject(result.worktree)) result.worktree.baseRef ??= 'head';
