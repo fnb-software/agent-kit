@@ -2,3 +2,5 @@ node_modules/
 *.tgz
 .claude/worktrees/
 .claude/settings.local.json
+.vscode
+.history
