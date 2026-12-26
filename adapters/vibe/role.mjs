@@ -6,6 +6,9 @@
 // - its record names a role, and this same parent;
 // - the parent has a record naming another agent: a child spawned without an agent type takes its parent's name.
 //
+// The first record of a child stands: its agent is set when it is spawned, and Vibe records it before its first call, so
+// input made up later cannot give it a role. The own-project guard also refuses a shell command that runs the role hook.
+//
 // The records are outside the project, where the own-project guard lets no agent write by the file tools or by a shell
 // command it reads. A script, or any other command it does not read, can still forge one, as it can rewrite the hooks.
 import { createHash } from 'node:crypto';
@@ -23,13 +26,20 @@ const read = (session) => JSON.parse(readFileSync(at(session), 'utf8'));
 const text = (v) => typeof v === 'string' && v !== '';
 const textOrNull = (v) => v === null || text(v);
 
-/** Keeps what a `pre_agent` hook's input says of its session. Throws when it cannot, leaving no record of that session. */
+const recorded = (session) => {
+  try { return read(session).session_id === session; } catch { return false; }
+};
+
+/** Keeps what a `pre_agent` hook's input says of its session. Throws when it cannot, and then leaves no record of a session
+ * but a child's first. */
 export function record(input) {
   const { hook_event_name: event, session_id: id, parent_session_id: parent, agent_name: agent } = input ?? {};
   if (event !== 'pre_agent' || !text(id)) throw new Error('not the input of a pre_agent hook');
   const path = at(id);
+  const stands = id.startsWith('child-') && recorded(id);
   try {
     if (!textOrNull(parent) || !textOrNull(agent)) throw new Error('the input lacks parent_session_id or agent_name');
+    if (stands) return;
     const content = JSON.stringify({ session_id: id, parent_session_id: parent, agent_name: agent });
     try { if (readFileSync(path, 'utf8') === content) return; } catch { /* no record yet */ }
     mkdirSync(RECORDS, { recursive: true });
@@ -37,7 +47,7 @@ export function record(input) {
     writeFileSync(`${path}.${process.pid}`, content);
     renameSync(`${path}.${process.pid}`, path);
   } catch (error) {
-    rmSync(path, { force: true });
+    if (!stands) rmSync(path, { force: true });
     throw error;
   }
 }

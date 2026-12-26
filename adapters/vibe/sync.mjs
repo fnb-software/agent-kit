@@ -139,14 +139,19 @@ export const installed = (target) => hasOurs(read(join(target, '.vibe', 'hooks.t
 export function plan(target, wanted) {
   const hooksPath = join(target, '.vibe', 'hooks.toml');
   const before = read(hooksPath);
-  const had = hasOurs(before);
+  const entries = GUARDS.map((guard) => ({ guard, path: join(target, entryPath(guard)) }));
+  // Composed before anything is written, as Claude Code's are. The removal needs the paths only.
+  const agents = agentFiles().map((file) => ({ ...file, path: join(target, file.path) }));
+  const hooked = hasOurs(before);
+  // Without the hooks' block, a file of the kit's left behind is still removed: an agent would run unguarded.
+  const had = hooked || entries.some(({ path }) => read(path).startsWith(MANAGED.trimEnd())) || agents.some(({ path }) => isManaged(read(path)));
   if (!wanted && !had) return () => ({ lines: [], problems: [] });
-  let after;
+  let after = before;
   try {
     const bom = before.startsWith('\uFEFF') ? '\uFEFF' : '';
     const body = before.slice(bom.length);
     if (wanted) after = bom + withBlock(body);
-    else {
+    else if (hooked) {
       const rest = withoutOurs(body);
       while (rest.length && !rest.at(-1).trim()) rest.pop();
       after = rest.length ? bom + [...rest, ''].join(body.includes('\r\n') ? '\r\n' : '\n') : '';
@@ -154,12 +159,8 @@ export function plan(target, wanted) {
   } catch (error) {
     throw new Error(`${hooksPath} cannot be updated (${error.message}): nothing was written`);
   }
-  const entries = GUARDS.map((guard) => ({ guard, path: join(target, entryPath(guard)) }));
   const theirs = entries.find(({ path }) => existsSync(path) && !read(path).startsWith(MANAGED.trimEnd()));
   if (wanted && theirs) throw new Error(`${theirs.path} is not the kit's, and its name is: rename it. Nothing was written`);
-
-  // Composed before anything is written, as Claude Code's are. The removal needs the paths only.
-  const agents = agentFiles().map((file) => ({ ...file, path: join(target, file.path) }));
 
   return () => {
     const problems = [];

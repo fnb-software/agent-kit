@@ -3,6 +3,9 @@
 // such as the tool's own data about this project). It refuses a file edit, a file command of the shell, a git write and a
 // gh write that would land elsewhere; reading stays open. The one write in another repository, a new issue, goes through
 // `agent-gh.mjs file-issue`. A tool adapter calls `configure` once, then `refusal` or `fileRefusal`. Tested by `npm test`.
+// An adapter may ask for more, inside the project too: folders no write may touch (`sealed`), no write in the main working
+// tree for a caller that works in a worktree (`worktreeOnly`), and scripts only the tool itself runs (`hookOnly`). The
+// same limits hold for these: what gets past below gets past them.
 // It reads the command text to catch mistakes, and refuses only what is clearly outside: a path or a repository it cannot
 // read passes. It is not a sandbox. Among what gets past: a script, an alias, a variable or a substitution holding a path
 // or a repository (only `~` and the home variables are read), a path given by a pipe or a file (`xargs rm`,
@@ -31,6 +34,7 @@ let FILE_ISSUE; // how an agent files an issue in another repository
 let TOOL;
 let SEALED; // folders no agent writes to, whatever else holds them
 let WORKTREE_ONLY; // whether the caller writes in no main working tree
+let HOOK_ONLY; // the paths of scripts no command may run, or null
 let cache;
 
 /**
@@ -38,11 +42,12 @@ let cache;
  * its trees. `fileIssue`: the command that files an issue elsewhere. `tool`: the agent tool's name. `temp`: the temporary
  * folders, for the checks only. `sealed`: folders no write may touch, such as where the adapter records who is calling.
  * `worktreeOnly`: also refuse the main working tree and the folder the session was started in, their linked worktrees
- * apart. It holds for what this guard reads, not for a script or a build tool run there.
+ * apart. It holds for what this guard reads, not for a script or a build tool run there. `hookOnly`: a pattern of the
+ * scripts no shell command may run: seen run by their name, or by node and the like with their name among its words.
  */
-export function configure({ project, extra = () => [], fileIssue, tool, temp, sealed = [], worktreeOnly = false }) {
+export function configure({ project, extra = () => [], fileIssue, tool, temp, sealed = [], worktreeOnly = false, hookOnly = null }) {
   [PROJECT, EXTRA, FILE_ISSUE, TOOL] = [project, extra, fileIssue, tool];
-  [SEALED, WORKTREE_ONLY] = [sealed, worktreeOnly];
+  [SEALED, WORKTREE_ONLY, HOOK_ONLY] = [sealed, worktreeOnly, hookOnly];
   cache = { temp };
 }
 
@@ -425,6 +430,9 @@ function judgeSed(args, state) {
 const REDIRECTED = /^(\$env:|env:)?(GIT_DIR|GIT_WORK_TREE|GIT_COMMON_DIR|GIT_INDEX_FILE|GH_REPO)\+?=(.*)$/is;
 const copy = (state) => ({ ...state, env: { ...state.env }, stack: [...state.stack] });
 
+/** The programs that run a script they are given. */
+const RUNNERS = ['node', 'nodejs', 'bun', 'deno', 'tsx', 'ts-node', 'npx'];
+
 function judgeWords(words, cmd, state) {
   const { ps } = state;
   const env = { ...state.env };
@@ -459,6 +467,10 @@ function judgeWords(words, cmd, state) {
   const args = words.slice(n + 1);
   const inner = (text, more = {}) => judge(text, copy({ ...state, env, ...more }));
 
+  if (HOOK_ONLY) {
+    const named = (word) => HOOK_ONLY.test(word) || HOOK_ONLY.test(locate(word, state.dir, ps) ?? '');
+    if (named(words[n]) || (RUNNERS.includes(program) && [...args, ...cmd.heredocs].some(named))) return `${words[n]} ${HOOK}`;
+  }
   const script = program === WRAPPER ? n : ['node', 'nodejs'].includes(program) ? words.findIndex((w, i) => i > n && name(w) === WRAPPER) : -1;
   if (script >= 0) return ['git', 'gh'].includes(words[script + 1]) ? judgeWords(words.slice(script + 1), cmd, { ...state, env }) : null;
   if (program === 'git') return judgeGit(args, state, env);
@@ -557,7 +569,8 @@ function judge(text, state) {
 
 const RECORD = "is where the guards record which agent is calling: no agent writes there";
 const SHARED = 'is in the main working tree, where an implementer writes nothing: work in the worktree your brief names, by absolute paths, after a cd into it in the same command';
-const message = (reason) => (reason.endsWith(RECORD) || reason.endsWith(SHARED) ? `Blocked: ${reason}.` : `Blocked: ${reason}. Agents change nothing outside their own project: ${PROJECT}, its worktrees and temporary folders. `
+const HOOK = 'would run a hook of the guards, which only the tool itself runs';
+const message = (reason) => ([RECORD, SHARED, HOOK].some((end) => reason.endsWith(end)) ? `Blocked: ${reason}.` : `Blocked: ${reason}. Agents change nothing outside their own project: ${PROJECT}, its worktrees and temporary folders. `
   + `Reading elsewhere is fine. The one write in another project is a new issue: ${FILE_ISSUE} <owner>/<repo> --title "<title>" --body-file -. `
   + `If the shell has moved, cd back into the project; any other change there is the user's to make, outside ${TOOL}.`);
 

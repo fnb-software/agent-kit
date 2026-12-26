@@ -22,6 +22,8 @@ guard('own-project guard', ({ shell, file, type }) => {
     tool: 'Vibe',
     sealed: [SEALED],
     worktreeOnly: type === 'implementer',
+    // Fed made-up input, it would record a role (role.mjs).
+    hookOnly: /(guard-role|adapters[\\/]+vibe[\\/]+role)\.mjs/i,
   });
   return shell ? byShell(shell, refusal) : fileRefusal(file);
 }, 'This is a fault of the agent kit: tell the user. To get on, the user removes the agent-kit-guard-project hook from .vibe/hooks.toml in their own editor, or installs the previous version of the kit.');

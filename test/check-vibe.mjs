@@ -247,7 +247,8 @@ check(sh(here('lead', null), 'node .claude/agent-gh.mjs git commit -m x') === nu
 
 // The records: where they are, who may write them, and what a broken one gives.
 const records = join(HOME, '.agent-kit', 'vibe-sessions');
-const record = join(records, `${createHash('sha256').update('child-i').digest('hex')}.json`);
+const recordOf = (id) => join(records, `${createHash('sha256').update(id).digest('hex')}.json`);
+const record = recordOf('child-i');
 check(existsSync(record), `the record should be in the home folder: ${record}`);
 for (const [who, extra] of [['the main session', here('lead', null)], ['an implementer', impl]]) {
   check(writes(extra, record)?.includes('guards record') && writes(extra, join(HOME, '.agent-kit/x'), 'file_system.edit') !== null, `${who} should not write a record with the file tools`);
@@ -265,8 +266,32 @@ check(sh(impl, commit) === null, 'the next turn should put the record right');
 for (const [why, extra] of [['without agent_name', { agent_name: undefined }], ['without a parent field', { parent_session_id: undefined }], ['of another hook', { hook_event_name: 'pre_tool' }]]) {
   const done = turn('child-i', 'implementer', 'lead', extra);
   check(done.status === 0 && JSON.parse(done.stdout).decision === 'deny', `an input ${why} should block the turn: ${done.stdout}`);
-  if (extra.hook_event_name === undefined) unknown(impl, `a session after an input ${why}`);
-  turn('child-i', 'implementer', 'lead');
+  check(sh(impl, commit) === null, `an input ${why} should not undo a child's record`);
+  turn('boss', 'default', null);
+  turn('boss', 'default', null, extra);
+  if (extra.hook_event_name === undefined) check(!existsSync(recordOf('boss')), `an input ${why} should leave no record of another session`);
+}
+// The first record of a child stands, whatever a later input says of it.
+for (const [id, parent] of [['child-g', 'lead'], ['child-e', 'lead']]) {
+  turn(id, 'default', parent);
+  turn(id, 'implementer', parent, { agent_name: undefined });
+  check(turn(id, 'implementer', parent).status === 0, 'a later input should pass in silence');
+  unknown(here(id, parent), `${id}, recorded again as an implementer,`);
+}
+// The role hook and module are not an agent's to run.
+const hookPath = '.vibe/hooks/agent-kit-guard-role.mjs';
+for (const command of [
+  `echo '{}' | node ${hookPath}`, `node "${slashed(join(roles, hookPath))}" < a.txt`, `./${hookPath}`,
+  'cd .vibe/hooks && timeout 9 node ./agent-kit-guard-role.mjs', `bash -c 'node ${hookPath}'`, 'node .claude/agent-kit/adapters/vibe/guard-role.mjs',
+  'cd .claude/agent-kit/adapters/vibe && node role.mjs', `node -e "import('./.claude/agent-kit/adapters/vibe/role.mjs')"`,
+  `node --input-type=module <<'EOF'\nimport('./.claude/agent-kit/adapters/vibe/role.mjs');\nEOF`,
+]) {
+  for (const who of [here('lead', null), here('child-g', 'lead')]) {
+    check(sh(who, command)?.includes('only the tool itself runs'), `running the role hook should be refused: ${command} ${sh(who, command)}`);
+  }
+}
+for (const command of [`cat ${hookPath}`, 'git diff HEAD -- adapters/vibe/role.mjs', 'node scripts/role.mjs']) {
+  check(sh(here('lead', null), command) === null, `this should run: ${command} ${sh(here('lead', null), command)}`);
 }
 rmSync(records, { recursive: true });
 writeFileSync(records, 'in the way');
@@ -354,6 +379,16 @@ check(removed.status === 0 && removed.stdout.includes('were removed'), `sync sho
 check(!read(kept, HOOKS).includes('agent-kit') && read(kept, HOOKS).includes('"mine"') && read(kept, HOOKS).includes('"later"'), `only the kit's hooks should go: ${read(kept, HOOKS)}`);
 check(readdirSync(join(kept, '.vibe/hooks')).join() === 'mine.mjs', 'only the kit entry files should go');
 check(AGENTS.every((path) => !existsSync(join(kept, path))), "the kit's agents should go with them");
+// Unlisted once the kit's block is already gone: what it left behind goes too.
+for (const [name, hooks] of [['dropped', null], ['edited', theirs]]) {
+  const dir = opted(name);
+  sync(dir);
+  if (hooks === null) rmSync(join(dir, HOOKS)); else writeFileSync(join(dir, HOOKS), hooks);
+  writeFileSync(join(dir, CONFIG), config());
+  const done = sync(dir);
+  check(done.status === 0 && done.stdout.includes('were removed') && AGENTS.every((path) => !existsSync(join(dir, path))) && readdirSync(join(dir, '.vibe/hooks')).length === 0, `${name}: the kit's agents and hook files should go: ${done.stdout}`);
+  check(hooks === null ? !existsSync(join(dir, HOOKS)) : read(dir, HOOKS) === hooks, `${name}: the project's hooks.toml should be left`);
+}
 writeFileSync(join(project, CONFIG), config());
 check(sync(project).status === 0 && !existsSync(join(project, HOOKS)), 'a hooks.toml holding only the kit hooks should go with them');
 
