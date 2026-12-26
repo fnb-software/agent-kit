@@ -29,15 +29,20 @@ let PROJECT; // the folder the session was started in
 let EXTRA; // (trees) => more folders that belong to this project
 let FILE_ISSUE; // how an agent files an issue in another repository
 let TOOL;
+let SEALED; // folders no agent writes to, whatever else holds them
+let WORKTREE_ONLY; // whether the caller writes in no main working tree
 let cache;
 
 /**
  * `project`: the folder the session was started in. `extra(trees)`: folders the agent tool keeps for this project, given
  * its trees. `fileIssue`: the command that files an issue elsewhere. `tool`: the agent tool's name. `temp`: the temporary
- * folders, for the checks only.
+ * folders, for the checks only. `sealed`: folders no write may touch, such as where the adapter records who is calling.
+ * `worktreeOnly`: also refuse the main working tree and the folder the session was started in, their linked worktrees
+ * apart. It holds for what this guard reads, not for a script or a build tool run there.
  */
-export function configure({ project, extra = () => [], fileIssue, tool, temp }) {
+export function configure({ project, extra = () => [], fileIssue, tool, temp, sealed = [], worktreeOnly = false }) {
   [PROJECT, EXTRA, FILE_ISSUE, TOOL] = [project, extra, fileIssue, tool];
+  [SEALED, WORKTREE_ONLY] = [sealed, worktreeOnly];
   cache = { temp };
 }
 
@@ -60,15 +65,23 @@ function canonical(path, follow = true) {
 }
 const within = (path, root) => path === root || path.startsWith(root.endsWith(sep) ? root : root + sep);
 
+/** What git says of the project: its own tree, every worktree (the main one first) and the common git folder. */
+function layout() {
+  cache.layout ??= {
+    top: git(PROJECT, 'rev-parse', '--show-toplevel'),
+    listed: (git(PROJECT, 'worktree', 'list', '--porcelain') ?? '').split(/\r?\n/).filter((l) => l.startsWith('worktree ')).map((l) => l.slice(9)),
+    common: git(PROJECT, 'rev-parse', '--git-common-dir'),
+  };
+  return cache.layout;
+}
+
 /** The project's folder, its repository and every worktree of it. */
 function trees() {
   if (cache.trees) return cache.trees;
-  const listed = (git(PROJECT, 'worktree', 'list', '--porcelain') ?? '').split(/\r?\n/).filter((l) => l.startsWith('worktree ')).map((l) => l.slice(9));
-  const common = git(PROJECT, 'rev-parse', '--git-common-dir');
+  const { top, listed, common } = layout();
   const home = canonical(homedir());
   // A repository that holds the home folder (dotfiles) would make everything inside.
-  const found = [git(PROJECT, 'rev-parse', '--show-toplevel'), ...listed, common && resolve(PROJECT, common)]
-    .filter((p) => p && !within(home, canonical(p)));
+  const found = [top, ...listed, common && resolve(PROJECT, common)].filter((p) => p && !within(home, canonical(p)));
   cache.trees = [PROJECT, ...found];
   return cache.trees;
 }
@@ -81,8 +94,29 @@ function roots() {
   return cache.roots;
 }
 
+/** The trees only worktrees are written beside (`closed`), and those worktrees (`open`). */
+function shared() {
+  if (cache.shared) return cache.shared;
+  const { top, listed: [main, ...linked], common } = layout();
+  const closed = [PROJECT, top, main, common && resolve(PROJECT, common)].filter(Boolean).map((p) => canonical(p));
+  cache.shared = { closed, open: linked.map((p) => canonical(p)).filter((p) => !closed.includes(p)) };
+  return cache.shared;
+}
+/** Whether the nearest tree holding this path is a closed one. A worktree may lie inside the main tree. */
+function inShared(found, added) {
+  const { closed, open } = shared();
+  const nearest = (trees) => Math.max(0, ...trees.filter((tree) => within(found, tree)).map((tree) => tree.length));
+  return nearest(closed) > nearest([...open, ...added]);
+}
+
 const device = (word) => /^\/dev\//.test(word) || /^\$null$/i.test(word) || (WINDOWS && /(^|[\\/])(nul|con)$/i.test(word));
-const inside = (path, follow, more = []) => { const found = canonical(path, follow); return [...roots(), ...more].some((root) => within(found, root)); };
+/** Why this absolute path may not be written, removed or renamed, or null. `added`: worktrees the command creates. */
+function barred(path, follow, added = []) {
+  const found = canonical(path, follow);
+  if (SEALED.some((folder) => within(found, canonical(folder)))) return `${path} ${RECORD}`;
+  if (![...roots(), ...added].some((root) => within(found, root))) return `${path} is outside this project`;
+  return WORKTREE_ONLY && inShared(found, added) ? `${path} ${SHARED}` : null;
+}
 
 const HOME = /^(~|\$HOME|\$\{HOME\}|\$env:(HOME|USERPROFILE)|%USERPROFILE%)(?=$|[\\/])/i;
 
@@ -107,7 +141,7 @@ function locate(word, dir, ps) {
 function change(word, state, { follow = true } = {}) {
   if (word === undefined || device(word)) return null;
   const path = locate(word, state.dir, state.ps);
-  return path === null || inside(path, follow || /[\\/*]$/.test(word), state.added) ? null : `${path} is outside this project`;
+  return path === null ? null : barred(path, follow || /[\\/*]$/.test(word), state.added);
 }
 const first = (reasons) => reasons.find(Boolean) ?? null;
 
@@ -521,9 +555,11 @@ function judge(text, state) {
 
 // ---- Refusals ----------------------------------------------------------------------------------------------------
 
-const message = (reason) => `Blocked: ${reason}. Agents change nothing outside their own project: ${PROJECT}, its worktrees and temporary folders. `
+const RECORD = "is where the guards record which agent is calling: no agent writes there";
+const SHARED = 'is in the main working tree, where an implementer writes nothing: work in the worktree your brief names, by absolute paths, after a cd into it in the same command';
+const message = (reason) => (reason.endsWith(RECORD) || reason.endsWith(SHARED) ? `Blocked: ${reason}.` : `Blocked: ${reason}. Agents change nothing outside their own project: ${PROJECT}, its worktrees and temporary folders. `
   + `Reading elsewhere is fine. The one write in another project is a new issue: ${FILE_ISSUE} <owner>/<repo> --title "<title>" --body-file -. `
-  + `If the shell has moved, cd back into the project; any other change there is the user's to make, outside ${TOOL}.`;
+  + `If the shell has moved, cd back into the project; any other change there is the user's to make, outside ${TOOL}.`);
 
 /** The text that refuses this command, or null to let it run. */
 export function refusal({ command, cwd, ps }) {
@@ -534,5 +570,6 @@ export function refusal({ command, cwd, ps }) {
 /** The text that refuses writing this file with the tool's own file tools, or null. */
 export function fileRefusal({ path, cwd }) {
   const full = resolve(cwd || PROJECT, path.replace(/^~(?=$|[\\/])/, () => homedir()));
-  return device(path) || inside(full, true) ? null : message(`${full} is outside this project`);
+  const reason = device(path) ? null : barred(full, true);
+  return reason && message(reason);
 }
