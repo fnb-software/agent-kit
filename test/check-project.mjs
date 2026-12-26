@@ -194,6 +194,18 @@ mkdirSync(bare);
 configure({ project: bare, temp: [], fileIssue: 'file-issue', tool: 'the tool' });
 check(fileRefusal({ path: join(bare, 'a'), cwd: bare }) === null && refusal({ command: 'rm ../a', cwd: bare }) !== null, 'without a repository, the folder is what is inside');
 
+// An origin under an SSH host alias: the project's own repository is still its own, another still is not.
+const aliased = join(root, 'aliased');
+execFileSync('git', ['init', '-q', '-b', 'main', aliased]);
+git(aliased, 'remote', 'add', 'origin', 'github.com-fnb:owner/repo.git');
+configure({ project: aliased, temp: [], fileIssue: 'file-issue', tool: 'the tool' });
+for (const command of ['gh issue create -R owner/repo --title x', 'gh pr create', 'git push -u origin fix', 'git push git@github.com:owner/repo.git main']) {
+  check(refusal({ command, cwd: aliased }) === null, `with an alias origin, this should pass: ${command}`);
+}
+for (const command of ['gh issue create -R someone/other --title x', 'git push github.com-fnb:someone/other.git main']) {
+  check(refusal({ command, cwd: aliased }) !== null, `with an alias origin, this should be refused: ${command}`);
+}
+
 // Filing an issue elsewhere. `gh` is a copy of node, which a preloaded script answers for; the same script answers for
 // GitHub's API in the wrapper's own process.
 const bin = join(root, 'bin');
