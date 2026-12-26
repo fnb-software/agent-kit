@@ -239,7 +239,9 @@ writeFileSync(join(root, 'fake-gh.cjs'), `if (/^gh(\\.exe)?$/i.test(require('nod
 // In the wrapper's own process, ssh -G is answered here: no check reads this machine's SSH config.
 const childProcess = require('node:child_process');
 const real = childProcess.spawnSync;
-const ALIASES = { 'github.com-fnb': 'github.com', 'gh-443': 'ssh.github.com', work: 'git.example.com', lookalike: 'github.com.example.net' };
+const ALIASES = { 'github.com-fnb': 'github.com', 'gh-443': 'ssh.github.com', work: 'git.example.com', lookalike: 'github.com.example.net',
+  // Never to be asked: answering GitHub makes the check of the name the only thing that refuses it.
+  '-oProxyCommand=x': 'github.com' };
 childProcess.spawnSync = (program, args, options) => {
   if (program !== 'ssh') return real(program, args, options);
   if (process.env.NO_SSH) return { error: new Error('spawn ssh ENOENT'), status: null, stdout: null };
