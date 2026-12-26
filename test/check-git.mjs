@@ -1,5 +1,6 @@
 // Feeds sample hook inputs to the installed git guard, in a throwaway repository, and checks what it blocks: most in its
-// adapter (hooks.mjs), the rest to .claude/hooks/guard-git.mjs run as a process, for the wiring. Then tries the installed .claude/agent-gh.mjs there, without the app's files and with made-up ones.
+// adapter (hooks.mjs), the rest to .claude/hooks/guard-git.mjs run as a process, for the wiring. Then tries the installed
+// .claude/agent-gh.mjs there, without the app's files and with made-up ones.
 import { spawn, execFileSync } from 'node:child_process';
 import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
