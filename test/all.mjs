@@ -5,7 +5,7 @@ import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { verdict } from './verdict.mjs';
 
-const FILES = ['check-git.mjs', 'check-browser.mjs', 'check-project.mjs', 'check-sync.mjs', 'check-vibe.mjs', 'check-time.mjs'];
+const FILES = ['check-git.mjs', 'check-browser.mjs', 'check-project.mjs', 'check-sync.mjs', 'check-cleanup.mjs', 'check-vibe.mjs', 'check-time.mjs'];
 
 const run = (file) => new Promise((done) => {
   const started = Date.now();

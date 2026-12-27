@@ -1,6 +1,6 @@
 # agent-kit
 
-A shared agent workflow for projects, installed from git and synced into each one. Version 0.13.0 holds the four agent roles (`lead`, `implementer`, `code-reviewer`, `consistency-reviewer`), the rules they follow, the guard hooks and the GitHub App wrapper, for Claude Code. A project may also run the workflow with [Mistral Vibe](#mistral-vibe).
+A shared agent workflow for projects, installed from git and synced into each one. Version 0.14.0 holds the four agent roles (`lead`, `implementer`, `code-reviewer`, `consistency-reviewer`), the rules they follow, the guard hooks, the GitHub App wrapper and a clean-up of leftover branches and folders, for Claude Code. A project may also run the workflow with [Mistral Vibe](#mistral-vibe).
 
 A change goes: the `lead` creates a branch and has `implementer` make it, opens the pull request, has one or two reviewers judge it, then merges it or leaves it for you. Run it with `claude --agent lead`. It needs `gh`, signed in to a GitHub repository.
 
@@ -54,7 +54,7 @@ With one, what agents write shows as the app, not as you. To create it:
 | Path | Owner |
 | --- | --- |
 | `.claude/agent-kit/` (code and `version.json`) | the kit: replaced on every run |
-| `.claude/hooks/guard-git.mjs`, `guard-browser.mjs`, `guard-project.mjs`, `.claude/agent-gh.mjs` | the kit: replaced on every run |
+| `.claude/hooks/guard-git.mjs`, `guard-browser.mjs`, `guard-project.mjs`, `.claude/agent-gh.mjs`, `.claude/agent-cleanup.mjs` | the kit: replaced on every run |
 | the guard entries in `.claude/settings.json`: under `PreToolUse`, two on `Bash\|PowerShell` and `guard-project.mjs` also on the file tools; under `PreSkillShellCommand`, all three on `Bash\|PowerShell`; all `"onFailure": "block"` | the kit: put right on every run; every other setting is kept |
 | `worktree.baseRef: "head"` in `.claude/settings.json` | added when the project sets none |
 | `.claude/rules/agent-kit.md` (the shared rules), `.claude/agents/{lead,implementer,code-reviewer,consistency-reviewer}.md` | the kit: replaced on every run, unless the project wrote the file itself (below) |
@@ -103,6 +103,8 @@ The roles and rules are the same in every project. What differs goes in the proj
 
 ### What `leadOnlyScripts` catches
 
+The kit's own clean-up, `agent-cleanup.mjs` ([Leftovers](#leftovers)), counts as one in every project, listed or not.
+
 Only these invocations by a subagent, also inside `bash -c`, after `timeout` and the like:
 
 - `npm` with the `npmScript` among its words (`npm run report:pr`), and `node --run report:pr`: allowed with `--dry-run` after `--`;
@@ -111,6 +113,26 @@ Only these invocations by a subagent, also inside `bash -c`, after `timeout` and
 Everything else gets past: `pnpm`, `yarn`, `bun`, `npx`, `tsx` and other runners, `bash` or `python` running the file, another script that calls it. The main session is not restricted. This is not a sandbox.
 
 When the file is missing or wrong, the git guard blocks every shell command and `agent-gh.mjs` stops. Fix it in an editor; for a missing one, `npx --no agent-kit sync` creates the default again. The browser and own-project guards read no config and keep working.
+
+## Leftovers
+
+Sessions leave branches and worktree folders behind. When its session starts, the `lead` (or the main session without one) runs:
+
+```sh
+node .claude/agent-cleanup.mjs
+```
+
+With `--dry-run` it only lists. It acts on this repository and its `origin` only, when run from one of its folders, and removes only what loses nothing:
+
+- folders under `.claude/worktrees/` that git no longer registers and that hold no file;
+- `worktree-agent-*` branches with no commit missing from the base (the current branch, here or as `origin` last had it);
+- branches of **merged** pull requests of this repository that still point at the merged head, locally and on GitHub, unless they may be long-lived: GitHub protects them or has rules on them, they have been the base of a pull request (in any state), or more than one pull request was merged from them.
+
+A long-lived branch that shows none of this, such as a `staging` branch fed by direct pushes and merged by a pull request once, cannot be told from a task branch and **is deleted**: protect it on GitHub.
+
+It leaves registered worktrees (locked ones included), the current and default branches, `main` and `master`, a branch a worktree uses (checked out, being rebased, or an agent's whose worktree is still there), a head or base of an open pull request, and what a pull request closed without merging had. It prints what it removed, with each branch's commit, and what it left and why.
+
+When it cannot tell, it leaves: a branch whose pull requests or rules cannot be asked for is left; with GitHub unread, or an `origin` that is not on github.com, no branch is deleted, here or there; nothing on `origin` is deleted when it is a fork or pushes elsewhere. A folder that could not be removed is tried again the next time. On GitHub it deletes through `agent-gh.mjs`, as the app, with `git push --force-with-lease` on the commit it checked, so a branch that moved since stays. A first run over many branches may take minutes. A failure never holds up a session. A branch whose merged pull request is older than the 1000 latest is left.
 
 ## What the guards do
 
@@ -147,7 +169,7 @@ Its text is the Claude Code lead's, with Vibe's own ways for what differs:
 
 - It creates a `git worktree` for each change, under `.claude/worktrees/`, and names it in the implementer's brief.
 - It watches for your comments with a background process (`node .claude/agent-kit/adapters/vibe/watch.mjs`, which only reads GitHub with `gh`) and waits with Vibe's `wait`, up to an hour at a time. What you type while it waits is passed into the wait; while it works, it is queued until the next wait (or press Enter on the empty prompt to steer it in at once). If you end its turn (Esc), nothing wakes it: send a message. It needs background processes and subagents, both on by default in Vibe.
-- Vibe's approval prompts hold the loop, so run the lead in an interactive session, where you can approve its commands. Under its default policy, `accept-edits`, only file edits run without asking: a shell command that is not on an allowlist of yours or Vibe's, starting the watch among them, waits for your answer, with no time limit unless you set `approval_timeout_seconds`, and your comments go unread meanwhile. A headless run (`vibe -p`) has nobody to answer: under that policy such a command is denied, and the lead stops at its start. To get further under it, a run needs at least `git`, `gh`, `vibe --version` and `node` (for the watch and for the lead's git and `gh` writes) allowed in your Vibe config, and allowing `node` or `git` there also lets every other Vibe session run them without asking. That may not be enough: Vibe still asks for some shell syntax, such as a heredoc or `$'...'`, even when the command is allowed, and no headless run with these allowed has been tested. What to allow, or which policy to start the lead with (`--approval-policy`; `smart-approve` denies an unanswered prompt after 300 seconds, `auto-approve` does not ask), is your choice.
+- Vibe's approval prompts hold the loop, so run the lead in an interactive session, where you can approve its commands. Under its default policy, `accept-edits`, only file edits run without asking: a shell command that is not on an allowlist of yours or Vibe's, starting the watch among them, waits for your answer, with no time limit unless you set `approval_timeout_seconds`, and your comments go unread meanwhile. A headless run (`vibe -p`) has nobody to answer: under that policy such a command is denied, and the lead stops at its start. To get further under it, a run needs at least `git`, `gh`, `vibe --version` and `node` (for the watch, for the lead's git and `gh` writes and for the [clean-up](#leftovers) it runs at start, which deletes branches) allowed in your Vibe config, and allowing `node` or `git` there also lets every other Vibe session run them without asking. That may not be enough: Vibe still asks for some shell syntax, such as a heredoc or `$'...'`, even when the command is allowed, and no headless run with these allowed has been tested. What to allow, or which policy to start the lead with (`--approval-policy`; `smart-approve` denies an unanswered prompt after 300 seconds, `auto-approve` does not ask), is your choice.
 - Nothing starts a resumed session by itself: `vibe --agent lead --continue`, then a message.
 - It runs on `mistral-5-0-nano`, as do the implementer and the reviewers. So every change needs your review: the Vibe lead merges only on your `merge`.
 

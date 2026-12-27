@@ -8,7 +8,7 @@ import { PROJECT, RULES } from '../claude/roles.mjs';
 const MARK = '# agent-kit: managed.';
 export const isManaged = (content) => content.replace(/^\uFEFF/, '').startsWith(MARK);
 
-const VALUES = { gh: 'node .claude/agent-gh.mjs', workflow: RULES, project: PROJECT };
+const VALUES = { gh: 'node .claude/agent-gh.mjs', cleanup: 'node .claude/agent-cleanup.mjs', workflow: RULES, project: PROJECT };
 const READ_FIRST = "- These instructions are all you start with. Before anything else, read in full `AGENTS.md` (when the project has one), `{{workflow}}` and `{{project}}`: none of the three is in your context, and all are binding.";
 
 const REVIEWER = `## In Mistral Vibe

@@ -4,7 +4,7 @@ A shared agent workflow that other projects install from git and sync into thems
 
 ## Layout
 
-- `core/`: tool-neutral: the guard rules, the command reader, the project config, the GitHub App wrapper, the lead's watch for a tool that does not run the shell loop (`watch.mjs`), the shared rules (`workflow.md`), the agents' texts (`roles/`) and how a role's file is put together (`compose.mjs`), and the project file's template (`project.md`). Nothing here reads a tool's hook input, and the texts name a tool only through `{{...}}` placeholders.
+- `core/`: tool-neutral: the guard rules, the command reader, the project config, the GitHub App wrapper, the lead's clean-up, the lead's watch for a tool that does not run the shell loop (`watch.mjs`), the shared rules (`workflow.md`), the agents' texts (`roles/`) and how a role's file is put together (`compose.mjs`), and the project file's template (`project.md`). Nothing here reads a tool's hook input, and the texts name a tool only through `{{...}}` placeholders.
 - `adapters/claude/`: Claude Code: the hook entry points around the rules, the agents' frontmatter and tool-specific lines (`roles.mjs`), and `sync.mjs`. Another tool gets a folder of its own beside it.
 - `adapters/vibe/`: Mistral Vibe, only for a project that asks (`"tools"` in its config): the hook entry points, the record of each subagent's role, the watch the lead runs, the agent files and what `sync` writes under `.vibe/`.
 - `bin/agent-kit.mjs`: the command.
