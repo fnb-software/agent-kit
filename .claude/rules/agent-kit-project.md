@@ -16,7 +16,7 @@ After the last edit, `npm test` (about a minute on Windows, more on a slow or bu
 
 ## Implementing
 
-- What `AGENTS.md` ties to a change under "Rules": a test case, `FILES`, the version, its `CHANGELOG.md` lines, the synced `.claude/`.
+- What `AGENTS.md` ties to a change under "Rules": a test case, `FILES`, the version, its `CHANGELOG.md` lines, the synced `.claude/` and `.vibe/`.
 - `README.md` when what it says changes: what the kit holds, setup, what `sync` writes, the config, the guards.
 - There is no app to run and no screenshot to take.
 
