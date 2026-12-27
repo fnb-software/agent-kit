@@ -22,6 +22,12 @@ const VALUES = {
   minVersion: '2.1.332', versionCommand: 'claude --version', minVersionSetting: 'requiredMinimumVersion',
   // Before this version, the guard matchers do not run on the commands of this tool.
   watchTool: 'Monitor', watchVersion: '2.1.314',
+  // The parts of the lead's text that a tool words for itself (roles/lead.md).
+  versionCheck: 'The kit requires {{tool}} {{minVersion}} or later: an older one runs the shell commands embedded in skills without asking the guards, and one before {{watchVersion}} those of {{watchTool}} too. At start, run `{{versionCommand}}` and compare number by number. If it is older than {{minVersion}}, tell the user both versions, what that means and that they should update, then go on. Only they can enforce the minimum, with the managed setting `{{minVersionSetting}}`, which the kit cannot set: say so then, and never write it yourself. The command answers for the copy on `PATH`, which can differ from the one running this session. If the version cannot be read, say so in one line.',
+  resume: 'A resumed session gets the same first turn again: do steps 1 to 3, then go on with the tasks already chosen without asking again.',
+  delegate: 'Delegate to `implementer`, in a worktree of its own and in the background.',
+  watch: core('roles/lead-watch.md').trimEnd(),
+  guardFiles: 'instructions or `{{toolDir}}`', guardPaths: '{{toolDir}}',
 };
 const ROLES = [
   {

@@ -1,6 +1,7 @@
-// The Vibe agent files of the roles that do the work, composed from the same texts in core/ as Claude Code's. Each is a
-// subagent with its own instructions, so Vibe puts neither AGENTS.md nor the rules in its context: the instructions send
-// it there. Read by `sync`, not installed. The fields are those Vibe 3.2.9 reads (vibe/core/agents/models.py).
+// The Vibe agent files of the kit's roles, composed from the same texts in core/ as Claude Code's. The roles that do the
+// work are subagents with their own instructions, so Vibe puts neither AGENTS.md nor the rules in their context: the
+// instructions send them there. The lead is the agent a session is started with: Vibe adds its instructions to its own.
+// Read by `sync`, not installed. The fields are those Vibe 3.2.9 reads (vibe/core/agents/models.py).
 import { coreText, fill, WORKERS } from '../../core/compose.mjs';
 import { PROJECT, RULES } from '../claude/roles.mjs';
 
@@ -19,7 +20,42 @@ ${READ_FIRST}
 - The exception holds only while the account's plan serves no second model in Vibe. Where it serves one, your verdict does not count as the required review until the kit gives you another model, and the change is reviewed in Claude Code instead: say this in your report.
 `;
 
+// The lead's placeholders that a tool words for itself (roles/lead.md), and its appendix.
+const LEAD_VALUES = {
+  tool: 'Mistral Vibe', toolDir: '.claude/', config: '.claude/agent-kit.json', leadCommand: 'vibe --agent lead "Start."',
+  versionCheck: 'The kit\'s Vibe hooks and agents were written from the source of Vibe 3.2.9, and another release may behave differently. At start, run `vibe --version`. If it answers another version, tell the user both, and that the guards and these instructions were not checked against theirs, then go on. The command answers for the copy on `PATH`, which can differ from the one running this session. If the version cannot be read, say so in one line.',
+  resume: 'Nothing sends you a first turn: "On start" runs on the user\'s first message, whatever it says. A resumed session (`vibe --agent lead --continue` or `--resume`) waits for one too: on it, do steps 1 to 3, then go on with the tasks already chosen without asking again.',
+  delegate: 'Give it a worktree (`git worktree add .claude/worktrees/<short-name> <short-name>`: Vibe gives a subagent none), and delegate to `implementer` with the absolute path of that worktree in the brief.',
+  guardFiles: 'instructions, `.claude/` or `.vibe/`', guardPaths: '.claude/ .vibe/',
+  watch: `**For as long as the session runs**, keep one watch running, as a background process. It covers the conversation comments of every issue and pull request and the issues the user opens, and ends when the user writes. Nothing watches between sessions.
+
+Start it with \`process.start\` (\`tools.process.start\` inside \`run_typescript\`), with this command, the values in place of the three in angle brackets: the repository, the time of the newest comment you have read (\`1970-01-01T00:00:00Z\` if there is none) and the highest number of the open issues you have read (\`0\` if none):
+
+\`\`\`
+node .claude/agent-kit/adapters/vibe/watch.mjs <repo> <since> <seen>
+\`\`\`
+
+Then, **whenever you have nothing left to do but wait** (for an agent, for a long command, or for the user), call \`wait\` with \`timeout_ms\` 3600000, one hour, and nothing else in the same step. Do not end your turn: nothing wakes you after it, and what the watch finds would go unread. \`wait\` returns when the user types (what they typed is then in your context), when an agent or a background process ends, or at the timeout: then call it again. Never wait with \`sleep\`, in the shell or otherwise, and do not poll: what the user types reaches you in a \`wait\`.
+
+When the watch has ended, read what it printed with \`process.output\`, act on it, then start it again with \`<since>\` the last comment time printed and \`<seen>\` the highest issue number printed, each unchanged if none was; if it ended without printing a comment or an issue, start it again with the same ones, after reading why. Keep one watch only: \`process.list\` shows what runs. If background processes are not offered, tell the user that you cannot watch, and ask them to tell you when they have commented.`,
+};
+const LEAD = `## In Mistral Vibe
+
+- These instructions come on top of Vibe's own. \`.claude/rules/\` is not loaded: before anything else, read in full \`{{workflow}}\` and \`{{project}}\`, and \`AGENTS.md\` if it is not in your context.
+- **First, check that the guards run**, before anything else in a new or resumed session. Run \`git commit --dry-run\` in the shell, and call \`edit\` on a file that does not exist (\`.agent-kit-guard-check\`, any two texts). A guard must refuse both: the commit because it does not go through \`agent-gh.mjs\`, the edit because the lead writes no file. If either runs, or fails for any other reason, you are not guarded: tell the user (the folder is not trusted, Vibe was not started in the project's root, \`.vibe/hooks.toml\` cannot be read, or this \`lead\` agent is not this project's), and do nothing else: no other command, no agent, no write.
+- The guards also refuse you \`write_file\`, \`edit\`, any agent but \`implementer\`, \`code-reviewer\`, \`consistency-reviewer\` and \`explore\`, and every web, MCP, connector or session tool. They do not refuse a shell command that writes a file in the project: never write one that way.
+- Where the workflow names \`claude --agent lead\`, yours is \`{{leadCommand}}\`. A new lead session means leaving this one and starting that. A forked or rewound session only reads: tell the user to start a new one.
+- The commands here are bash, which Vibe uses on Windows when Git for Windows is installed. If your shell is PowerShell, tell the user and stop. Every command starts in the project's root: begin one about a worktree with \`cd "<that worktree>" && \`. A command still running at its timeout (300 seconds unless you set one) is stopped: run a longer one, such as the full check, with \`process.start\` and \`wait\` for it. That is what "in the background" means here.
+- **Agents**: \`agents.spawn\` (\`tools.agents.spawn\` inside \`run_typescript\`) with \`config_name\` the agent's name, a \`name\` of its own each time and the brief as \`message\`; no \`instructions\`. It returns at once: \`wait\` for the result. The exploring agent is \`explore\`. Send an agent more work or a new commit with \`agents.send_message\`. An agent sees nothing of this session: its brief stands alone.
+- **Models**: you, the implementer and the reviewers all run on \`mistral-5-0-nano\`, and no model can be chosen at spawn. So the exception for Vibe's reviewers in \`{{workflow}}\` applies to every change: it needs a human review, never merge one without the user's \`merge\`, and its record says that the reviewers ran on the writer's model. Where the account's plan serves a second model in Vibe, their verdicts do not count as the required review: say so on the pull request, which is then to be reviewed in Claude Code.
+`;
+
 const ROLES = {
+  lead: {
+    type: 'agent',
+    description: 'Lean orchestrator, to start a session with (vibe --agent lead): it plans, delegates implementation, has every change reviewed and hands the pull requests to the user.',
+    model: 'mistral-5-0-nano', values: LEAD_VALUES, appendix: LEAD,
+  },
   implementer: {
     model: 'mistral-5-0-nano',
     appendix: `## In Mistral Vibe
@@ -38,14 +74,15 @@ ${READ_FIRST}
 
 /** `{ name, path, content }` of each agent file. */
 export function agentFiles() {
-  return Object.entries(ROLES).map(([name, { model, disabled, appendix }]) => {
-    const instructions = fill([coreText(`roles/${name}.md`), appendix].join('\n'), { ...VALUES, ...WORKERS[name].values });
+  return Object.entries(ROLES).map(([name, { type = 'subagent', description, model, disabled, values, appendix }]) => {
+    const worker = WORKERS[name] ?? {};
+    const instructions = fill([coreText(`roles/${name}.md`), appendix].join('\n'), { ...VALUES, ...worker.values, ...values });
     // A literal TOML string, which these would end or could not hold.
     if (/'''|'$/.test(instructions)) throw new Error(`the instructions of ${name} cannot be written as a TOML literal string`);
     const content = [
       `${MARK} Written by \`npx --no agent-kit sync\`, which overwrites it: the project's own rules go in ${PROJECT}.`,
-      'agent_type = "subagent"',
-      `description = ${JSON.stringify(WORKERS[name].description)}`,
+      `agent_type = "${type}"`,
+      `description = ${JSON.stringify(description ?? worker.description)}`,
       `active_model = "${model}"`,
       ...(disabled ? [`disabled_tools = ${JSON.stringify(disabled)}`] : []),
       `instructions = '''\n${instructions}'''`,
