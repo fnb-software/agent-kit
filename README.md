@@ -1,6 +1,6 @@
 # agent-kit
 
-A shared agent workflow for projects, installed from git and synced into each one. Version 0.9.0 holds the four agent roles (`lead`, `implementer`, `code-reviewer`, `consistency-reviewer`), the rules they follow, the guard hooks and the GitHub App wrapper, for Claude Code. A project may also have the guards, the implementer and the reviewers in [Mistral Vibe](#mistral-vibe).
+A shared agent workflow for projects, installed from git and synced into each one. Version 0.10.0 holds the four agent roles (`lead`, `implementer`, `code-reviewer`, `consistency-reviewer`), the rules they follow, the guard hooks and the GitHub App wrapper, for Claude Code. A project may also run the workflow with [Mistral Vibe](#mistral-vibe).
 
 A change goes: the `lead` creates a branch and has `implementer` make it, opens the pull request, has one or two reviewers judge it, then merges it or leaves it for you. Run it with `claude --agent lead`. It needs `gh`, signed in to a GitHub repository.
 
@@ -19,7 +19,7 @@ Only you can enforce it, with [`requiredMinimumVersion`](https://code.claude.com
 In the project's root:
 
 ```sh
-npm install -D github:fnb-software/agent-kit#v0.9.0
+npm install -D github:fnb-software/agent-kit#v0.10.0
 npx --no agent-kit sync
 ```
 
@@ -65,9 +65,9 @@ With [Vibe](#mistral-vibe) listed, also:
 
 | Path | Owner |
 | --- | --- |
-| `.claude/agent-kit/adapters/vibe/` | the kit: replaced on every run |
+| `.claude/agent-kit/adapters/vibe/` and `.claude/agent-kit/core/watch.mjs` | the kit: replaced on every run |
 | `.vibe/hooks/agent-kit-guard-git.mjs`, `agent-kit-guard-browser.mjs`, `agent-kit-guard-project.mjs`, `agent-kit-guard-role.mjs` | the kit: replaced on every run |
-| `.vibe/agents/{implementer,code-reviewer,consistency-reviewer}.toml` | the kit: replaced on every run, unless the project wrote the file itself (it is then left and reported) |
+| `.vibe/agents/{lead,implementer,code-reviewer,consistency-reviewer}.toml` | the kit: replaced on every run, unless the project wrote the file itself (it is then left and reported) |
 | the block between `# >>> agent-kit >>>` and `# <<< agent-kit <<<` in `.vibe/hooks.toml` | the kit: put right on every run and kept last; the rest of the file is the project's |
 
 Updates are explicit: nothing changes until you say so. When a session starts, the `lead` compares the project's version with the latest release tag of this repository and, when that one is newer, asks whether to update. On a yes, the update goes through a pull request that you review; start a new lead session after merging it. By hand: install the newer tag, run `npx --no agent-kit sync`, review the diff, commit.
@@ -124,17 +124,40 @@ They read the command text to catch mistakes and are not a sandbox. What gets pa
 
 ## Mistral Vibe
 
-The guards, and three subagents: `implementer`, `code-reviewer` and `consistency-reviewer`. The kit writes no Vibe lead yet, so no loop runs them by itself. It was written from the source of Vibe 3.2.9; another release may behave differently.
+The guards, the `lead` and its three subagents, `implementer`, `code-reviewer` and `consistency-reviewer`: the same workflow as in Claude Code, as an alternative to it, with one lead at a time. It was written from the source of Vibe 3.2.9; another release may behave differently. **The lead has not been run live** ([what is not verified](#not-verified-live)).
 
-To have them, add `"tools": ["vibe"]` to `.claude/agent-kit.json`, run `npx --no agent-kit sync` and commit `.vibe/` and `.claude/`. Then start Vibe **in the project's root folder** and trust that folder. Check with `/hooks` that the four `agent-kit-guard-*` hooks are listed.
+To have them, add `"tools": ["vibe"]` to `.claude/agent-kit.json`, run `npx --no agent-kit sync` and commit `.vibe/` and `.claude/`. Then start Vibe **in the project's root folder** and trust that folder. Check with `/hooks` that the four `agent-kit-guard-*` hooks are listed. To run the loop, start a session with the lead; Vibe has no first prompt of its own for an agent, so give it one (any will do):
 
-**Without both, there are no guards.** In an untrusted folder, or started in a subfolder, Vibe loads none of the project's hooks. A headless run in an untrusted folder warns that `.vibe/` is ignored, and carries on. Whether a start in a subfolder warns was not tested. Nothing a project holds can refuse to run there: Vibe has no such setting. A `.vibe/hooks.toml` that is not valid TOML loads no hooks either; Vibe reports that one among the session's issues. Vibe does not load `.claude/rules/` by itself: `AGENTS.md` has to send the main session there. The subagents' own instructions send them to `AGENTS.md`, the rules and the project file.
+```sh
+vibe --agent lead "Start."
+```
+
+**Without both, there are no guards.** In an untrusted folder, or started in a subfolder, Vibe loads none of the project's hooks. A headless run in an untrusted folder warns that `.vibe/` is ignored, and carries on. Whether a start in a subfolder warns was not tested. Nothing a project holds can refuse to run there: Vibe has no such setting.
+
+The lead is safer there: by the source of Vibe 3.2.9, the project's agent files are loaded only where its hooks are (a trusted root folder), so `vibe --agent lead` fails there with `Agent 'lead' not found` instead of starting unguarded. Two ways remain for a lead to run without guards:
+
+- an agent file `lead.toml` of your own in `~/.vibe/agents/` (or in a folder your Vibe config lists under `agent_paths`), which is loaded anywhere: a copy of the kit's one there is a lead without guards in an untrusted folder. Keep none;
+- a `.vibe/hooks.toml` that is not valid TOML in a trusted folder: it loads no hooks, the lead's file loads all the same, and Vibe only reports it among the session's issues.
+
+The kit's lead therefore tries two calls a guard must refuse before it does anything else, and stops if one passes. That is an instruction the model follows, not a barrier. Vibe does not load `.claude/rules/` by itself: `AGENTS.md` has to send the main session there. The agents' own instructions send them to the rules and the project file, and the subagents' to `AGENTS.md` too.
+
+### The lead
+
+Its text is the Claude Code lead's, with Vibe's own ways for what differs:
+
+- It creates a `git worktree` for each change, under `.claude/worktrees/`, and names it in the implementer's brief.
+- It watches for your comments with a background process (`node .claude/agent-kit/adapters/vibe/watch.mjs`, which only reads GitHub with `gh`) and waits with Vibe's `wait`, up to an hour at a time. What you type while it waits is passed into the wait; while it works, it is queued until the next wait (or press Enter on the empty prompt to steer it in at once). If you end its turn (Esc), nothing wakes it: send a message. It needs background processes and subagents, both on by default in Vibe.
+- Vibe's approval prompts hold the loop. Under its default policy, `accept-edits`, only file edits run without asking: a shell command that is not on an allowlist of yours or Vibe's, starting the watch among them, waits for your answer, with no time limit unless you set `approval_timeout_seconds`, and your comments go unread meanwhile. What to allow, or which policy to start the lead with (`--approval-policy`; `smart-approve` denies an unanswered prompt after 300 seconds, `auto-approve` does not ask), is your choice.
+- Nothing starts a resumed session by itself: `vibe --agent lead --continue`, then a message.
+- It runs on `mistral-5-0-nano`, as do the implementer and the reviewers. So every change needs your review: the Vibe lead merges only on your `merge`.
+
+**What holds it.** A hook, not its agent file (what an agent file denies, Vibe denies its subagents too). A main session that runs the `lead` agent gets what Claude Code's lead has: the shell and background processes, reading, its session notes, and starting the agents `implementer`, `code-reviewer`, `consistency-reviewer` and `explore`. It is refused `write_file` and `edit`, any other agent, the web, asking you through Vibe's question tool, MCP and connector tools and Vibe's session tools. As in Claude Code, a shell command of its own that writes a file in the project is not refused. A main session that no role record names gets the same limits, as it may be the lead. Any agent named `lead` gets them, one of your own included. Other main sessions and the subagents are unchanged.
 
 ### The subagents
 
 Their texts are the ones of the Claude Code agents. All three run on `mistral-5-0-nano`. The guards refuse the reviewers' `write_file` and `edit` calls and their git writes, but not a shell command of theirs that writes a file in the project. Their agent files also set `disabled_tools` for `write_file` and `edit`: by the source of Vibe 3.2.9 that denies the calls, though the tools stay listed and the guard answers first. A reviewer on the implementer's model is an exception the shared rules make for Vibe's reviewers only, as a trial, while the account's plan serves no second model: every change they review needs a human review, and the review record says when a reviewer ran on the writer's model. The model is fixed. On a plan that serves a second model, the Vibe reviewers' verdicts do not count as the required review until the kit gives them another one: review with Claude Code there. With a model your account does not serve, Vibe either refuses to spawn the agent or spawns one that fails on its first turn.
 
-Vibe gives a subagent no worktree of its own: whoever spawns the implementer creates one (`git worktree add`) and names its absolute path in the brief. The guards refuse the implementer's writes in the main working tree, by the file tools and by the shell commands they can read. A script, an interpreter, a build tool or a package manager run in the wrong folder writes there all the same, as does a path the guards cannot read (a variable, a substitution).
+Vibe gives a subagent no worktree of its own: whoever spawns the implementer (the lead) creates one (`git worktree add`) and names its absolute path in the brief. The guards refuse the implementer's writes in the main working tree, by the file tools and by the shell commands they can read. A script, an interpreter, a build tool or a package manager run in the wrong folder writes there all the same, as does a path the guards cannot read (a variable, a substitution).
 
 ### What the guards do there
 
@@ -146,9 +169,20 @@ Vibe gives a subagent no worktree of its own: whoever spawns the implementer cre
 
 ### How a role is known
 
-Vibe names the agent of a session to a hook that runs before each turn (`pre_agent`), not to the one that judges a tool call. The fourth hook, `agent-kit-guard-role`, records it by session in `~/.agent-kit/vibe-sessions/`, outside every project; the guards read it there. No agent may write to `~/.agent-kit/` with the file tools or with a shell command the guards read. A record that is missing, unreadable or does not fit gives no role. The first record of a subagent stands: a later input for it changes nothing. A shell command that runs the role hook or its module is refused too. The files are small and are not removed by the kit.
+Vibe names the agent of a session to a hook that runs before each turn (`pre_agent`), not to the one that judges a tool call. The fourth hook, `agent-kit-guard-role`, records it by session in `~/.agent-kit/vibe-sessions/`, outside every project; the guards read it there. No agent may write to `~/.agent-kit/` with the file tools or with a shell command the guards read. A record that is missing, unreadable or does not fit gives a subagent no role, and a main session the lead's limits. The first record of a subagent stands: a later input for it changes nothing. A shell command that runs the role hook or its module is refused too. The files are small and are not removed by the kit.
 
-What gets past, beside what the guards' own files list: MCP, connector and client tools in the main session; a hook of your own or of a plugin that runs after these and rewrites the input; an edit of `.vibe/` or of the guards' code; a script, or another command the guards do not read, that writes a role record or changes a file in the main tree; the role hook run in a way they do not read (a pattern or a variable for its name, its code piped to `node`, a copy of it), which can still record a role for a session that has no record yet; an agent file of one of these names that you or a plugin define elsewhere, which gets that role's rights.
+What gets past, beside what the guards' own files list: MCP, connector and client tools in a main session other than the lead's; an untrusted folder or a subfolder, and the two ways above to an unguarded lead; a hook of your own or of a plugin that runs after these and rewrites the input; an edit of `.vibe/` or of the guards' code; a script, or another command the guards do not read, that writes a role record or changes a file in the main tree; the role hook run in a way they do not read (a pattern or a variable for its name, its code piped to `node`, a copy of it), which can still record a role for a session that has no record yet; an agent file of one of these names that you or a plugin define elsewhere, which gets that role's rights.
+
+### Not verified live
+
+No Vibe session has run the lead. To check on a first run, in a throwaway project:
+
+- the two trial calls are refused, and the role hook records the session's agent as `lead`;
+- `vibe --agent lead` fails in an untrusted folder and in a subfolder;
+- the watch starts as a background process, `wait` returns on your typing, on the watch ending and on a subagent's result, and the loop goes on;
+- agents start by `config_name`, the guards see that name, and a follow-up reaches the same one;
+- a resumed session keeps the lead and its limits, and no turn leaves the main session without a record (a compaction, a resume);
+- `mistral-5-0-nano` follows instructions of this length.
 
 Removing `"vibe"` from `tools` and running `sync` removes the hooks and the kit's agents.
 

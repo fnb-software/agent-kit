@@ -1,4 +1,4 @@
-// Which role a Vibe subagent has. Vibe 3.2.9 names the agent to a `pre_agent` hook only, not to `pre_tool`: guard-role.mjs
+// Which role a Vibe subagent has, and which agent a main session runs. Vibe 3.2.9 names the agent to a `pre_agent` hook only, not to `pre_tool`: guard-role.mjs
 // records each session's agent there, by session, and the guards read it back.
 //
 // A role is given only when all of this holds, else the subagent is unknown:
@@ -49,6 +49,16 @@ export function record(input) {
   } catch (error) {
     if (!stands) rmSync(path, { force: true });
     throw error;
+  }
+}
+
+/** The agent of the main session that makes this `pre_tool` call ('' when Vibe names none), or null when no record says. */
+export function mainAgent({ session_id: id }) {
+  try {
+    const own = read(id);
+    return own.session_id === id && own.parent_session_id === null ? own.agent_name ?? '' : null;
+  } catch {
+    return null;
   }
 }
 

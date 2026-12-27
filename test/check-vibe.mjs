@@ -7,6 +7,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { homedir, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { watch } from '../core/watch.mjs';
 import { changed, close, inProcess } from './hooks.mjs';
 
 const BIN = fileURLToPath(new URL('../bin/agent-kit.mjs', import.meta.url));
@@ -42,7 +43,7 @@ const config = (tools) => JSON.stringify({ githubApp: null, leadOnlyScripts: [],
 const opted = (name, files = {}) => folder(name, { [CONFIG]: config(['vibe']), ...files });
 const NAMES = ['guard-git', 'guard-browser', 'guard-project'];
 const ROLES = ['implementer', 'code-reviewer', 'consistency-reviewer'];
-const AGENTS = ROLES.map((role) => `.vibe/agents/${role}.toml`);
+const AGENTS = ['lead', ...ROLES].map((role) => `.vibe/agents/${role}.toml`);
 
 // ---- The installed hooks -----------------------------------------------------------------------------------------
 
@@ -56,6 +57,12 @@ check((toml.match(/^strict = true$/gm) ?? []).length === 4 && (toml.match(/^type
   && /name = "agent-kit-guard-role"\ntype = "pre_agent"/.test(toml.replaceAll('\r\n', '\n')), `three strict pre_tool hooks and one strict pre_agent hook: ${toml}`);
 check(!/^match\s*=/m.test(toml), 'no hook should be limited to some tools');
 check(!existsSync(join(project, '.vibe/config.toml')), 'no Vibe config should be written');
+
+/** The role hook run as a process, as Vibe does before a turn: the guards give a main session that has no record the
+ * lead's limits. */
+const recordMain = (session_id, agent_name) => spawnSync(process.execPath, [join(project, '.vibe/hooks/agent-kit-guard-role.mjs')], { encoding: 'utf8',
+  input: JSON.stringify({ hook_event_name: 'pre_agent', session_id, parent_session_id: null, agent_name }) });
+check(recordMain('s', 'default').status === 0, 'the session of the checks should be recorded');
 
 const input = (tool_name, tool_input, extra = {}) => JSON.stringify({ session_id: 's', transcript_path: '', cwd: project,
   parent_session_id: null, hook_event_name: 'pre_tool', tool_name, tool_call_id: 'c', tool_input, ...extra });
@@ -112,11 +119,11 @@ for (const tool of ['file_system.write_file', 'file_system.edit']) {
   check((await call(tool, { file_path: 'a.txt' })) === null, `${tool} inside the project should run`);
   check((await call(tool, { file_path: 'a.txt' }, SUB))?.includes('writes no file'), `${tool}: an unknown subagent should write no file`);
   check((await call(tool, { file_path: outside }))?.includes('outside this project'), `${tool} elsewhere should be refused`);
-  check((await call(tool, { file_path: '~/agent-kit-outside' }, {}, real)) !== null, `${tool} in the home folder should be refused`);
+  check((await call(tool, { file_path: '~/agent-kit-outside' }, {}, { ...real, names: ['guard-project'] })) !== null, `${tool} in the home folder should be refused`);
   check((await call(tool, {})) !== null && (await call(tool, { file_path: 'a', path: outside })) !== null, `${tool} without one clear path should be refused`);
   // Vibe trims a path: it is judged trimmed.
   for (const given of [` ${outside}`, `\n${outside}`, `\t${outside} `, `\x85${outside}`, `\x1f${outside}`, ' ~/agent-kit-outside']) {
-    check((await call(tool, { file_path: given }, {}, real))?.includes('outside this project'), `${tool} elsewhere behind whitespace should be refused: ${JSON.stringify(given)}`);
+    check((await call(tool, { file_path: given }, {}, { ...real, names: ['guard-project'] }))?.includes('outside this project'), `${tool} elsewhere behind whitespace should be refused: ${JSON.stringify(given)}`);
   }
   check((await call(tool, { file_path: ' a.txt\n' })) === null && (await call(tool, { file_path: ' \n' })) !== null, `${tool}: a padded path inside should run, a blank one not`);
 }
@@ -358,6 +365,85 @@ check(blocked.status === 0 && JSON.parse(blocked.stdout).decision === 'deny', `a
 await unknown(impl, 'a session whose records are gone');
 rmSync(records);
 
+// ---- The lead ------------------------------------------------------------------------------------------------------
+
+// The records were removed above.
+await turn('lead', 'default', null);
+check((await turn('boss', 'lead', null)).status === 0, 'the lead session should be recorded');
+const chief = here('boss', null);
+const spawns = (who, config_name) => as(who, 'agents.spawn', { name: 'n', message: 'm', ...(config_name && { config_name }) });
+for (const tool of ['file_system.write_file', 'file_system.edit']) {
+  for (const path of ['a.txt', '.agent-kit-guard-check', join(inner, 'a.txt'), join(tmpdir(), 'agent-kit-scratch')]) {
+    check((await writes(chief, path, tool))?.startsWith('Blocked for the lead: the lead writes no file'), `the lead's ${tool} should be refused: ${path} ${await writes(chief, path, tool)}`);
+  }
+}
+for (const type of [...ROLES, 'explore']) check((await spawns(chief, type)) === null, `the lead may start ${type}: ${await spawns(chief, type)}`);
+for (const type of [undefined, 'default', 'lead', 'mine']) check((await spawns(chief, type))?.includes('starts only'), `the lead may not start ${type}: ${await spawns(chief, type)}`);
+for (const tool of ['file_system.read_file', 'skill.read', 'process.output', 'process.list', 'process.stop', 'agents.list_configs', 'agents.list',
+  'agents.send_message', 'agents.interrupt', 'self.wait', 'self.sleep', 'vibe.todo', 'vibe.compact_context']) {
+  check((await as(chief, tool, {})) === null, `the lead may call ${tool}: ${await as(chief, tool, {})}`);
+}
+const beyond = ['vibe.web_fetch', 'vibe.web_search', 'ui.ask_user_question', 'vibe.cron', 'vibe.list_sessions', 'vibe.read_session', 'vibe.create_goal', 'github.merge_pull_request'];
+for (const tool of beyond) {
+  check((await as(chief, tool, {}))?.includes("not one of the lead's tools"), `the lead may not call ${tool}: ${await as(chief, tool, {})}`);
+  check((await as(here('lead', null), tool, {})) === null, `another main session keeps ${tool}`);
+}
+check((await spawns(here('lead', null), undefined)) === null, 'another main session may start a generic agent');
+const loop = ['git worktree add .claude/worktrees/three -b three', 'node .claude/agent-kit/adapters/vibe/watch.mjs o/r 1970-01-01T00:00:00Z 0',
+  'git fetch', `${gh} gh pr merge 1 --squash`, `${gh} git commit -m x`];
+for (const command of loop) check((await sh(chief, command)) === null, `the lead's command should run: ${command} ${await sh(chief, command)}`);
+check((await as(chief, 'process.start', { command: loop[1] })) === null, 'the lead may start the watch');
+// What its instructions try first, to see that the guards run.
+check((await sh(chief, 'git commit --dry-run'))?.includes('agent-gh.mjs'), 'the trial commit of the lead should be refused');
+
+// Its agents have the rights of their roles, not its limits.
+for (const [id, role] of [['child-li', 'implementer'], ['child-lr', 'code-reviewer'], ['child-lx', 'explore'], ['child-lg', 'lead']]) await turn(id, role, 'boss');
+const hand = here('child-li', 'boss');
+check((await writes(hand, join(inner, 'a.txt'))) === null && (await sh(hand, commit)) === null, `the lead's implementer keeps its rights: ${await writes(hand, join(inner, 'a.txt'))}`);
+check((await sh(here('child-lr', 'boss'), comment)) === null, "the lead's reviewer may comment");
+for (const id of ['child-li', 'child-lr', 'child-lx', 'child-lg']) {
+  check((await as(here(id, 'boss'), 'vibe.web_fetch', {})) === null, `${id}: a subagent keeps the web`);
+}
+check((await writes(here('child-lg', 'boss'), join(inner, 'a.txt')))?.includes('writes no file') && (await sh(here('child-lg', 'boss'), commit))?.includes('unknown'), 'a generic child of the lead is unknown');
+
+// A main session that no record names may be the lead.
+for (const [why, content] of [['no record', null], ['a broken record', '{']]) {
+  if (content) writeFileSync(recordOf('nameless'), content);
+  const who = here('nameless', null);
+  check((await writes(who, 'a.txt'))?.includes('no record says which agent'), `${why}: no file should be written`);
+  check((await spawns(who, undefined))?.includes('no record') && (await as(who, 'vibe.web_fetch', {}))?.includes('no record'), `${why}: the lead's limits`);
+  check((await sh(who, 'git status')) === null && (await as(who, 'file_system.read_file', {})) === null, `${why}: it may still read`);
+}
+// Vibe naming no agent is not the lead; and the limits follow the agent of the turn.
+await turn('nameless', null, null);
+check((await writes(here('nameless', null), 'a.txt')) === null, 'a session with no agent name is not the lead');
+await turn('boss', 'default', null);
+check((await writes(chief, 'a.txt')) === null, 'a session that left the lead has its tools back');
+
+// ---- The watch ---------------------------------------------------------------------------------------------------
+
+/** The watch with a `gh` that answers in turn from a list; an error in it is a failing call. */
+const watched = async (answers, args = {}) => {
+  const calls = [];
+  let pauses = 0;
+  const found = await watch({ repo: 'o/r', since: '2026-01-02T03:04:05Z', seen: '7', ...args,
+    gh: async (a) => { calls.push(a); const next = answers.shift(); if (next === undefined || next instanceof Error) throw next ?? new Error('no more'); return next; },
+    pause: async () => { if (++pauses > 9) throw new Error('paused too often'); } });
+  return { found, calls, pauses };
+};
+const quiet = await watched([new Error('offline'), 'me\n', '', '', new Error('502'), '2026 url\nplease\n', new Error('502'), '2026 url\nplease\n', '']);
+check(quiet.found === '2026 url\nplease' && quiet.pauses === 4, `the watch should wait, retry and end on a comment: ${JSON.stringify(quiet)}`);
+const asked = quiet.calls.at(-2);
+check(asked.includes('repos/o/r/issues/comments?since=2026-01-02T03:04:05Z&per_page=100') && asked.at(-1).includes('.user.login == "me"')
+  && asked.at(-1).includes('startswith("<!-- agent -->") | not') && asked.at(-1).includes('.created_at > "2026-01-02T03:04:05Z"'), `comments of the user, newer and unmarked: ${asked}`);
+check(quiet.calls.at(-1).at(-1).includes('.pull_request == null and .number > 7'), 'new issues of the user');
+check((await watched(['me', '', 'new issue #8: x\n'])).found === 'new issue #8: x', 'the watch should end on a new issue');
+for (const args of [{ repo: 'o' }, { repo: 'o/r?x' }, { since: '' }, { since: 'x" or true' }, { seen: '1)' }, { seen: undefined }]) {
+  check(await watched([], args).then(() => false, (error) => error.message.startsWith('usage')), `the watch should refuse ${JSON.stringify(args)}`);
+}
+const bad = spawnSync(process.execPath, [join(project, '.claude/agent-kit/adapters/vibe/watch.mjs')], { encoding: 'utf8' });
+check(bad.status === 1 && bad.stderr.includes('usage'), `the installed watch should run and say its usage: ${bad.stderr}`);
+
 // ---- Agent files -------------------------------------------------------------------------------------------------
 
 for (const role of ROLES) {
@@ -376,17 +462,43 @@ for (const role of ROLES) {
   const shared = read(project, `.claude/agents/${role}.md`).split('-->\n\n')[1];
   check(instructions?.startsWith(shared), `${role}: the role text should be Claude Code's`);
 }
-check(!existsSync(join(project, '.vibe/agents/lead.toml')), 'no Vibe lead is written');
+const lead = read(project, '.vibe/agents/lead.toml');
+check(lead.startsWith('# agent-kit: managed.') && lead.includes('\nagent_type = "agent"\n') && /\ndescription = ".+"\n/.test(lead)
+  && lead.includes('\nactive_model = "mistral-5-0-nano"\n'), 'the lead: a marked agent with a description and its model');
+// Vibe would deny its subagents what the lead's file denies.
+check(!/^(disabled_tools|enabled_tools|\[tools)/m.test(lead.split("instructions = '''")[0]), "the lead's file should deny no tool");
+const [, led] = /\ninstructions = '''\n([\s\S]*)'''\n$/.exec(lead) ?? [];
+check(led && !led.includes("'''") && !/\{\{|\r/.test(lead), 'the lead: instructions, with no placeholder or CR left');
+for (const needed of ['git commit --dry-run', '.agent-kit-guard-check', 'git worktree add', 'node .claude/agent-kit/adapters/vibe/watch.mjs <repo> <since> <seen>',
+  'call `wait`', 'config_name', 'agents.send_message', 'needs a human review', 'vibe --agent lead', 'vibe --version', '.claude/ .vibe/']) {
+  check(led?.includes(needed), `the Vibe lead should be told: ${needed}`);
+}
+for (const claude of ['SendMessage', 'run_in_background', 'initialPrompt', 'isolation:', 'claude --version', 'Monitor', 'requiredMinimumVersion', 'In Claude Code\n', 'until ME=']) {
+  check(!led?.includes(claude), `the Vibe lead should have nothing of Claude Code's alone: ${claude}`);
+}
+// The guards are tried first: in "On start", ahead of its steps, and again in a resumed session.
+const onStart = led?.split('\n## On start\n')[1]?.split('\n## ')[0] ?? '';
+check(onStart.startsWith('\n**First, check that the guards run.**') && onStart.indexOf('.agent-kit-guard-check') < onStart.indexOf('\n1. ') && onStart.includes('check the guards as above, do steps 1 to 3'),
+  `the Vibe lead should try its guards first: ${onStart.slice(0, 200)}`);
+check(led?.split('git commit --dry-run').length === 2 && led.includes('ask_user_question'), 'the trial is told once, and the question tool is named as refused');
+// The same text as Claude Code's lead where no tool words it for itself.
+const theirLead = read(project, '.claude/agents/lead.md');
+for (const heading of ['## Loop, for each change', '## Labels', '## New issues', '## Review record', '## Report']) {
+  const section = (text) => text.split(`\n${heading}\n`)[1]?.split('\n## ')[0].split('\n').filter((l) => !/\*\*(Branch and delegate|Review)\.\*\*/.test(l)).join('\n');
+  check(section(theirLead) && section(led) === section(theirLead), `the Vibe lead's ${heading} should be Claude Code's`);
+}
 // The project's own agent of one of these names is left and reported.
-const own = opted('own-agent', { '.vibe/agents/implementer.toml': 'agent_type = "subagent"\n', '.vibe/agents/mine.toml': 'x = 1\n' });
+const own = opted('own-agent', { '.vibe/agents/lead.toml': 'x = 2\n', '.vibe/agents/implementer.toml': 'agent_type = "subagent"\n', '.vibe/agents/mine.toml': 'x = 1\n' });
 const reported = sync(own);
 check(reported.status === 1 && reported.stderr.includes('implementer.toml') && reported.stderr.includes("the project's own"), `a project's own agent should be reported: ${reported.stderr}`);
+check(reported.stderr.includes('lead.toml') && read(own, '.vibe/agents/lead.toml') === 'x = 2\n', "a project's own lead should be left and reported");
 check(read(own, '.vibe/agents/implementer.toml') === 'agent_type = "subagent"\n' && existsSync(join(own, '.vibe/agents/code-reviewer.toml')) && existsSync(join(own, HOOKS)), "the project's own agent should be left, and the rest written");
 writeFileSync(join(own, CONFIG), config());
 check(sync(own).status === 0 && existsSync(join(own, '.vibe/agents/implementer.toml')) && !existsSync(join(own, '.vibe/agents/code-reviewer.toml'))
-  && existsSync(join(own, '.vibe/agents/mine.toml')), "no longer listed: the kit's agents go, the project's stay");
+  && existsSync(join(own, '.vibe/agents/mine.toml')) && existsSync(join(own, '.vibe/agents/lead.toml')), "no longer listed: the kit's agents go, the project's stay");
 
 // Code that cannot load, and a config that cannot be read.
+recordMain('s', 'default'); // the records were removed above
 const broken = opted('broken');
 sync(broken);
 writeFileSync(join(broken, CONFIG), '{');

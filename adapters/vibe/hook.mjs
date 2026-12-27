@@ -6,12 +6,13 @@
 // timeout or a missing `node` is blocked by `strict = true` in .vibe/hooks.toml: without it Vibe only warns.
 //
 // Vibe runs these hooks only for a session started in the project's root folder, and only when that folder is trusted.
-// Otherwise it runs none, and nothing a project holds can refuse that. Also past them: a hook of the user's or of a plugin
-// that runs after these and rewrites the input, and an MCP, connector or client tool in the main session.
+// Otherwise it runs none, and nothing a project holds can refuse that (the project's agent files are not loaded there
+// either, so its lead cannot be started unguarded). Also past them: a hook of the user's or of a plugin that runs after
+// these and rewrites the input, and an MCP, connector or client tool in a main session that does not run the lead.
 import { existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { roleOf } from './role.mjs';
+import { mainAgent, roleOf } from './role.mjs';
 
 const WINDOWS = process.platform === 'win32';
 const words = (text) => new Set(text.split(/\s+/).filter(Boolean));
@@ -46,6 +47,35 @@ const NEVER = {
 
 const isObject = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 const text = (v) => typeof v === 'string' && v !== '';
+
+// The main session that runs the `lead` agent has what Claude Code's lead has (../claude/roles.mjs): the shell, reading,
+// the session's own notes and the kit's agents. No file tool, no web, no tool that is not Vibe's. A hook holds it to
+// that, not its agent file: what that file denies, Vibe denies its subagents too.
+/** What the lead may call, the shell tools included, which the rules judge as any other call. */
+const LEAD = words(`file_system.bash file_system.read_file skill.read process.start process.output process.list process.stop
+  agents.list_configs agents.list agents.spawn agents.send_message agents.interrupt self.wait self.sleep
+  vibe.todo vibe.unified_harness_scratchpad vibe.get_goal vibe.compact_context`);
+/** The agent types it may start: a child without one gets the lead's instructions, and no role. */
+const LEAD_STARTS = words('implementer code-reviewer consistency-reviewer explore');
+
+/**
+ * Why the lead's limits refuse this call of the main session, or null. A main session that no record names has them too:
+ * it may be the lead, and guard-role.mjs records every session before its turn.
+ */
+function beyondLead(input) {
+  const agent = mainAgent(input);
+  if (agent !== null && agent !== 'lead') return null;
+  const { tool_name: tool, tool_input: args } = input;
+  let why = null;
+  if (tool === 'agents.spawn') {
+    if (!LEAD_STARTS.has(args.config_name)) why = `it starts only the agents ${[...LEAD_STARTS].join(', ')}, by "config_name"`;
+  } else if (!LEAD.has(tool)) {
+    why = tool === 'file_system.write_file' || tool === 'file_system.edit' ? 'the lead writes no file: the implementer does' : `${tool} is not one of the lead's tools`;
+  }
+  if (!why) return null;
+  return agent === 'lead' ? `Blocked for the lead: ${why}.`
+    : `Blocked: no record says which agent this session runs, so it has the lead's limits: ${why}. The agent-kit-guard-role hook records it before each turn: send a new message. If this stays, it is a fault of the agent kit: tell the user.`;
+}
 
 /** Whether this session runs on Vibe's experimental ("target") runtime, as far as the hook can tell. */
 function experimental(input) {
@@ -86,6 +116,14 @@ function shells() {
  * for the main session, else the subagent's role or 'unknown' (role.mjs).
  */
 function classify(input) {
+  const call = sort(input);
+  // Only an explicit null is the main session.
+  const beyond = !call.refused && input.parent_session_id === null ? beyondLead(input) : null;
+  return beyond ? { refused: beyond } : call;
+}
+
+/** classify, but for the lead's limits. */
+function sort(input) {
   if (!isObject(input) || input.hook_event_name !== 'pre_tool') throw new Error('not the input of a pre_tool hook');
   const { tool_name: tool, tool_input: args, cwd } = input;
   if (!text(tool) || !isObject(args) || !text(cwd)) throw new Error('the input lacks tool_name, tool_input or cwd');
