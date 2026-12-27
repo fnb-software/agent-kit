@@ -27,6 +27,7 @@ const VALUES = {
   resume: 'A resumed session gets the same first turn again: do steps 1 to 3, then go on with the tasks already chosen without asking again.',
   delegate: 'Delegate to `implementer`, in a worktree of its own and in the background.',
   watch: core('roles/lead-watch.md').trimEnd(),
+  guardCheck: '',
   guardFiles: 'instructions or `{{toolDir}}`', guardPaths: '{{toolDir}}',
 };
 const ROLES = [

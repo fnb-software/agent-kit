@@ -476,6 +476,11 @@ for (const needed of ['git commit --dry-run', '.agent-kit-guard-check', 'git wor
 for (const claude of ['SendMessage', 'run_in_background', 'initialPrompt', 'isolation:', 'claude --version', 'Monitor', 'requiredMinimumVersion', 'In Claude Code\n', 'until ME=']) {
   check(!led?.includes(claude), `the Vibe lead should have nothing of Claude Code's alone: ${claude}`);
 }
+// The guards are tried first: in "On start", ahead of its steps, and again in a resumed session.
+const onStart = led?.split('\n## On start\n')[1]?.split('\n## ')[0] ?? '';
+check(onStart.startsWith('\n**First, check that the guards run.**') && onStart.indexOf('.agent-kit-guard-check') < onStart.indexOf('\n1. ') && onStart.includes('check the guards as above, do steps 1 to 3'),
+  `the Vibe lead should try its guards first: ${onStart.slice(0, 200)}`);
+check(led?.split('git commit --dry-run').length === 2 && led.includes('ask_user_question'), 'the trial is told once, and the question tool is named as refused');
 // The same text as Claude Code's lead where no tool words it for itself.
 const theirLead = read(project, '.claude/agents/lead.md');
 for (const heading of ['## Loop, for each change', '## Labels', '## New issues', '## Review record', '## Report']) {

@@ -147,6 +147,7 @@ Its text is the Claude Code lead's, with Vibe's own ways for what differs:
 
 - It creates a `git worktree` for each change, under `.claude/worktrees/`, and names it in the implementer's brief.
 - It watches for your comments with a background process (`node .claude/agent-kit/adapters/vibe/watch.mjs`, which only reads GitHub with `gh`) and waits with Vibe's `wait`, up to an hour at a time. What you type while it waits is passed into the wait; while it works, it is queued until the next wait (or press Enter on the empty prompt to steer it in at once). If you end its turn (Esc), nothing wakes it: send a message. It needs background processes and subagents, both on by default in Vibe.
+- Vibe's approval prompts hold the loop. Under its default policy, `accept-edits`, only file edits run without asking: a shell command that is not on an allowlist of yours or Vibe's, starting the watch among them, waits for your answer, with no time limit unless you set `approval_timeout_seconds`, and your comments go unread meanwhile. What to allow, or which policy to start the lead with (`--approval-policy`; `smart-approve` denies an unanswered prompt after 300 seconds, `auto-approve` does not ask), is your choice.
 - Nothing starts a resumed session by itself: `vibe --agent lead --continue`, then a message.
 - It runs on `mistral-5-0-nano`, as do the implementer and the reviewers. So every change needs your review: the Vibe lead merges only on your `merge`.
 
