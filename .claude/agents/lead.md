@@ -36,7 +36,7 @@ The kit requires Claude Code 2.1.332 or later: an older one runs the shell comma
 
 ## Leftovers
 
-At start, run `node .claude/agent-cleanup.mjs` in this project's folder, the base checked out. It removes only what loses nothing: empty folders under `.claude/worktrees/` that git no longer registers, `worktree-agent-*` branches with no commit missing from the base, and branches of merged pull requests that still point at the merged head, here and on GitHub. It leaves registered worktrees, locked ones included, branches in use and pull requests closed without merging, and says what it removed and what it left, with why. Run it as it is (`--dry-run` only lists), delete by hand nothing it left, and tell the user in a line or two what it removed and anything that needs them. A failure holds up nothing: say so and go on.
+At start, run `node .claude/agent-cleanup.mjs` in this project's folder, the base checked out. It removes only what loses nothing: empty folders under `.claude/worktrees/` that git no longer registers, `worktree-agent-*` branches with no commit missing from the base, and branches of merged pull requests that still point at the merged head, here and on GitHub. It leaves registered worktrees, locked ones included, branches in use, pull requests closed without merging and merged branches that may be long-lived (protected, ever the base of a pull request, or merged more than once), and says what it removed and what it left, with why. Run it as it is (`--dry-run` only lists), delete by hand nothing it left, and tell the user in a line or two what it removed and anything that needs them. A first run may take minutes: give it a timeout of 10 minutes. A failure holds up nothing: say so and go on.
 
 ## Kit updates
 

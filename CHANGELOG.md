@@ -7,6 +7,7 @@ To take any update: install `#main` by default, or `#v<version>` for a tagged up
 ## 0.14.0
 
 - The `lead` (or the main session without one) now runs `node .claude/agent-cleanup.mjs` when its session starts. It **deletes**: empty folders under `.claude/worktrees/` that git no longer registers, `worktree-agent-*` branches with no commit missing from the base, and branches of merged pull requests still at the merged head, locally and on GitHub. The first run may delete many: `--dry-run` lists them first.
+- It leaves a merged branch that GitHub protects or has rules on, that has been the base of a pull request, or that was merged from more than once. **Protect on GitHub any other long-lived branch** that a pull request has merged: it cannot be told from a task branch.
 - On GitHub it deletes as the app, with `git push --force-with-lease` on the exact commit, so that a branch that moved stays.
 - A new guard rule: subagents may run the script only with `--dry-run`.
 - Commit `.claude/agent-cleanup.mjs` with the rest of what `sync` writes. The script needs `gh` and a GitHub `origin` to delete branches; without them it only removes the empty folders.

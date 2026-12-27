@@ -44,11 +44,14 @@ try {
     dryRun: args.length > 0,
     ...origin(PROJECT),
     gh: (words) => run('gh', words).stdout,
-    push: (branch, sha) => {
-      const { stderr } = run(process.execPath, [resolve(PROJECT, '.claude', 'agent-gh.mjs'), 'git', '-C', PROJECT, 'push', '--no-follow-tags',
-        `--force-with-lease=refs/heads/${branch}:${sha}`, 'origin', `:refs/heads/${branch}`]);
+    push: (words) => {
+      // A project's pre-push hook runs here, once for all the branches of a push. A refused ref is told apart by the output.
+      const done = spawnSync(process.execPath, [resolve(PROJECT, '.claude', 'agent-gh.mjs'), 'git', '-C', PROJECT, 'push', ...words],
+        { encoding: 'utf8', timeout: 480_000, maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } });
+      const stderr = done.stderr || done.error?.message || '';
       // What the wrapper says of itself, such as that it used the user's account.
       for (const line of stderr.split(/\r?\n/).filter((l) => l.startsWith('agent-gh:'))) console.log(line);
+      return { stdout: done.stdout ?? '', stderr: stderr.split(/\r?\n/).filter((l) => !l.startsWith('agent-gh:')).join('\n') };
     },
     say: (line) => console.log(line),
   });

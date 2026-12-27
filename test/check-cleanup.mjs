@@ -72,13 +72,22 @@ function scene(name, { project, full = false } = {}) {
   return { dir, origin, trees, at, lists };
 }
 
-const answers = (lists) => (args) => JSON.stringify(args[0] === 'repo' ? lists.repo : lists[args[args.indexOf('--state') + 1]]);
+// Also given to the installed script's stand-in below, so it uses nothing from outside itself.
+function answer(lists, args) {
+  if (args[0] === 'repo') return JSON.stringify(lists.repo);
+  if (args[0] === 'api') return args[1].includes('protected=true') ? (lists.guarded ?? []).join('\n') : JSON.stringify(lists.rules?.[decodeURIComponent(args[1].split('/').pop())] ?? []);
+  if (args.includes('--base')) return JSON.stringify((lists.bases ?? []).includes(args[args.indexOf('--base') + 1]) ? [{ number: 1 }] : []);
+  return JSON.stringify(lists[args[args.indexOf('--state') + 1]]);
+}
+const answers = (lists) => (args) => answer(lists, args);
+/** `git push` as the clean-up asks for it. */
+const pushFrom = (dir) => (args) => spawnSync('git', ['-C', dir, 'push', ...args], { encoding: 'utf8' });
 /** Runs the clean-up in a scene; returns what it said. */
 function clean({ dir, lists }, options = {}) {
   const said = [];
   cleanup({
     root: dir, cwd: dir, dryRun: false, repo: 'owner/repo', gh: answers(lists),
-    push: (branch, commit) => git(dir, 'push', '-q', `--force-with-lease=refs/heads/${branch}:${commit}`, 'origin', `:refs/heads/${branch}`),
+    push: pushFrom(dir),
     say: (line) => said.push(line), ...options,
   });
   return said.join('\n');
@@ -182,13 +191,40 @@ check(branches(other.dir).includes('done') && branches(other.origin).includes('d
 git(other.dir, 'rebase', '--abort');
 git(other.dir, 'switch', '-q', 'main');
 // origin moved the branch after it was listed: the lease refuses the deletion.
+// The other branch of the same push goes all the same.
+git(other.dir, 'push', '-q', 'origin', 'closed:refs/heads/also');
+other.lists.merged.push({ number: 9, headRefName: 'also', headRefOid: other.at.closed, isCrossRepository: false });
 const refused = clean(other, {
-  push: (branch, commit) => {
-    git(other.origin, 'update-ref', `refs/heads/${branch}`, other.at.closed);
-    git(other.dir, 'push', '-q', `--force-with-lease=refs/heads/${branch}:${commit}`, 'origin', `:refs/heads/${branch}`);
+  push: (args) => {
+    git(other.origin, 'update-ref', 'refs/heads/done', other.at.closed);
+    return pushFrom(other.dir)(args);
   },
 });
-check(branches(other.origin).includes('done') && refused.includes('left: branch done on origin') && refused.includes('origin refused'), `a branch that moved on origin should stay: ${refused}`);
+check(branches(other.origin).includes('done') && /left: branch done on origin .*origin refused: .*stale info/.test(refused), `a branch that moved on origin should stay, with the reason: ${refused}`);
+check(!branches(other.origin).includes('also') && refused.includes('removed: branch also on origin'), `the rest of the push should go through: ${refused}`);
+
+// ---- A merged branch that may be long-lived -----------------------------------------------------------------------
+const long = scene('long');
+const kept = (lists, gh) => clean(long, { gh: gh ?? answers({ ...long.lists, ...lists }) });
+const failing = (part) => (args) => { if (args.join(' ').includes(part)) throw new Error('boom'); return answers(long.lists)(args); };
+for (const [why, got, expected] of [
+  ['protected', kept({ guarded: ['done'] }), 'GitHub protects it'],
+  ['under rules', kept({ rules: { done: [{ type: 'deletion' }] } }), 'GitHub has rules on it'],
+  ['once a base', kept({ bases: ['done'] }), 'has been the base of a pull request'],
+  ['merged twice', kept({ merged: [...long.lists.merged, { ...long.lists.merged[0], number: 8, headRefOid: long.at.closed }] }), 'more than one pull request was merged'],
+  ['its bases unread', kept({}, failing('--base')), 'could not be told'],
+  ['its rules unread', kept({}, failing('rules/branches')), 'could not be told'],
+  ['the protected list unread', kept({}, failing('protected=true')), 'GitHub could not be read'],
+]) {
+  check(untouched(long) && got.includes(expected), `${why}: the branch should stay, here and on origin: ${got}`);
+}
+// A repository whose plan has no rulesets has none.
+clean(long, { gh: (args) => { if (args.join(' ').includes('rules/branches')) throw new Error('Upgrade to GitHub Pro or make this repository public (HTTP 403)'); return answers(long.lists)(args); } });
+check(!branches(long.dir).includes('done') && !branches(long.origin).includes('done'), 'without rulesets in the plan, the merged branch should go');
+// A push that fails as a whole says why, past the address git prints first.
+const hooked = scene('hooked');
+const whole = clean(hooked, { push: () => ({ stdout: '', stderr: 'To https://github.com/owner/repo.git\nerror: failed to push some refs\n' }) });
+check(whole.includes('origin refused: error: failed to push some refs'), `a failed push should give its reason: ${whole}`);
 
 // ---- The installed script -----------------------------------------------------------------------------------------
 const project = fixture();
@@ -198,13 +234,11 @@ const script = join(project, '.claude', 'agent-cleanup.mjs');
 const lists = join(root, 'lists.json');
 writeFileSync(lists, JSON.stringify(installed.lists));
 // In node only: `gh` is answered from the file, and origin's address reads as a GitHub one, while git itself pushes to the local one.
-writeFileSync(join(root, 'fake.cjs'), `const childProcess = require('node:child_process');
+writeFileSync(join(root, 'fake.cjs'), `${answer}
+const childProcess = require('node:child_process');
 const real = childProcess.spawnSync;
 childProcess.spawnSync = (program, args, options) => {
-  if (program === 'gh') {
-    const lists = JSON.parse(require('node:fs').readFileSync(process.env.LISTS, 'utf8'));
-    return { status: 0, stdout: JSON.stringify(args[0] === 'repo' ? lists.repo : lists[args[args.indexOf('--state') + 1]]), stderr: '' };
-  }
+  if (program === 'gh') return { status: 0, stdout: answer(JSON.parse(require('node:fs').readFileSync(process.env.LISTS, 'utf8')), args), stderr: '' };
   if (program === 'git' && args.includes('get-url')) return { status: 0, stdout: 'https://github.com/owner/repo.git\\n', stderr: '' };
   return real(program, args, options);
 };
