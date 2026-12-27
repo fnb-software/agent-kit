@@ -3,7 +3,7 @@
 // shells it runs them in. And what `sync` writes, keeps and takes away.
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -394,6 +394,7 @@ for (const tool of beyond) {
 }
 check((await spawns(here('lead', null), undefined)) === null, 'another main session may start a generic agent');
 const loop = ['git worktree add .claude/worktrees/three -b three', 'node .claude/agent-kit/adapters/vibe/watch.mjs o/r 1970-01-01T00:00:00Z 0',
+  'node .claude/agent-kit/adapters/vibe/worktree-files.mjs .claude/worktrees/three',
   'git fetch', `${gh} gh pr merge 1 --squash`, `${gh} git commit -m x`, 'node .claude/agent-cleanup.mjs'];
 for (const command of loop) check((await sh(chief, command)) === null, `the lead's command should run: ${command} ${await sh(chief, command)}`);
 check((await as(chief, 'process.start', { command: loop[1] })) === null, 'the lead may start the watch');
@@ -517,6 +518,45 @@ rmSync(join(broken, '.claude/agent-kit'), { recursive: true });
 for (const name of [...NAMES, 'guard-role']) {
   const done = spawnSync(process.execPath, [join(broken, `.vibe/hooks/agent-kit-${name}.mjs`)], { encoding: 'utf8', input: input('file_system.read_file', {}) });
   check(done.status === 2 && done.stderr.includes('could not load'), `${name}: missing code should block: ${done.status} ${done.stderr}`);
+}
+
+// ---- Local files for a worktree ----------------------------------------------------------------------------------
+
+const SCRIPT = '.claude/agent-kit/adapters/vibe/worktree-files.mjs';
+check(existsSync(join(project, SCRIPT)), 'sync should install the script that copies local files');
+const source = folder('include', {
+  '.gitignore': '.env\ncache/\nnode_modules/\ndata/\nsecret/\n*.local\nlink\n.claude/\n',
+  // The line of spaces would match every "folder/" git is asked about.
+  '.worktreeinclude': '  \n.ENV\n*.local\ndata/\n!data/skip.csv\nlink/\nsecret/k*.json\n**/CACHE/*.bin\nplain.txt\ntracked.txt\n',
+  [SCRIPT]: read(project, SCRIPT),
+  'tracked.txt': 'committed', 'kept.local': 'committed',
+});
+const inSource = (...args) => spawnSync('git', ['-C', source, '-c', 'user.name=c', '-c', 'user.email=c@example.com', '-c', 'commit.gpgsign=false', ...args], { encoding: 'utf8' });
+inSource('init', '-q');
+inSource('add', '.gitignore', '.worktreeinclude', 'tracked.txt');
+inSource('add', '-f', 'kept.local');
+inSource('commit', '-qm', 'start');
+folder('include', {
+  'kept.local': 'changed', 'tracked.txt': 'changed', 'plain.txt': 'not ignored', '.env': 'env', 'sub/.env': 'env', 'there.local': 'main',
+  'node_modules/p/.env': 'dependency', 'cache/a.bin': 'named after **/', 'data/a.csv': 'a', 'data/skip.csv': 'skip', 'secret/key.json': '{}', 'secret/other.txt': 'other',
+  '.claude/worktrees/old/.env': 'another tree',
+});
+folder('outside', { 'o.local': 'outside' });
+symlinkSync(join(root, 'outside'), join(source, 'link'), 'junction');
+inSource('worktree', 'add', '-q', '-b', 'side', '.claude/worktrees/side');
+const side = join(source, '.claude/worktrees/side');
+writeFileSync(join(side, 'there.local'), 'worktree');
+const copy = (to) => spawnSync(process.execPath, [join(source, SCRIPT), to], { encoding: 'utf8', cwd: source });
+const copied = copy('.claude/worktrees/side');
+const got = Object.keys(snapshot(side)).filter((f) => f !== '.git').sort().join(' ');
+// data/skip.csv: as in .gitignore, nothing under an excluded folder is taken back.
+check(copied.status === 0 && got === '.env .gitignore .worktreeinclude cache/a.bin data/a.csv data/skip.csv kept.local secret/key.json sub/.env there.local tracked.txt',
+  `the listed local files should be copied, and no other: ${got} ${copied.stdout}${copied.stderr}`);
+check(read(side, 'kept.local') === 'committed' && read(side, 'tracked.txt') === 'committed' && read(side, 'there.local') === 'worktree'
+  && read(side, '.env') === 'env', 'a file already in the worktree should be left as it is');
+for (const to of ['.', '../outside']) {
+  const refused = copy(to);
+  check(refused.status === 1 && refused.stderr.includes('not a linked worktree'), `only a linked worktree takes the copies, not ${to}: ${refused.stdout}${refused.stderr}`);
 }
 
 // ---- sync --------------------------------------------------------------------------------------------------------

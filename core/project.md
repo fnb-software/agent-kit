@@ -20,6 +20,8 @@ The command the lead runs on a finished pull request, and which changes need it.
 
 What else a change must bring with it (documents, generated files, screenshots and their sizes and folder), and how to run the app on a port of one's own.
 
+An agent's worktree holds committed files only. List the gitignored ones it needs, such as env files and local data, in `.worktreeinclude` at the project's root: `.gitignore` syntax, copied into each new worktree.
+
 ## Correctness review
 
 What `code-reviewer` looks for beyond the brief, bugs, missing checks and needless complexity.

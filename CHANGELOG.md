@@ -4,6 +4,12 @@ For a project deciding whether to update: what changes for it and what it has to
 
 To take any update: install `#main` by default, or `#v<version>` for a tagged update when that tag exists; then run `npx --no agent-kit sync`, review the diff and commit what it wrote. A `lead` session started before keeps the old instructions.
 
+## 0.15.0
+
+- Agent worktrees can have your gitignored env files and local data: **list them in a `.worktreeinclude` file** at the project's root (`.gitignore` syntax, only gitignored files are copied) and commit it. Without one, nothing changes. Claude Code copies them by itself; see "Local files in agent worktrees" in the README.
+- With Vibe: the `lead` now runs `node .claude/agent-kit/adapters/vibe/worktree-files.mjs <worktree>` after `git worktree add`. It copies the listed files into that worktree, never over a file, and nothing from outside the repository. No guard rule changes, but it is a new command that writes files, which Vibe may ask you to approve.
+- The project file is yours and is not rewritten: you may note the list under "Implementing" there.
+
 ## 0.14.0
 
 - The `lead` (or the main session without one) now runs `node .claude/agent-cleanup.mjs` when its session starts. It **deletes**: empty folders under `.claude/worktrees/` that git no longer registers, `worktree-agent-*` branches with no commit missing from the base, and branches of merged pull requests still at the merged head, locally and on GitHub. The first run may delete many: `--dry-run` lists them first.
