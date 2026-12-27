@@ -23,7 +23,7 @@ To take any update: install the tag, run `npx --no agent-kit sync`, review the d
 ## 0.8.0
 
 - With Vibe: `sync` adds the `implementer` and the two reviewers as Vibe agents and a fourth hook, which records each session's agent in `~/.agent-kit/vibe-sessions/`. These three subagents get the rights of their Claude Code namesakes, where every Vibe subagent only read git and `gh` before. A subagent without a role, or a forked or rewound session, can no longer use `write_file` or `edit`.
-- The shared rules gain one exception, for Vibe's reviewers only: they may run on the model that wrote the change, and every change they review needs your review.
+- The shared rules gain one exception, for Vibe's reviewers only: only while your plan serves no second model in Vibe, they may run on the model that wrote the change, and every change they review needs your review. On a plan that serves one, their verdicts do not count as the required review: the change is reviewed in Claude Code.
 - Without Vibe, nothing to do.
 
 ## 0.7.0
@@ -34,7 +34,9 @@ To take any update: install the tag, run `npx --no agent-kit sync`, review the d
 ## 0.6.0
 
 - A project may also run the three guards in Mistral Vibe: add `"tools": ["vibe"]` to `.claude/agent-kit.json`. A kit older than 0.6.0 refuses that key.
-- Without it, `sync` writes for Claude Code only. Nothing to do.
+- The Vibe guards run only when Vibe is started in the project's root folder and that folder is trusted: otherwise there are none.
+- For every project, with or without the key: the shared rules now also cover any other agent tool it uses. A change to that tool's hooks or settings takes two reviewers, and a change in its folder needs your review.
+- Without the key, `sync` writes for Claude Code only. Nothing to do.
 
 ## 0.5.0
 
