@@ -394,7 +394,9 @@ const loop = ['git worktree add .claude/worktrees/three -b three', 'node .claude
 for (const command of loop) check((await sh(chief, command)) === null, `the lead's command should run: ${command} ${await sh(chief, command)}`);
 check((await as(chief, 'process.start', { command: loop[1] })) === null, 'the lead may start the watch');
 // What its instructions try first, to see that the guards run.
-check((await sh(chief, 'git commit --dry-run'))?.includes('agent-gh.mjs'), 'the trial commit of the lead should be refused');
+// Both refusals start with "Blocked", the only answer the lead takes for a guard's.
+const tried = await sh(chief, 'git commit --dry-run');
+check(tried?.startsWith('Blocked') && tried.includes('agent-gh.mjs'), `the trial commit of the lead should be refused: ${tried}`);
 
 // Its agents have the rights of their roles, not its limits.
 for (const [id, role] of [['child-li', 'implementer'], ['child-lr', 'code-reviewer'], ['child-lx', 'explore'], ['child-lg', 'lead']]) await turn(id, role, 'boss');
@@ -480,6 +482,9 @@ for (const claude of ['SendMessage', 'run_in_background', 'initialPrompt', 'isol
 const onStart = led?.split('\n## On start\n')[1]?.split('\n## ')[0] ?? '';
 check(onStart.startsWith('\n**First, check that the guards run.**') && onStart.indexOf('.agent-kit-guard-check') < onStart.indexOf('\n1. ') && onStart.includes('check the guards as above, do steps 1 to 3'),
   `the Vibe lead should try its guards first: ${onStart.slice(0, 200)}`);
+for (const needed of ['these two and no others', 'Make call 2 whatever call 1 answers', 'only if the answer starts with `Blocked`', 'Unless **both** answers start with `Blocked`', 'Call no more tools']) {
+  check(onStart.includes(needed), `the Vibe lead's check should say: ${needed}`);
+}
 check(led?.split('git commit --dry-run').length === 2 && led.includes('ask_user_question'), 'the trial is told once, and the question tool is named as refused');
 // The same text as Claude Code's lead where no tool words it for itself.
 const theirLead = read(project, '.claude/agents/lead.md');
