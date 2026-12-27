@@ -2,12 +2,12 @@
 
 For a project deciding whether to update: what changes for it and what it has to do. Newest first. Notes start after 0.4.1.
 
-To take any update: install the tag, run `npx --no agent-kit sync`, review the diff and commit what it wrote. A `lead` session started before keeps the old instructions.
+To take any update: install `#main` by default, or `#v<version>` for a tagged update when that tag exists; then run `npx --no agent-kit sync`, review the diff and commit what it wrote. A `lead` session started before keeps the old instructions.
 
 ## 0.13.0
 
-- The setup now installs `#main` because no release tag for the current version exists. Once `v0.13.0` is published, replace `#main` with `#v0.13.0`.
-- A fresh project installs `#main` and runs `npx --no agent-kit sync`; no tag or publishing step is needed.
+- Setup and manual updates now default to `#main`, including for an untagged target; tagged updates remain supported as `#v<version>` when a tag is published, so the README ref need not change on each release.
+- A fresh or existing project installs `#main`, runs `npx --no agent-kit sync`, reviews the diff and commits what it wrote. Automatic update offers remain tag-based; untagged updates are manual.
 
 ## 0.12.0
 
