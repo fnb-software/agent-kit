@@ -19,7 +19,7 @@ A shared agent workflow that other projects install from git and sync into thems
 - The texts in `core/` are permission rules: dropping or softening one is loosening a guard.
 - A file the installed code needs is listed in `FILES` in `adapters/claude/sync.mjs`, or, when only the Vibe adapter needs it, in `VIBE_FILES` in `adapters/vibe/sync.mjs`. Imports between those files are relative: the folders are copied as they are.
 - No dependencies. Node 20 or later.
-- Every change that reaches a project raises `version` in `package.json`; projects install a tag, `v<version>`.
+- Every change that reaches a project raises `version` in `package.json`; projects install a tag, `v<version>`. The same change adds its lines to `CHANGELOG.md`, under that version, newest first and short: what changes for a project and what it has to do. The lead of a project shows them when it offers the update.
 - After changing what `sync` writes from (`core/`, `adapters/`, `version` in `package.json`), run `node bin/agent-kit.mjs sync .` and commit `.claude/` with the change: `npm test` fails while they differ. A session here runs the guards of the copy in the folder it was started in, so a synced change to them is in force there before its review.
 - Changes reach `main` through a pull request. Never commit or push to it directly, never force-push.
 

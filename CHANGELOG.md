@@ -1,0 +1,45 @@
+# Changelog
+
+For a project deciding whether to update: what changes for it and what it has to do. Newest first. Notes start after 0.4.1.
+
+To take any update: install the tag, run `npx --no agent-kit sync`, review the diff and commit what it wrote. A `lead` session started before keeps the old instructions.
+
+## 0.11.0
+
+- The `lead` shows these notes when it offers an update (from the update after this one: the offer is made by the version you already have).
+- Nothing to do.
+
+## 0.10.0
+
+- With `"tools": ["vibe"]`: `sync` also writes a Mistral Vibe `lead` (`.vibe/agents/lead.toml`). It has not been run live as a whole loop.
+- With Vibe: its main `lead` session is limited by a hook (no `write_file` or `edit`, no web, MCP or connector tools, only the kit's subagents and `explore`). So is a main session that no role record names, and any agent of yours named `lead`.
+- Without Vibe, nothing to do.
+
+## 0.9.0
+
+- A CI run on the pull request's head commit may stand in for the `lead`'s full check. This loosens a rule, and only where your project file asks for it.
+- To use it, name the workflow and every job that has to pass under "Full check" in `.claude/rules/agent-kit-project.md`. Otherwise nothing to do.
+
+## 0.8.0
+
+- With Vibe: `sync` adds the `implementer` and the two reviewers as Vibe agents and a fourth hook, which records each session's agent in `~/.agent-kit/vibe-sessions/`. These three subagents get the rights of their Claude Code namesakes, where every Vibe subagent only read git and `gh` before. A subagent without a role, or a forked or rewound session, can no longer use `write_file` or `edit`.
+- The shared rules gain one exception, for Vibe's reviewers only: only while your plan serves no second model in Vibe, they may run on the model that wrote the change, and every change they review needs your review. On a plan that serves one, their verdicts do not count as the required review: the change is reviewed in Claude Code.
+- Without Vibe, nothing to do.
+
+## 0.7.0
+
+- Every `queued` or `backlog` issue carries one severity label (`🔴 blocking`, `🟠 major`, `🟡 minor`). At start, the `lead` adds the missing ones to your open issues, and creates the labels.
+- Nothing to do.
+
+## 0.6.0
+
+- A project may also run the three guards in Mistral Vibe: add `"tools": ["vibe"]` to `.claude/agent-kit.json`. A kit older than 0.6.0 refuses that key.
+- The Vibe guards run only when Vibe is started in the project's root folder and that folder is trusted: otherwise there are none.
+- For every project, with or without the key: the shared rules now also cover any other agent tool it uses. A change to that tool's hooks or settings takes two reviewers, and a change in its folder needs your review.
+- Without the key, `sync` writes for Claude Code only. Nothing to do.
+
+## 0.5.0
+
+- **Claude Code 2.1.332 or later is required**, for everyone who works in the project: have them update. An older one leaves the shell commands embedded in skills unguarded.
+- The guards now also judge those commands, so one that they would refuse in a tool call no longer runs.
+- `sync` adds `PreSkillShellCommand` entries to `.claude/settings.json`. It stops, writing nothing, if yours has that key in another shape than a list of `{ matcher, hooks }`.
