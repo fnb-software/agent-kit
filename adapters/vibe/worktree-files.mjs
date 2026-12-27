@@ -4,21 +4,22 @@
 // Installed at .claude/agent-kit/adapters/vibe/. It copies from the repository's working tree that this kit is installed
 // in, into a linked worktree of that repository, and never over a file that is there.
 //
-// Which files: Claude Code's documentation says .gitignore syntax, and only files that are also gitignored. The rest was
-// seen in Claude Code 2.1.358, and is done here too:
-// - a directory that is ignored as a whole is looked into only when a pattern reaches it (`reaches`), so that `.env`
-//   does not dig through node_modules/;
+// Which files: Claude Code's documentation says .gitignore syntax, only files that are also gitignored, and when a
+// pattern starting with `**/` reaches into a directory that is ignored as a whole. The rest was seen in Claude Code
+// 2.1.358, and is done here too:
+// - such a directory is looked into for another pattern only when it matches it or the path it starts with leads there
+//   (`reaches`), so that `.env` does not dig through node_modules/;
 // - the patterns, and the name after `**/`, are matched without regard to case; the path a pattern starts with is not.
-// Stricter than Claude Code: nothing under .claude/worktrees/ or another worktree is copied, and nothing that a link or a
-// junction takes outside the repository.
+// Stricter than Claude Code: nothing under .claude/worktrees/ or another worktree is copied, nothing that a link or a
+// junction takes outside the repository, and nothing the worktree's own branch does not ignore.
 import { execFileSync } from 'node:child_process';
-import { constants, copyFileSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { constants, copyFileSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const LIST = '.worktreeinclude';
-const SHOWN = 40; // copied files named in the output
+const SHOWN = 40; // files named in the output, of each kind
 const IGNORED = ['ls-files', '-z', '--others', '--ignored', '--exclude-standard'];
 
 function git(dir, args, input) {
@@ -108,7 +109,12 @@ function direct(root, path) {
   return true;
 }
 
-/** `{ copied, left }`: the files copied from the tree of `from` into the worktree `to`, and why any other was left. */
+/** Those of these paths that the worktree's own ignore rules cover: its branch may have others than the main tree, and a
+ * copy it does not ignore could be committed there. */
+const ignoredIn = (tree, paths) => new Set(paths.length ? fields(git(tree, ['check-ignore', '--no-index', '-z', '--stdin'], paths.map((p) => `${p}\0`).join(''))) : []);
+
+/** `{ copied, left, failed }`: the files copied from the tree of `from` into the worktree `to`, why any other was left, and
+ * those that an error kept from being copied. */
 function copyLocal(from, to) {
   const source = git(from, ['rev-parse', '--show-toplevel']).trim();
   const trees = git(source, ['worktree', 'list', '--porcelain']).split(/\r?\n/).filter((l) => l.startsWith('worktree ')).map((l) => l.slice(9));
@@ -121,7 +127,7 @@ function copyLocal(from, to) {
   try {
     if (!lstatSync(list).isFile()) throw new Error(`${list} is not a regular file`);
   } catch (error) {
-    if (error.code === 'ENOENT') return { copied: [], left: [], none: true };
+    if (error.code === 'ENOENT') return { copied: [], left: [], failed: [], none: true };
     throw error;
   }
   const root = real(source);
@@ -129,36 +135,67 @@ function copyLocal(from, to) {
   const others = [join(root, '.claude', 'worktrees'), ...registered.map((t) => t.at).filter((at) => at !== root && within(at, root))];
   const copied = [];
   const left = [];
-  for (const file of wanted(source, readFileSync(list, 'utf8'))) {
-    const path = join(source, file);
-    try {
-      if (!lstatSync(path).isFile()) { left.push({ file, why: 'it is a link or not a regular file' }); continue; }
-      const whole = real(path);
-      if (!within(whole, root)) { left.push({ file, why: 'a link takes it outside the repository' }); continue; }
-      if (others.some((o) => within(whole, o))) continue;
-      if (!direct(found.tree, file)) { left.push({ file, why: 'its folder in the worktree is a link or a file' }); continue; }
-      const copy = join(found.tree, file);
-      mkdirSync(dirname(copy), { recursive: true });
-      copyFileSync(path, copy, constants.COPYFILE_EXCL);
-      copied.push(file);
-    } catch (error) {
-      left.push({ file, why: error.code === 'EEXIST' ? 'it is there already' : error.message });
+  const failed = [];
+  const attempt = (file, work) => {
+    try { work(); } catch (error) {
+      if (error.code === 'EEXIST') left.push({ file, why: 'it is there already' });
+      else failed.push({ file, why: error.message });
     }
+  };
+  const copy = (file) => {
+    const at = join(found.tree, file);
+    mkdirSync(dirname(at), { recursive: true });
+    copyFileSync(join(source, file), at, constants.COPYFILE_EXCL);
+  };
+  const allowed = [];
+  for (const file of wanted(source, readFileSync(list, 'utf8'))) {
+    attempt(file, () => {
+      const path = join(source, file);
+      if (!lstatSync(path).isFile()) return void left.push({ file, why: 'it is a link or not a regular file' });
+      const whole = real(path);
+      if (!within(whole, root)) return void left.push({ file, why: 'a link takes it outside the repository' });
+      if (others.some((o) => within(whole, o))) return;
+      if (!direct(found.tree, file)) return void left.push({ file, why: 'its folder in the worktree is a link or a file' });
+      allowed.push(file);
+    });
   }
-  return { copied, left, none: false };
+  const unignored = (file) => left.push({ file, why: "the worktree's branch does not ignore it" });
+  // A folder may ignore itself by a .gitignore of its own, which only counts once it is there: those go first, the outer
+  // ones before the inner, and one that is then not ignored is taken back.
+  const rules = (file) => file.split('/').at(-1) === '.gitignore';
+  for (const file of allowed.filter(rules).sort((a, b) => a.split('/').length - b.split('/').length)) {
+    attempt(file, () => {
+      copy(file);
+      if (ignoredIn(found.tree, [file]).has(file)) return void copied.push(file);
+      unlinkSync(join(found.tree, file));
+      unignored(file);
+    });
+  }
+  const rest = allowed.filter((f) => !rules(f));
+  const ignored = ignoredIn(found.tree, rest);
+  for (const file of rest) {
+    if (ignored.has(file)) attempt(file, () => { copy(file); copied.push(file); });
+    else unignored(file);
+  }
+  return { copied, left, failed, none: false };
 }
 
 function main(args) {
   if (args.length !== 1) throw new Error('usage: worktree-files.mjs <worktree>');
   // <project>/, this file being <project>/.claude/agent-kit/adapters/vibe/worktree-files.mjs.
   const project = fileURLToPath(new URL('../../../../', import.meta.url));
-  const { copied, left, none } = copyLocal(project, resolve(args[0]));
+  const { copied, left, failed, none } = copyLocal(project, resolve(args[0]));
   if (none) return console.log(`No ${LIST}: nothing to copy.`);
+  const show = (list, line) => {
+    for (const item of list.slice(0, SHOWN)) console.log(line(item));
+    if (list.length > SHOWN) console.log(`  and ${list.length - SHOWN} more`);
+  };
+  // What went wrong comes first, and fails the command.
+  show(failed, ({ file, why }) => `failed ${file}: ${why}`);
+  if (failed.length) process.exitCode = 1;
   console.log(`${copied.length} local file(s) copied from ${LIST}.`);
-  for (const file of copied.slice(0, SHOWN)) console.log(`  ${file}`);
-  if (copied.length > SHOWN) console.log(`  and ${copied.length - SHOWN} more`);
-  for (const { file, why } of left.slice(0, SHOWN)) console.log(`left ${file}: ${why}`);
-  if (left.length > SHOWN) console.log(`and ${left.length - SHOWN} more left`);
+  show(copied, (file) => `  ${file}`);
+  show(left, ({ file, why }) => `left ${file}: ${why}`);
 }
 
 try { main(process.argv.slice(2)); } catch (error) {

@@ -476,7 +476,7 @@ check(lead.startsWith('# agent-kit: managed.') && lead.includes('\nagent_type = 
 check(!/^(disabled_tools|enabled_tools|\[tools)/m.test(lead.split("instructions = '''")[0]), "the lead's file should deny no tool");
 const [, led] = /\ninstructions = '''\n([\s\S]*)'''\n$/.exec(lead) ?? [];
 check(led && !led.includes("'''") && !/\{\{|\r/.test(lead), 'the lead: instructions, with no placeholder or CR left');
-for (const needed of ['git commit --dry-run', '.agent-kit-guard-check', 'git worktree add', 'node .claude/agent-kit/adapters/vibe/watch.mjs <repo> <since> <seen>',
+for (const needed of ['git commit --dry-run', '.agent-kit-guard-check', 'git worktree add', 'node .claude/agent-kit/adapters/vibe/worktree-files.mjs .claude/worktrees/<short-name>', 'node .claude/agent-kit/adapters/vibe/watch.mjs <repo> <since> <seen>',
   'call `wait`', 'config_name', 'agents.send_message', 'needs a human review', 'vibe --agent lead', 'vibe --version', '.claude/ .vibe/']) {
   check(led?.includes(needed), `the Vibe lead should be told: ${needed}`);
 }
@@ -558,6 +558,27 @@ for (const to of ['.', '../outside']) {
   const refused = copy(to);
   check(refused.status === 1 && refused.stderr.includes('not a linked worktree'), `only a linked worktree takes the copies, not ${to}: ${refused.stdout}${refused.stderr}`);
 }
+// A worktree elsewhere, on a branch that does not ignore .env, with a link where data/ goes. Another one inside the folder,
+// which lost its .git, so that git lists its files. A folder that ignores itself. And a file that cannot be read.
+const old = join(root, 'old-tree');
+inSource('worktree', 'add', '-q', '-b', 'old', old);
+inSource('worktree', 'add', '-q', '-b', 'inner', 'inner');
+rmSync(join(source, 'inner/.git'));
+folder('include', { 'inner/x.local': 'another tree', 'venv/.gitignore': '*', 'venv/x': 'ignored by its folder', '.gitignore': `${read(source, '.gitignore')}inner/\n`, '.worktreeinclude': '.env\n*.local\ndata/\ninner/\nvenv/\n' });
+writeFileSync(join(old, '.gitignore'), 'data\n*.local\n');
+folder('elsewhere');
+symlinkSync(join(root, 'elsewhere'), join(old, 'data'), 'junction');
+const LOCKED = `data:text/javascript,import fs from 'node:fs'; import { syncBuiltinESMExports } from 'node:module'; const copy = fs.copyFileSync;
+  fs.copyFileSync = (from, ...rest) => { if (from.endsWith('there.local')) throw new Error('locked'); return copy(from, ...rest); }; syncBuiltinESMExports();`;
+const partly = spawnSync(process.execPath, ['--import', LOCKED.replace(/\n/g, ''), join(source, SCRIPT), old], { encoding: 'utf8', cwd: source });
+const inOld = Object.keys(snapshot(old)).filter((f) => f !== '.git').sort().join(' ');
+check(inOld === '.gitignore .worktreeinclude kept.local tracked.txt venv/.gitignore venv/x', `only what that branch ignores should be copied: ${inOld} ${partly.stdout}${partly.stderr}`);
+check(partly.stdout.includes("left .env: the worktree's branch does not ignore it"), `what the branch does not ignore should be named: ${partly.stdout}`);
+check(readdirSync(join(root, 'elsewhere')).length === 0 && partly.stdout.includes('left data/a.csv: its folder in the worktree is a link'), `nothing should be written through a link: ${partly.stdout}`);
+check(partly.status === 1 && partly.stdout.startsWith('failed there.local: locked'), `a file that could not be copied should fail the command, named first: ${partly.status} ${partly.stdout}`);
+rmSync(join(source, '.worktreeinclude'));
+const none = copy(old);
+check(none.status === 0 && none.stdout.includes('nothing to copy'), `without a list there is nothing to do: ${none.stdout}${none.stderr}`);
 
 // ---- sync --------------------------------------------------------------------------------------------------------
 
