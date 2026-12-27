@@ -4,6 +4,11 @@ For a project deciding whether to update: what changes for it and what it has to
 
 To take any update: install the tag, run `npx --no agent-kit sync`, review the diff and commit what it wrote. A `lead` session started before keeps the old instructions.
 
+## 0.13.0
+
+- The setup now installs `#main` because no release tag for the current version exists. Once `v0.13.0` is published, replace `#main` with `#v0.13.0`.
+- A fresh project installs `#main` and runs `npx --no agent-kit sync`; no tag or publishing step is needed.
+
 ## 0.12.0
 
 - With Vibe: the `lead`'s check that its guards run takes only an answer starting with `Blocked` for a refusal, and calls no other tool unless both trial calls get one. It is still an instruction, not a barrier.
