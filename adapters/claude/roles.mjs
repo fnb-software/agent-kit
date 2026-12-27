@@ -16,7 +16,7 @@ export function isManaged(file, text) {
 }
 
 const VALUES = {
-  tool: 'Claude Code', vibeTool: 'Mistral Vibe', toolDir: '.claude/', gh: 'node .claude/agent-gh.mjs', workflow: RULES, project: PROJECT,
+  tool: 'Claude Code', vibeTool: 'Mistral Vibe', toolDir: '.claude/', gh: 'node .claude/agent-gh.mjs', cleanup: 'node .claude/agent-cleanup.mjs', workflow: RULES, project: PROJECT,
   config: '.claude/agent-kit.json', leadCommand: 'claude --agent lead',
   // The oldest version with the PreSkillShellCommand hook, which sync.mjs wires the guards on.
   minVersion: '2.1.332', versionCommand: 'claude --version', minVersionSetting: 'requiredMinimumVersion',

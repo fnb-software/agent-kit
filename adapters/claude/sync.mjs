@@ -1,5 +1,5 @@
 // Writes the kit into a project for Claude Code. Managed, rewritten on every run: .claude/agent-kit/ (the code), the
-// hook entry files and .claude/agent-gh.mjs that load it, the guard entries of .claude/settings.json, the shared rules and
+// hook entry files, .claude/agent-gh.mjs and .claude/agent-cleanup.mjs that load it, the guard entries of .claude/settings.json, the shared rules and
 // the agent files (see roles.mjs; one the project wrote itself is left and reported). The project's, never rewritten:
 // .claude/agent-kit.json and the project file (both created when missing) and every other setting.
 // A project that lists "vibe" under "tools" in its config also gets the Vibe adapter (../vibe/sync.mjs).
@@ -13,8 +13,8 @@ import { installed as hasVibe, plan as planVibe, VIBE_FILES } from '../vibe/sync
 import { isManaged, PROJECT, roleFiles } from './roles.mjs';
 
 const KIT = fileURLToPath(new URL('../../', import.meta.url));
-const FILES = ['core/agent-gh.mjs', 'core/browser-rules.mjs', 'core/config.mjs', 'core/git-rules.mjs', 'core/project-rules.mjs',
-  'core/shell.mjs', 'adapters/claude/guard-browser.mjs', 'adapters/claude/guard-git.mjs', 'adapters/claude/guard-project.mjs'];
+const FILES = ['core/agent-cleanup.mjs', 'core/agent-gh.mjs', 'core/browser-rules.mjs', 'core/cleanup.mjs', 'core/config.mjs', 'core/git-rules.mjs',
+  'core/github.mjs', 'core/project-rules.mjs', 'core/shell.mjs', 'adapters/claude/guard-browser.mjs', 'adapters/claude/guard-git.mjs', 'adapters/claude/guard-project.mjs'];
 /** The hook entries of the settings: by event, which tools each guard judges. */
 const HOOKS = {
   PreToolUse: [
@@ -141,7 +141,7 @@ export function sync(target) {
   for (const file of [...FILES, ...(vibe ? VIBE_FILES : [])]) write(join(installed, file), readFileSync(join(KIT, file)));
   write(join(installed, 'version.json'), json({ version }));
   for (const guard of GUARDS) write(join(claude, 'hooks', guard), entry(guard));
-  write(join(claude, 'agent-gh.mjs'), `${MANAGED}import './agent-kit/core/agent-gh.mjs';\n`);
+  for (const script of ['agent-gh.mjs', 'agent-cleanup.mjs']) write(join(claude, script), `${MANAGED}import './agent-kit/core/${script}';\n`);
   if (!isDeepStrictEqual(before, settings)) write(settingsPath, json(settings));
 
   const inVibe = writeVibe();

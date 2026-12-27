@@ -284,6 +284,10 @@ await turn('fork-2', 'default', 'child-i');
 await unknown(here('fork-2', 'child-i'), 'a fork of an implementer');
 await unknown(here('child-i', 'other'), 'a call naming another parent than the record');
 await unknown(here('child-n', 'lead'), 'a child that was never recorded');
+// The clean-up deletes branches: a subagent's only as a dry run.
+for (const who of [impl, here('child-n', 'lead')]) {
+  check((await sh(who, 'node .claude/agent-cleanup.mjs'))?.includes('run by the lead') && (await sh(who, 'node .claude/agent-cleanup.mjs --dry-run')) === null, `a subagent may only dry-run the clean-up: ${await sh(who, 'node .claude/agent-cleanup.mjs')}`);
+}
 check((await sh(here('lead', null), 'node .claude/agent-gh.mjs git commit -m x')) === null && (await writes(here('lead', null), 'a.txt')) === null, 'the main session keeps its rights');
 
 // The records: where they are, who may write them, and what a broken one gives.
@@ -390,7 +394,7 @@ for (const tool of beyond) {
 }
 check((await spawns(here('lead', null), undefined)) === null, 'another main session may start a generic agent');
 const loop = ['git worktree add .claude/worktrees/three -b three', 'node .claude/agent-kit/adapters/vibe/watch.mjs o/r 1970-01-01T00:00:00Z 0',
-  'git fetch', `${gh} gh pr merge 1 --squash`, `${gh} git commit -m x`];
+  'git fetch', `${gh} gh pr merge 1 --squash`, `${gh} git commit -m x`, 'node .claude/agent-cleanup.mjs'];
 for (const command of loop) check((await sh(chief, command)) === null, `the lead's command should run: ${command} ${await sh(chief, command)}`);
 check((await as(chief, 'process.start', { command: loop[1] })) === null, 'the lead may start the watch');
 // What its instructions try first, to see that the guards run.

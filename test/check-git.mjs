@@ -72,6 +72,14 @@ for (const agent of ['Explore', 'code-reviewer', 'consistency-reviewer', 'implem
 }
 add(false, 'implementer', ['npm.cmd run report:pr -- 13', 'node tools\\report\\pr-report.mjs 13'], { tool: 'PowerShell' });
 add(true, null, ['npm run report:pr -- 13'], { cwd: main });
+// The kit's own clean-up deletes branches: a subagent's only as a dry run, whatever the project lists.
+for (const agent of ['Explore', 'code-reviewer', 'consistency-reviewer', 'implementer']) {
+  add(true, agent, ['node .claude/agent-cleanup.mjs --dry-run', 'cat .claude/agent-cleanup.mjs', 'node --check core/agent-cleanup.mjs']);
+  add(false, agent, ['node .claude/agent-cleanup.mjs', `node "${slashed(join(project, '.claude/agent-cleanup.mjs'))}"`, './.claude/agent-cleanup.mjs', 'node core/agent-cleanup.mjs',
+    'timeout 60 node .claude/agent-cleanup.mjs', 'bash -c "node .claude/agent-cleanup.mjs"', 'node .claude/agent-cleanup.mjs && echo --dry-run', 'node .claude/agent-cleanup.mjs "unclosed']);
+}
+add(false, 'implementer', ['node .claude\\agent-cleanup.mjs'], { tool: 'PowerShell' });
+add(true, null, ['node .claude/agent-cleanup.mjs'], { cwd: main });
 
 // Explore and unknown agents write nothing; neither do reviewers, comments apart.
 add(false, 'Explore', [REVIEW, 'git add -A', 'git commit -m x', 'git push -u origin fix-scrum']);

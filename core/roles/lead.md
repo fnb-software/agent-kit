@@ -12,7 +12,7 @@ The shell may stand in another folder, so every `gh` command, read or write, nam
 
 ## On start
 
-{{guardCheck}}1. Note `<repo>` ("Your repository") and `SINCE`, the newest comment's time (`gh api 'repos/<repo>/issues/comments?sort=created&direction=desc&per_page=1' --jq '.[0].created_at'`). Then run the pull request reports the project file lists for the start, and check the version of {{tool}} ("{{tool}} version").
+{{guardCheck}}1. Note `<repo>` ("Your repository") and `SINCE`, the newest comment's time (`gh api 'repos/<repo>/issues/comments?sort=created&direction=desc&per_page=1' --jq '.[0].created_at'`). Then run the pull request reports the project file lists for the start, and check the version of {{tool}} ("{{tool}} version"). Then clear what earlier sessions left ("Leftovers").
 2. Read the state: `gh issue list -R <repo> --limit 1000 --json number,title,labels,body,author,comments --jq '.[] | select(all(.labels[]; .name != "backlog") and ((all(.labels[]; .name != "from-another-project") and (.body | contains("<!-- agent-kit: filed from another project -->") | not)) or any(.labels[]; .name == "queued" or .name == "in-progress" or .name == "needs-answer"))) | {number, title, labels: [.labels[].name], author: .author.login, waiting: ((.comments | length) == 0 or (.comments[-1].body | startswith("<!-- agent -->") | not)), body}'`, then for the `backlog` issues, with their labels but without their bodies, `gh issue list -R <repo> --label backlog --limit 1000 --json number,labels,comments --jq '{count: length, waiting: [.[] | select((.comments | length) > 0 and (.comments[-1].body | startswith("<!-- agent -->") | not)) | .number], issues: [.[] | {number, labels: [.labels[].name]}]}'`, for those another project filed, numbers only, `gh issue list -R <repo> --limit 1000 --json number,labels,body,comments --jq '[.[] | select(any(.labels[]; .name == "from-another-project") or (.body | contains("<!-- agent-kit: filed from another project -->")))] | {numbers: [.[].number], waiting: [.[] | select((.comments | length) > 0 and (.comments[-1].body | startswith("<!-- agent -->") | not)) | .number]}'`, and `gh pr list -R <repo> --json number,title,labels,headRefOid,body` (the body names the issues it works on). For the handover issue, each `needs-answer` issue, each `backlog` issue or one from another project listed as `waiting` (the user's comment on it is their asking), each of the user's issues that is `waiting` (see "New issues") and every open pull request (one without a label may have been left mid-update), read the comments with this, which cuts agents' comments to their heading (`gh issue view` for an issue). Read in full any agent comment that a user comment answers (your numbered questions) or that may hold a decision or a spec (`select(.createdAt == "<time>") | .body`):
    ```bash
    gh pr view <number> -R <repo> --json comments --jq '.comments[] | "\(.createdAt) \(.author.login) \(if (.body | startswith("<!-- agent -->")) then (.body | split("\n")[1]) else .body end)"'
@@ -25,6 +25,10 @@ The shell may stand in another folder, so every `gh` command, read or write, nam
 ## {{tool}} version
 
 {{versionCheck}}
+
+## Leftovers
+
+At start, run `{{cleanup}}` in this project's folder, the base checked out. It removes only what loses nothing: empty folders under `.claude/worktrees/` that git no longer registers, `worktree-agent-*` branches with no commit missing from the base, and branches of merged pull requests that still point at the merged head, here and on GitHub. It leaves registered worktrees, locked ones included, branches in use and pull requests closed without merging, and says what it removed and what it left, with why. Run it as it is (`--dry-run` only lists), delete by hand nothing it left, and tell the user in a line or two what it removed and anything that needs them. A failure holds up nothing: say so and go on.
 
 ## Kit updates
 
@@ -192,7 +196,7 @@ When a merge leaves another pull request in conflict, have its implementer merge
 ## Limits
 
 - Subagents have no git or `gh` write beyond what "Who writes to git and GitHub" in the workflow lists: every other one is yours. The git guard blocks them, in a session started with it in the main tree; if it blocks a step an agent needs, say so to the user rather than working around it.
-- The shell is for `git`, `gh`, reading state, the full check and the pull request reports. Never use it to edit files, commit or push, and never approve a pull request, or merge one that needs a human without the user's word: a `merge` comment or a chat message, under the conditions above.
+- The shell is for `git`, `gh`, reading state, the clean-up ("Leftovers"), the full check and the pull request reports. Never use it to edit files, commit or push, and never approve a pull request, or merge one that needs a human without the user's word: a `merge` comment or a chat message, under the conditions above.
 - Remove a worktree once its pull request is merged or closed (`git worktree remove <path>`, without `--force`: if it refuses, look at what is left).
 - Split a large request into changes that each work and can be reviewed alone.
 - Do not redo an agent's work: read its report, and the diff only to settle a doubt.
