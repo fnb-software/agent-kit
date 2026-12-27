@@ -8,7 +8,7 @@ import { dirname, join } from 'node:path';
 import { agentFiles, isManaged } from './agents.mjs';
 
 export const VIBE_FILES = ['adapters/vibe/guard-browser.mjs', 'adapters/vibe/guard-git.mjs', 'adapters/vibe/guard-project.mjs', 'adapters/vibe/guard-role.mjs',
-  'adapters/vibe/hook.mjs', 'adapters/vibe/role.mjs', 'adapters/vibe/watch.mjs', 'core/watch.mjs'];
+  'adapters/vibe/hook.mjs', 'adapters/vibe/role.mjs', 'adapters/vibe/watch.mjs', 'adapters/vibe/worktree-files.mjs', 'core/watch.mjs'];
 /** The hooks: the three guards of the tool calls, and the one that records the role of who makes them. */
 const HOOKS = [
   ...['guard-git', 'guard-browser', 'guard-project'].map((guard) => ({ guard, type: 'pre_tool', args: ' "$BASH_VERSION"' })),

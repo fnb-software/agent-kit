@@ -1,6 +1,6 @@
 # agent-kit
 
-A shared agent workflow for projects, installed from git and synced into each one. Version 0.14.0 holds the four agent roles (`lead`, `implementer`, `code-reviewer`, `consistency-reviewer`), the rules they follow, the guard hooks, the GitHub App wrapper and a clean-up of leftover branches and folders, for Claude Code. A project may also run the workflow with [Mistral Vibe](#mistral-vibe).
+A shared agent workflow for projects, installed from git and synced into each one. Version 0.15.0 holds the four agent roles (`lead`, `implementer`, `code-reviewer`, `consistency-reviewer`), the rules they follow, the guard hooks, the GitHub App wrapper and a clean-up of leftover branches and folders, for Claude Code. A project may also run the workflow with [Mistral Vibe](#mistral-vibe).
 
 A change goes: the `lead` creates a branch and has `implementer` make it, opens the pull request, has one or two reviewers judge it, then merges it or leaves it for you. Run it with `claude --agent lead`. It needs `gh`, signed in to a GitHub repository.
 
@@ -37,6 +37,24 @@ Add to the project's `.gitignore` (`sync` does not), or they show as untracked:
 Then commit `.gitignore` and `.claude/`: a fresh clone or worktree has only what is committed, and the hooks run from there, not from `node_modules`.
 
 `npm install` records the kit in the lock file as a `git+ssh` URL with no integrity hash. In the one case seen, npm still fetched the public tarball over HTTPS with SSH disabled; a private copy of the kit would differ.
+
+### Local files in agent worktrees
+
+A worktree holds committed files only, so the gitignored env files and local data of your folder are not in an agent's one. List those it needs in a `.worktreeinclude` file at the project's root, and commit it:
+
+```gitignore
+.env
+.env.local
+data/
+```
+
+It uses `.gitignore` syntax, and only files that are also gitignored are copied. They are copies: a change in a worktree leaves yours as they were. Claude Code copies them by itself into the worktrees it creates ([its documentation](https://code.claude.com/docs/en/worktrees#copy-gitignored-files-into-worktrees)); Vibe creates none, so [its lead](#the-lead) copies the same list with a script of the kit. A worktree made by hand gets nothing. What is listed is read by the agents like any file of their worktree. Large folders are copied whole, into every worktree: list samples.
+
+A folder ignored as a whole (`node_modules/`) is looked into only for some patterns. Claude Code documents it for those starting with `**/`. The Vibe copy also does what Claude Code 2.1.358 was seen to do for the others: the folder is looked into only when a pattern matches it or the path it starts with leads there, so `.env` does not copy `node_modules/pkg/.env`. It was also seen to ignore letter case in patterns, but not in the path one starts with.
+
+The Vibe copy differs on purpose in three places, where it copies less: nothing that a link or a Windows junction takes outside the repository (Claude Code followed a junction inside an ignored folder), nothing under `.claude/worktrees/` or another worktree (Claude Code copied a leftover folder there for the pattern `.claude/`), and nothing that the worktree's branch does not ignore, which it names instead. That last one matters for a branch with another `.gitignore`, or for a rule you have not committed: the copy could be committed there. Claude Code's own copy may well have this gap (not tested), so commit the ignore rule before you list a secret.
+
+The command fails when a file could not be copied, and names it. Vibe stops a command at its time limit (300 seconds unless set), so a copy of very large folders can stop part-way, and running it again does not replace a file that was cut off: list samples.
 
 ### The GitHub App
 
@@ -167,9 +185,9 @@ The kit's lead therefore tries two calls a guard must refuse before it does anyt
 
 Its text is the Claude Code lead's, with Vibe's own ways for what differs:
 
-- It creates a `git worktree` for each change, under `.claude/worktrees/`, and names it in the implementer's brief.
+- It creates a `git worktree` for each change, under `.claude/worktrees/`, copies into it the [local files](#local-files-in-agent-worktrees) the project lists (`node .claude/agent-kit/adapters/vibe/worktree-files.mjs <worktree>`, which writes only into a linked worktree of this repository and never over a file) and names it in the implementer's brief.
 - It watches for your comments with a background process (`node .claude/agent-kit/adapters/vibe/watch.mjs`, which only reads GitHub with `gh`) and waits with Vibe's `wait`, up to an hour at a time. What you type while it waits is passed into the wait; while it works, it is queued until the next wait (or press Enter on the empty prompt to steer it in at once). If you end its turn (Esc), nothing wakes it: send a message. It needs background processes and subagents, both on by default in Vibe.
-- Vibe's approval prompts hold the loop, so run the lead in an interactive session, where you can approve its commands. Under its default policy, `accept-edits`, only file edits run without asking: a shell command that is not on an allowlist of yours or Vibe's, starting the watch among them, waits for your answer, with no time limit unless you set `approval_timeout_seconds`, and your comments go unread meanwhile. A headless run (`vibe -p`) has nobody to answer: under that policy such a command is denied, and the lead stops at its start. To get further under it, a run needs at least `git`, `gh`, `vibe --version` and `node` (for the watch, for the lead's git and `gh` writes and for the [clean-up](#leftovers) it runs at start, which deletes branches) allowed in your Vibe config, and allowing `node` or `git` there also lets every other Vibe session run them without asking. That may not be enough: Vibe still asks for some shell syntax, such as a heredoc or `$'...'`, even when the command is allowed, and no headless run with these allowed has been tested. What to allow, or which policy to start the lead with (`--approval-policy`; `smart-approve` denies an unanswered prompt after 300 seconds, `auto-approve` does not ask), is your choice.
+- Vibe's approval prompts hold the loop, so run the lead in an interactive session, where you can approve its commands. Under its default policy, `accept-edits`, only file edits run without asking: a shell command that is not on an allowlist of yours or Vibe's, starting the watch among them, waits for your answer, with no time limit unless you set `approval_timeout_seconds`, and your comments go unread meanwhile. A headless run (`vibe -p`) has nobody to answer: under that policy such a command is denied, and the lead stops at its start. To get further under it, a run needs at least `git`, `gh`, `vibe --version` and `node` (for the watch, for the lead's git and `gh` writes, for the copy of [local files](#local-files-in-agent-worktrees) into a worktree and for the [clean-up](#leftovers) it runs at start, which deletes branches) allowed in your Vibe config, and allowing `node` or `git` there also lets every other Vibe session run them without asking. That may not be enough: Vibe still asks for some shell syntax, such as a heredoc or `$'...'`, even when the command is allowed, and no headless run with these allowed has been tested. What to allow, or which policy to start the lead with (`--approval-policy`; `smart-approve` denies an unanswered prompt after 300 seconds, `auto-approve` does not ask), is your choice.
 - Nothing starts a resumed session by itself: `vibe --agent lead --continue`, then a message.
 - It runs on `mistral-5-0-nano`, as do the implementer and the reviewers. So every change needs your review: the Vibe lead merges only on your `merge`.
 
@@ -199,6 +217,7 @@ What gets past, beside what the guards' own files list: MCP, connector and clien
 
 The lead has only been run live headless and in part, never as a whole loop. What passed: a guard refuses its two trial calls, and the role hook records the session's agent as `lead`; its file writes and other agents are refused; `explore` and `implementer` start; `vibe --agent lead` answers `Agent 'lead' not found` in an untrusted folder and in a subfolder; the watch starts and `wait` returns; with a `hooks.toml` that could not be read, the lead stopped in three runs of three. To check on a first interactive run, in a throwaway project:
 
+- the lead copies the local files into a new worktree, and the command is not held up by an approval;
 - the whole loop: reading the state, the branch and worktree, the implementer's writes and commits there, the pull request, the reviewers and the merge;
 - the watch reads a comment of yours, `wait` returns on your typing, on the watch ending and on a subagent's result, and the loop goes on;
 - the guards see a subagent by its `config_name`, and a follow-up reaches the same one;
