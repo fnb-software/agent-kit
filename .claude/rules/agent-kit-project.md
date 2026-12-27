@@ -16,7 +16,7 @@ After the last edit, `npm test` (about a minute on Windows, more on a slow or bu
 
 ## Implementing
 
-- What `AGENTS.md` ties to a change under "Rules": a test case, `FILES`, the version, the synced `.claude/`.
+- What `AGENTS.md` ties to a change under "Rules": a test case, `FILES`, the version, its `CHANGELOG.md` lines, the synced `.claude/`.
 - `README.md` when what it says changes: what the kit holds, setup, what `sync` writes, the config, the guards.
 - There is no app to run and no screenshot to take.
 
@@ -45,5 +45,6 @@ Documentation is Markdown only, and the Markdown in `core/` is not documentation
 ## Lead
 
 - No pull request reports.
+- No publishing by default. Creating a release tag `v<version>` is optional and comes after a handover; otherwise it is created only when the user asks for it.
 - Queue changes that each raise the version in `package.json`: they rewrite the same files.
 - The GitHub App is `fnb-gh-agents`.
