@@ -9,7 +9,7 @@ A shared agent workflow that other projects install from git and sync into thems
 - `adapters/vibe/`: Mistral Vibe, only for a project that asks (`"tools"` in its config): the hook entry points, the record of each subagent's role, the watch the lead runs, the agent files and what `sync` writes under `.vibe/`.
 - `bin/agent-kit.mjs`: the command.
 - `test/`: the checks. The guard checks sync a throwaway project and judge most cases in the installed adapters, in worker threads; processes run the installed hooks to check the wiring.
-- `.claude/` and `.vibe/`: the kit synced into this repository, committed. By hand, edit only, in `.claude/`, `agent-kit.json`, `rules/agent-kit-project.md` and the settings in `settings.json` that `sync` leaves to a project. A new file of this repository's own there also goes in `OWN` in `test/check-sync.mjs`.
+- `.claude/` and `.vibe/`: the kit synced into this repository, committed. By hand, edit only, in `.claude/`, `agent-kit.json`, `rules/agent-kit-project.md` and the settings in `settings.json` that `sync` leaves to a project. A new file of this repository's own in `.claude/` or `.vibe/` also goes in `OWN` in `test/check-sync.mjs`.
 
 ## Rules
 
