@@ -9,7 +9,7 @@ A shared agent workflow that other projects install from git and sync into thems
 - `adapters/vibe/`: Mistral Vibe, only for a project that asks (`"tools"` in its config): the hook entry points, the record of each subagent's role, the watch the lead runs, the agent files and what `sync` writes under `.vibe/`.
 - `bin/agent-kit.mjs`: the command.
 - `test/`: the checks. The guard checks sync a throwaway project and judge most cases in the installed adapters, in worker threads; processes run the installed hooks to check the wiring.
-- `.claude/`: the kit synced into this repository, committed. By hand, edit only `agent-kit.json`, `rules/agent-kit-project.md` and the settings in `settings.json` that `sync` leaves to a project. A new file of this repository's own there also goes in `OWN` in `test/check-sync.mjs`.
+- `.claude/` and `.vibe/`: the kit synced into this repository, committed. By hand, edit only, in `.claude/`, `agent-kit.json`, `rules/agent-kit-project.md` and the settings in `settings.json` that `sync` leaves to a project. A new file of this repository's own there also goes in `OWN` in `test/check-sync.mjs`.
 
 ## Rules
 
@@ -20,7 +20,7 @@ A shared agent workflow that other projects install from git and sync into thems
 - A file the installed code needs is listed in `FILES` in `adapters/claude/sync.mjs`, or, when only the Vibe adapter needs it, in `VIBE_FILES` in `adapters/vibe/sync.mjs`. Imports between those files are relative: the folders are copied as they are.
 - No dependencies. Node 20 or later.
 - Every change that reaches a project raises `version` in `package.json`; projects install a tag, `v<version>`. The same change adds its lines to `CHANGELOG.md`, under that version, newest first and short: what changes for a project and what it has to do. The lead of a project shows them when it offers the update.
-- After changing what `sync` writes from (`core/`, `adapters/`, `version` in `package.json`), run `node bin/agent-kit.mjs sync .` and commit `.claude/` with the change: `npm test` fails while they differ. A session here runs the guards of the copy in the folder it was started in, so a synced change to them is in force there before its review.
+- After changing what `sync` writes from (`core/`, `adapters/`, `version` in `package.json`), run `node bin/agent-kit.mjs sync .` and commit `.claude/` and `.vibe/` with the change: `npm test` fails while they differ. A session here runs the guards of the copy in the folder it was started in, so a synced change to them is in force there before its review.
 - Changes reach `main` through a pull request. Never commit or push to it directly, never force-push.
 
 ## Review
