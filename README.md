@@ -1,6 +1,6 @@
 # agent-kit
 
-A shared agent workflow for projects, installed from git and synced into each one. Version 0.12.0 holds the four agent roles (`lead`, `implementer`, `code-reviewer`, `consistency-reviewer`), the rules they follow, the guard hooks and the GitHub App wrapper, for Claude Code. A project may also run the workflow with [Mistral Vibe](#mistral-vibe).
+A shared agent workflow for projects, installed from git and synced into each one. Version 0.13.0 holds the four agent roles (`lead`, `implementer`, `code-reviewer`, `consistency-reviewer`), the rules they follow, the guard hooks and the GitHub App wrapper, for Claude Code. A project may also run the workflow with [Mistral Vibe](#mistral-vibe).
 
 A change goes: the `lead` creates a branch and has `implementer` make it, opens the pull request, has one or two reviewers judge it, then merges it or leaves it for you. Run it with `claude --agent lead`. It needs `gh`, signed in to a GitHub repository.
 
@@ -19,13 +19,13 @@ Only you can enforce it, with [`requiredMinimumVersion`](https://code.claude.com
 In the project's root:
 
 ```sh
-npm install -D github:fnb-software/agent-kit#v0.12.0
+npm install -D github:fnb-software/agent-kit#main
 npx --no agent-kit sync
 ```
 
 `--no` makes `npx` run only what is installed, never fetch a package of that name: run `npm install` first in a fresh clone or worktree.
 
-The tag exists once that version is released. Then fill in `.claude/agent-kit.json` (for `githubApp`, see [The GitHub App](#the-github-app) below) and the project file, `.claude/rules/agent-kit-project.md` (delete its `Status: not filled in` line: until then every change needs your review).
+Use `#main` by default for setup and manual updates, including when the target version is untagged. Tagged updates remain supported with `#v<version>` when that tag exists; the README ref does not need to change on each release. Then fill in `.claude/agent-kit.json` (for `githubApp`, see [The GitHub App](#the-github-app) below) and the project file, `.claude/rules/agent-kit-project.md` (delete its `Status: not filled in` line: until then every change needs your review).
 
 Add to the project's `.gitignore` (`sync` does not), or they show as untracked:
 
@@ -70,7 +70,7 @@ With [Vibe](#mistral-vibe) listed, also:
 | `.vibe/agents/{lead,implementer,code-reviewer,consistency-reviewer}.toml` | the kit: replaced on every run, unless the project wrote the file itself (it is then left and reported) |
 | the block between `# >>> agent-kit >>>` and `# <<< agent-kit <<<` in `.vibe/hooks.toml` | the kit: put right on every run and kept last; the rest of the file is the project's |
 
-Updates are explicit: nothing changes until you say so. When a session starts, the `lead` compares the project's version with the latest release tag of this repository and, when that one is newer, asks whether to update, showing what [`CHANGELOG.md`](CHANGELOG.md) says of the versions in between (a `lead` older than 0.11.0 does not). On a yes, the update goes through a pull request that you review; start a new lead session after merging it. By hand: install the newer tag, run `npx --no agent-kit sync`, review the diff, commit.
+Updates are explicit: nothing changes until you say so. When a session starts, the `lead` compares the project's version with the latest release tag of this repository and, when that one is newer, asks whether to update, showing what [`CHANGELOG.md`](CHANGELOG.md) says of the versions in between (a `lead` older than 0.11.0 does not). On a yes, the update goes through a pull request that you review; start a new lead session after merging it. By hand: install `#main` by default, including when the target version is untagged, or `#v<version>` for a tagged update when that tag exists; then run `npx --no agent-kit sync`, review the diff, commit.
 
 ### A project with its own agents
 

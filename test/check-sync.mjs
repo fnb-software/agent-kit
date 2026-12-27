@@ -141,7 +141,12 @@ check(leadText.includes('read the body of only the issues that lack one') && lea
 check(leadText.includes('--label backlog --label "<one severity label>"'), 'the lead should create backlog issues with a severity label');
 const listTags = leadText.split('\n').find((l) => l.startsWith('git ls-remote --tags ')) ?? '';
 check(listTags.includes(` https://github.com/${repository.replace(/^github:/, '')} `), `the lead should read the tags of the repository package.json names: ${listTags}`);
-check(leadText.includes(`npm install -D ${repository}#v<version>`), 'the lead should have the new tag installed from the repository package.json names');
+check(leadText.includes(`npm install -D ${repository}#v<version>`), 'the lead should keep the tagged install from the repository package.json names');
+check(leadText.includes(`npm install -D ${repository}#main`) && leadText.includes('when the target version is untagged'), 'the lead should provide the #main fallback for an untagged manual update');
+check(leadText.includes('The automatic offer above remains tag-based'), 'the lead should leave automatic update offers tag-based');
+const readmeText = readFileSync(join(KIT, 'README.md'), 'utf8');
+const agentsText = readFileSync(join(KIT, 'AGENTS.md'), 'utf8');
+check(readmeText.includes(`npm install -D ${repository}#main`) && agentsText.includes('`#main` by default for setup and manual updates'), 'README.md and AGENTS.md should consistently authorize #main setup');
 check(leadText.includes('`git show origin/<base>:.claude/agent-kit/version.json`'), "the lead should read the project's kit version from the fetched base");
 check((await hook(fresh, 'guard-git.mjs', listTags)).status === 0, "the installed git guard should let the lead's version check run");
 // The notes it shows with an update: read from the same repository at the offered tag, past both guards, as information only.
