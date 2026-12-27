@@ -1,6 +1,6 @@
 # agent-kit
 
-A shared agent workflow for projects, installed from git and synced into each one. Version 0.11.0 holds the four agent roles (`lead`, `implementer`, `code-reviewer`, `consistency-reviewer`), the rules they follow, the guard hooks and the GitHub App wrapper, for Claude Code. A project may also run the workflow with [Mistral Vibe](#mistral-vibe).
+A shared agent workflow for projects, installed from git and synced into each one. Version 0.12.0 holds the four agent roles (`lead`, `implementer`, `code-reviewer`, `consistency-reviewer`), the rules they follow, the guard hooks and the GitHub App wrapper, for Claude Code. A project may also run the workflow with [Mistral Vibe](#mistral-vibe).
 
 A change goes: the `lead` creates a branch and has `implementer` make it, opens the pull request, has one or two reviewers judge it, then merges it or leaves it for you. Run it with `claude --agent lead`. It needs `gh`, signed in to a GitHub repository.
 
@@ -19,7 +19,7 @@ Only you can enforce it, with [`requiredMinimumVersion`](https://code.claude.com
 In the project's root:
 
 ```sh
-npm install -D github:fnb-software/agent-kit#v0.11.0
+npm install -D github:fnb-software/agent-kit#v0.12.0
 npx --no agent-kit sync
 ```
 
@@ -124,7 +124,7 @@ They read the command text to catch mistakes and are not a sandbox. What gets pa
 
 ## Mistral Vibe
 
-The guards, the `lead` and its three subagents, `implementer`, `code-reviewer` and `consistency-reviewer`: the same workflow as in Claude Code, as an alternative to it, with one lead at a time. It was written from the source of Vibe 3.2.9; another release may behave differently. **The lead has not been run live** ([what is not verified](#not-verified-live)).
+The guards, the `lead` and its three subagents, `implementer`, `code-reviewer` and `consistency-reviewer`: the same workflow as in Claude Code, as an alternative to it, with one lead at a time. It was written from the source of Vibe 3.2.9; another release may behave differently. **The lead has not been run as a whole loop** ([what is not verified](#not-verified-live)).
 
 To have them, add `"tools": ["vibe"]` to `.claude/agent-kit.json`, run `npx --no agent-kit sync` and commit `.vibe/` and `.claude/`. Then start Vibe **in the project's root folder** and trust that folder. Check with `/hooks` that the four `agent-kit-guard-*` hooks are listed. To run the loop, start a session with the lead; Vibe has no first prompt of its own for an agent, so give it one (any will do):
 
@@ -139,7 +139,7 @@ The lead is safer there: by the source of Vibe 3.2.9, the project's agent files 
 - an agent file `lead.toml` of your own in `~/.vibe/agents/` (or in a folder your Vibe config lists under `agent_paths`), which is loaded anywhere: a copy of the kit's one there is a lead without guards in an untrusted folder. Keep none;
 - a `.vibe/hooks.toml` that is not valid TOML in a trusted folder: it loads no hooks, the lead's file loads all the same, and Vibe only reports it among the session's issues.
 
-The kit's lead therefore tries two calls a guard must refuse before it does anything else, and stops if one passes. That is an instruction the model follows, not a barrier. Vibe does not load `.claude/rules/` by itself: `AGENTS.md` has to send the main session there. The agents' own instructions send them to the rules and the project file, and the subagents' to `AGENTS.md` too.
+The kit's lead therefore tries two calls a guard must refuse before it does anything else, and goes no further unless the answers to both start with `Blocked`, as a guard's refusal does. That is an instruction the model follows, not a barrier. Vibe does not load `.claude/rules/` by itself: `AGENTS.md` has to send the main session there. The agents' own instructions send them to the rules and the project file, and the subagents' to `AGENTS.md` too.
 
 ### The lead
 
@@ -175,12 +175,12 @@ What gets past, beside what the guards' own files list: MCP, connector and clien
 
 ### Not verified live
 
-No Vibe session has run the lead. To check on a first run, in a throwaway project:
+The lead has only been run live headless and in part, never as a whole loop. What passed: a guard refuses its two trial calls, and the role hook records the session's agent as `lead`; its file writes and other agents are refused; `explore` and `implementer` start; `vibe --agent lead` answers `Agent 'lead' not found` in an untrusted folder and in a subfolder; the watch starts and `wait` returns; with a `hooks.toml` that could not be read, the lead stopped in three runs of three. To check on a first interactive run, in a throwaway project:
 
-- the two trial calls are refused, and the role hook records the session's agent as `lead`;
-- `vibe --agent lead` fails in an untrusted folder and in a subfolder;
-- the watch starts as a background process, `wait` returns on your typing, on the watch ending and on a subagent's result, and the loop goes on;
-- agents start by `config_name`, the guards see that name, and a follow-up reaches the same one;
+- the whole loop: reading the state, the branch and worktree, the implementer's writes and commits there, the pull request, the reviewers and the merge;
+- the watch reads a comment of yours, `wait` returns on your typing, on the watch ending and on a subagent's result, and the loop goes on;
+- the guards see a subagent by its `config_name`, and a follow-up reaches the same one;
+- the approval prompts of an interactive session;
 - a resumed session keeps the lead and its limits, and no turn leaves the main session without a record (a compaction, a resume);
 - `mistral-5-0-nano` follows instructions of this length.
 

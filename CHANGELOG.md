@@ -4,6 +4,11 @@ For a project deciding whether to update: what changes for it and what it has to
 
 To take any update: install the tag, run `npx --no agent-kit sync`, review the diff and commit what it wrote. A `lead` session started before keeps the old instructions.
 
+## 0.12.0
+
+- With Vibe: the `lead`'s check that its guards run takes only an answer starting with `Blocked` for a refusal, and calls no other tool unless both trial calls get one. It is still an instruction, not a barrier.
+- Without Vibe, nothing to do.
+
 ## 0.11.0
 
 - The `lead` shows these notes when it offers an update (from the update after this one: the offer is made by the version you already have).
