@@ -124,27 +124,39 @@ writeFileSync(customNpmCli, delegatedCli
 const pack = folder('pack%PATH%');
 const packArgs = ['pack', KIT, '--pack-destination', pack, '--json', '--ignore-scripts', '--offline'];
 const packEnv = npmEnvironment(process.env, join(pack, 'cache'));
-const packed = npmSpawn(packArgs, { cwd: pack, encoding: 'utf8', env: packEnv }, { npmCli });
 const customPackEnv = withoutEnv(withoutEnv(packEnv, 'npm_execpath'), 'path');
 customPackEnv.PATH = customShimDir;
 customPackEnv.npm_execpath = customNpmCli;
+const packed = npmSpawn(packArgs, { cwd: pack, encoding: 'utf8', env: packEnv }, { npmCli });
 const customPacked = npmSpawn(packArgs, { cwd: pack, encoding: 'utf8', env: customPackEnv }, {
   env: customPackEnv, execPath: join(root, 'missing-node', 'node.exe'),
 });
 const fallbackEnv = withoutEnv(withoutEnv(packEnv, 'npm_execpath'), 'path');
 fallbackEnv.PATH = standardNpmCli ? resolve(dirname(standardNpmCli), '../../..') : root;
-const fallbackPacked = npmSpawn(packArgs, { cwd: pack, encoding: 'utf8', env: fallbackEnv }, {
-  env: fallbackEnv, execPath: join(root, 'missing-node', 'node.exe'),
-});
 const checkPack = (name, result) => {
   let files = [];
   try { files = JSON.parse(result.stdout)[0]?.files ?? []; } catch {}
   const output = result.error ? result.error.message : `${result.stdout ?? ''}${result.stderr ?? ''}`;
   check(result.status === 0 && files.some((file) => file.path === 'CHANGELOG.md'), `${name} should include CHANGELOG.md: ${output}`);
 };
+const runStandardPack = (standardNpmCli, fallbackEnv, report = console.log) => {
+  if (!standardNpmCli) {
+    report('SKIP forced standard PATH-prefix real pack: no standard npm CLI available');
+    return;
+  }
+  const result = npmSpawn(packArgs, { cwd: pack, encoding: 'utf8', env: fallbackEnv }, {
+    env: fallbackEnv, execPath: join(root, 'missing-node', 'node.exe'),
+  });
+  checkPack('forced standard PATH-prefix real pack', result);
+};
 checkPack('primary resolved CLI pack', packed);
 checkPack('custom npm_execpath real pack', customPacked);
-checkPack('forced standard PATH-prefix real pack', fallbackPacked);
+runStandardPack(standardNpmCli, fallbackEnv);
+const skipMessages = [];
+runStandardPack(null, customPackEnv, (message) => skipMessages.push(message));
+check(packed.status === 0 && customPacked.status === 0 && skipMessages.length === 1
+  && skipMessages[0].startsWith('SKIP forced standard PATH-prefix real pack'),
+  'custom-only npm_execpath setup should pass primary/custom packs and report the standard-layout skip');
 
 const guards = (settings, matcher = 'Bash|PowerShell', event = 'PreToolUse') => (settings.hooks?.[event] ?? []).filter((g) => g.matcher === matcher).flatMap((g) => g.hooks);
 const FILE_MATCHER = 'Bash|PowerShell|Edit|MultiEdit|Write|NotebookEdit';
