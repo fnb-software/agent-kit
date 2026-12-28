@@ -156,6 +156,9 @@ for (const rule of ['Never commit or push to the base branch directly', 'never f
   "The paid reviewers have no exception: the verdict of one that ran on the model that wrote the change, or any part of it"]) {
   check(workflow.includes(rule), `the shared rules should say "${rule}"`);
 }
+check(workflow.includes('To choose a missing label, read the body of only the issues that lack one')
+  && workflow.includes('take the level stated in the body, or otherwise judge it using the Levels definitions above'),
+  'the shared rules should say how to choose a missing severity label');
 for (const [role, rules] of Object.entries({
   lead: ["never write an answer or `merge` in the user's place", 'you can add a reason, never remove one', '--match-head-commit', 'No change is merged or handed over before step 9 holds', "Never update without the user's yes",
     'never work around it (`--admin`, force)', "never approve a pull request, or merge one that needs a human without the user", 'a change is never reviewed by the model that wrote it'],
