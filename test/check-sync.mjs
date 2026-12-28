@@ -44,13 +44,44 @@ const answer = async (dir, guard, input, entry = false) => {
 const hook = (dir, guard, command, extra = {}, entry) => answer(dir, guard, { tool_name: 'Bash', tool_input: { command }, cwd: dir, ...extra }, entry);
 
 // The installed package carries the changelog linked from README.md.
+const npmEnvironment = (env, cache) => {
+  const normalized = Object.fromEntries(Object.entries(env).filter(([key]) => key.toLowerCase() !== 'npm_config_cache'));
+  normalized.npm_config_cache = cache;
+  return normalized;
+};
+const quoteCmdArg = (value) => `"${value.replaceAll('"', '\\"')}"`;
+const npmSpawn = (args, options, { platform = process.platform, npmCli = null, spawn = spawnSync } = {}) => {
+  if (npmCli && existsSync(npmCli)) return spawn(process.execPath, [npmCli, ...args], options);
+  if (platform === 'win32') {
+    // A .cmd shim needs cmd.exe; quote the complete command rather than passing unescaped args through a shell.
+    const command = ['npm.cmd', ...args.map(quoteCmdArg)].join(' ');
+    return spawn(command, { ...options, shell: true });
+  }
+  return spawn('npm', args, options);
+};
+const normalizedEnv = npmEnvironment({ NPM_CONFIG_CACHE: 'user', npm_config_cache: 'other', PATH: 'path' }, 'temporary');
+check(normalizedEnv.npm_config_cache === 'temporary' && normalizedEnv.PATH === 'path'
+  && Object.keys(normalizedEnv).filter((key) => key.toLowerCase() === 'npm_config_cache').length === 1,
+  'npm cache environment should replace every casing of npm_config_cache');
+const npmLaunches = [];
+npmSpawn(['pack', 'C:/kit with spaces', '--offline'], {}, {
+  platform: 'win32', npmCli: join(root, 'missing-npm-cli.js'), spawn: (...args) => { npmLaunches.push(args); return { status: 0 }; },
+});
+const [windowsCommand, windowsOptions] = npmLaunches[0] ?? [];
+check(npmLaunches.length === 1 && windowsOptions?.shell === true && windowsCommand === 'npm.cmd "pack" "C:/kit with spaces" "--offline"',
+  'direct-node Windows fallback should quote npm.cmd and its arguments when npm-cli.js is absent');
+if (process.platform === 'win32') {
+  const fallback = npmSpawn(['--version'], { cwd: root, encoding: 'utf8', env: npmEnvironment(process.env, join(root, 'cache')) }, {
+    platform: 'win32', npmCli: join(root, 'missing-npm-cli.js'),
+  });
+  check(fallback.status === 0, `direct-node Windows fallback should run npm: ${fallback.stderr ?? fallback.error?.message ?? ''}`);
+}
+
 const pack = folder('pack');
 const packArgs = ['pack', KIT, '--pack-destination', pack, '--json', '--ignore-scripts', '--offline'];
-const packOptions = { cwd: pack, encoding: 'utf8', env: { ...process.env, npm_config_cache: join(pack, 'cache') } };
+const packOptions = { cwd: pack, encoding: 'utf8', env: npmEnvironment(process.env, join(pack, 'cache')) };
 const npmCli = process.env.npm_execpath ?? join(dirname(process.execPath), 'node_modules/npm/bin/npm-cli.js');
-const packed = existsSync(npmCli)
-  ? spawnSync(process.execPath, [npmCli, ...packArgs], packOptions)
-  : spawnSync('npm', packArgs, packOptions);
+const packed = npmSpawn(packArgs, packOptions, { npmCli });
 let packedFiles = [];
 try { packedFiles = JSON.parse(packed.stdout)[0]?.files ?? []; } catch {}
 const packedOutput = packed.error ? packed.error.message : `${packed.stdout ?? ''}${packed.stderr ?? ''}`;
