@@ -566,6 +566,29 @@ for (const needed of ['these two and no others', 'Make call 2 whatever call 1 an
 check(led?.split('git commit --dry-run').length === 2 && led.includes('ask_user_question'), 'the trial is told once, and the question tool is named as refused');
 // The same text as Claude Code's lead where no tool words it for itself.
 const theirLead = read(project, '.claude/agents/lead.md');
+const batchRules = [
+  'Batch capacity is 6 slots',
+  '🔴 blocking and 🟠 major issues cost 2',
+  '🟡 minor issues cost 1',
+  'unlabelled or direct work counts as 2 conservatively',
+  'The cap is a soft planning target',
+  'current and maximum context tokens are known',
+  'current usage is below 50% of the maximum',
+  'At 50%',
+  "actually compact only after the user's explicit request",
+  'otherwise offer a session handover',
+  'Hard-stop at 80%',
+  'If usage or maximum is unknown when the cap is reached, stop rather than guess',
+  'Use current/maximum context only when the tool exposes them',
+];
+for (const [name, text] of [['Vibe', led], ['Claude', theirLead]]) {
+  for (const rule of batchRules) check(text?.includes(rule), `${name} lead should include: ${rule}`);
+  check(typeof text === 'string' && !/\{\{/.test(text), `${name} lead should have no placeholder left`);
+  for (const old of ['A batch is about three pull requests', 'once this session has opened three', 'Run up to three loops side by side',
+    'A batch is about five pull requests', 'once this session has opened five', 'Run up to five loops side by side', '150k tokens']) {
+    check(typeof text === 'string' && !text.includes(old), `${name} lead should not retain: ${old}`);
+  }
+}
 for (const heading of ['## Loop, for each change', '## Labels', '## New issues', '## Review record', '## Report']) {
   const section = (text) => text.split(`\n${heading}\n`)[1]?.split('\n## ')[0].split('\n').filter((l) => !/\*\*(Branch and delegate|Review)\.\*\*/.test(l)).join('\n');
   check(section(theirLead) && section(led) === section(theirLead), `the Vibe lead's ${heading} should be Claude Code's`);

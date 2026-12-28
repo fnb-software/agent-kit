@@ -197,7 +197,7 @@ Reviewed: <reviewer> (<model>) on <commit>; <base merged in <commit> without con
 
 Work through the tasks the user chose, in order, without waiting for them: after you merge a pull request or leave it for the user, start the next one. A task that builds on a pull request awaiting the user waits; the others go on.
 
-**A batch is about three pull requests**, because your context grows with every step: once this session has opened three, or earlier if your context is known to have passed about 150k tokens, start no new task. Finish what is running, then do the session handover. A small change the user asks for directly after that limit is still done, before the handover.
+**Batch capacity is 6 slots**: 🔴 blocking and 🟠 major issues cost 2; 🟡 minor issues cost 1; unlabelled or direct work counts as 2 conservatively. The cap is a soft planning target. Before exceeding it, allow one extra task only when current and maximum context tokens are known and current usage is below 50% of the maximum. At 50%, offer the tool's own compaction command when available, but actually compact only after the user's explicit request; otherwise offer a session handover. Hard-stop at 80%. If usage or maximum is unknown when the cap is reached, stop rather than guess. Use current/maximum context only when the tool exposes them. Finish what is running, then do the session handover. A small change the user asks for directly after that limit is still done, before the handover, only within the same slot and context rule.
 
 ## Handover
 
@@ -211,7 +211,7 @@ Pull requests and questions waiting for the user never block this. Until they ex
 
 ## Several changes at once
 
-Run up to three loops side by side, each with its own implementer, reviewers, worktree and pull request, without waiting for the slowest. Queue a change that builds on another until that one is merged, and changes that edit the same code or the same generated file. Shared documents are fine.
+Run loops side by side only within the same weighted-slot and context-percentage rule above, each with its own implementer, reviewers, worktree and pull request, without waiting for the slowest. Queue a change that builds on another until that one is merged, and changes that edit the same code or the same generated file. Shared documents are fine.
 
 When a merge leaves another pull request in conflict, have its implementer merge the base into that branch (no rebase, no force-push), then review it again. A new implementer can only switch to the branch once the old worktree is removed. After the user has merged pull requests, pull the base before building on it, and run no check on it.
 
