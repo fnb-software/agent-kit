@@ -604,6 +604,7 @@ const sharedSections = {
     'context usage is at or above 80%',
     'usage or maximum context is unknown at the cap',
     'the user has chosen handover',
+    'merged, closed (including closed unmerged), waiting for the user or blocked on them',
     'the aggregate used/reserved slot weight',
     "each task's weight and state",
     'On resume, restore the recorded aggregate used/reserved weight',

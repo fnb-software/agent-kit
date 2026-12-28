@@ -179,7 +179,7 @@ Work through the tasks the user chose, in order, without waiting for them: after
 
 ## Handover
 
-When no new task may start after applying the rule above and any required user choice—no task remains, context usage is at or above 80%, usage or maximum context is unknown at the cap, or the user has chosen handover—every started one is merged, waiting for the user or blocked on them, and no agent is running:
+When no new task may start after applying the rule above and any required user choice—no task remains, context usage is at or above 80%, usage or maximum context is unknown at the cap, or the user has chosen handover—every started one is merged, closed (including closed unmerged), waiting for the user or blocked on them, and no agent is running:
 
 1. First file the `backlog` issues that are due ("Backlog"): the handover links them instead of describing those problems. Then open a new issue (`gh issue create --title "Handover: <what>" --label handover --body-file -`), creating the label first: `gh label create handover --force --color 006B75 --description "Session handover"`. The body starts with the marker, stands alone and is short: base branch, the aggregate used/reserved slot weight and each task's weight and state (started/reserved, merged, closed, waiting, or not started), pull requests waiting for the user (number, head, what they must do), open questions, tasks not started, in order and with what each stacks on, and what else a new session must know. Label `queued` each issue with work among those not started ("Issue state").
 2. Close every other open handover issue of yours, if any (`gh issue list -R <repo> --label handover`, body starting with the marker): `gh issue close <old> --comment $'<!-- agent -->\nSuperseded by #<new>.'`

@@ -232,7 +232,7 @@ What gets past, beside what the guards' own files list: MCP, connector and clien
 
 ### Not verified live
 
-The lead has only been run live headless and in part, never as a whole loop. What passed: a guard refuses its two trial calls, and the role hook records the session's agent as `lead`; its file writes and other agents are refused; `explore` and `implementer` start; `vibe --agent lead` answers `Agent 'lead' not found` in an untrusted folder and in a subfolder; the watch starts and `wait` returns; with a `hooks.toml` that could not be read, the lead stopped in three runs of three. To check on a first interactive run, in a throwaway project. The context-reporting, threshold, unknown-at-cap and explicit-compaction checks below remain unverified until actually exercised:
+The lead has only been run live headless and in part, never as a whole loop. What passed: a guard refuses its two trial calls, and the role hook records the session's agent as `lead`; its file writes and other agents are refused; `explore` and `implementer` start; `vibe --agent lead` answers `Agent 'lead' not found` in an untrusted folder and in a subfolder; the watch starts and `wait` returns; with a `hooks.toml` that could not be read, the lead stopped in three runs of three. On a first interactive run in a throwaway project, check the following; context reporting, threshold transitions, unknown-at-cap behavior and explicit compaction remain unverified until actually exercised:
 
 - the lead copies the local files into a new worktree, and the command is not held up by an approval;
 - the whole loop: reading the state, the branch and worktree, the implementer's writes and commits there, the pull request, the reviewers and the merge;
