@@ -8,17 +8,27 @@ import { PROJECT, RULES } from '../claude/roles.mjs';
 const MARK = '# agent-kit: managed.';
 export const isManaged = (content) => content.replace(/^\uFEFF/, '').startsWith(MARK);
 
+// The models of the two sets of agents (the lead's file names none: it runs on the one the user selected).
+const NANO = 'mistral-5-0-nano';
+const FLASH = 'mistral-5-0-flash';
 const VALUES = { gh: 'node .claude/agent-gh.mjs', cleanup: 'node .claude/agent-cleanup.mjs', workflow: RULES, project: PROJECT };
 const READ_FIRST = "- These instructions are all you start with. Before anything else, read in full `AGENTS.md` (when the project has one), `{{workflow}}` and `{{project}}`: none of the three is in your context, and all are binding.";
 
-const REVIEWER = `## In Mistral Vibe
+const reviewer = (lines) => `## In Mistral Vibe
 
 ${READ_FIRST}
 - The guards refuse your \`write_file\` and \`edit\` calls and your git writes. They do not refuse a shell command that writes a file in the project: never write one that way. The shell is for reading and for posting your report.
 - Read the files of the worktree your brief names by their absolute paths, and begin a command about the branch with \`cd "<that worktree>" && \`: every shell command starts again in the project's root.
-- Your model is \`mistral-5-0-nano\`, the Vibe implementer's too: the exception for Vibe's reviewers in \`{{workflow}}\`, under "Pull requests". Say in your report that the change needs a human review and, whenever \`mistral-5-0-nano\` wrote it (Vibe's implementer, or a main session on that model), that you ran on the writer's model; if you cannot tell which model wrote it, say that.
-- The exception holds only while the account's plan serves no second model in Vibe. Where it serves one, your verdict does not count as the required review until the kit gives you another model, and the change is reviewed in Claude Code instead: say this in your report.
+${lines.join('\n')}
 `;
+const FREE_REVIEWER = reviewer([
+  `- You are of Vibe's free set. Your model is \`${NANO}\`, the Vibe implementers' too: the exception for Vibe's reviewers in \`{{workflow}}\`, under "Pull requests". Say in your report that the change needs a human review and, whenever \`${NANO}\` wrote it (either Vibe implementer, or a main session on that model), that you ran on the writer's model; if you cannot tell which model wrote it, say that.`,
+  "- The exception holds only while the account's plan serves no second model in Vibe. Where it serves one, your verdict does not count as the required review, and the change is reviewed by the paid reviewers or in Claude Code instead: say this in your report.",
+]);
+const PAID_REVIEWER = reviewer([
+  `- You are of Vibe's paid set. Your model is \`${FLASH}\`, and the Vibe implementers run on \`${NANO}\`: the exception in \`{{workflow}}\` for the free set's reviewers is not yours.`,
+  `- If a session on \`${FLASH}\` wrote any of the change, you ran on the writer's model and your verdict does not count as the required review: say so in your report. If you cannot tell which model wrote it, say that: the change then needs a human review.`,
+]);
 
 // The lead's placeholders that a tool words for itself (roles/lead.md), and its appendix.
 const LEAD_VALUES = {
@@ -43,47 +53,55 @@ When the watch has ended, read what it printed with \`process.output\`, act on i
 const LEAD = `## In Mistral Vibe
 
 - These instructions come on top of Vibe's own. \`.claude/rules/\` is not loaded: once the guards are checked ("On start") and before its step 1, read in full \`{{workflow}}\` and \`{{project}}\`, and \`AGENTS.md\` if it is not in your context.
-- The guards also refuse you \`write_file\`, \`edit\`, any agent but \`implementer\`, \`code-reviewer\`, \`consistency-reviewer\` and \`explore\`, Vibe\'s question tool (\`ask_user_question\`), and every web, MCP, connector or session tool: where these texts say to ask in chat, ask in plain text, then \`wait\`. They do not refuse a shell command that writes a file in the project: never write one that way (the copy of local files into a new worktree, under "Branch and delegate", is the one exception).
+- The guards also refuse you \`write_file\`, \`edit\`, any agent but \`implementer\`, \`code-reviewer\`, \`consistency-reviewer\`, the same three with \`-paid\` and \`explore\`, Vibe\'s question tool (\`ask_user_question\`), and every web, MCP, connector or session tool: where these texts say to ask in chat, ask in plain text, then \`wait\`. They do not refuse a shell command that writes a file in the project: never write one that way (the copy of local files into a new worktree, under "Branch and delegate", is the one exception).
 - Where the workflow names \`claude --agent lead\`, yours is \`{{leadCommand}}\`. A new lead session means leaving this one and starting that. A forked or rewound session only reads: tell the user to start a new one.
 - The commands here are bash, which Vibe uses on Windows when Git for Windows is installed. If your shell is PowerShell, tell the user and stop. Every command starts in the project's root: begin one about a worktree with \`cd "<that worktree>" && \`. A command still running at its timeout (300 seconds unless you set one) is stopped: run a longer one, such as the full check, with \`process.start\` and \`wait\` for it. That is what "in the background" means here.
 - **Agents**: \`agents.spawn\` (\`tools.agents.spawn\` inside \`run_typescript\`) with \`config_name\` the agent's name, a \`name\` of its own each time and the brief as \`message\`; no \`instructions\`. It returns at once: \`wait\` for the result. The exploring agent is \`explore\`. Send an agent more work or a new commit with \`agents.send_message\`. An agent sees nothing of this session: its brief stands alone.
-- **Models**: you, the implementer and the reviewers all run on \`mistral-5-0-nano\`, and no model can be chosen at spawn. So the exception for Vibe's reviewers in \`{{workflow}}\` applies to every change: it needs a human review, never merge one without the user's \`merge\`, and its record says that the reviewers ran on the writer's model. Where the account's plan serves a second model in Vibe, their verdicts do not count as the required review: say so on the pull request, which is then to be reviewed in Claude Code.
+- **Two sets of agents**: no model can be chosen at spawn, so there is a free set (\`implementer\`, \`code-reviewer\`, \`consistency-reviewer\`) and a paid one (the same names with \`-paid\`). Before step 1, on a new or resumed session, run \`node .claude/agent-kit/adapters/vibe/plan.mjs\`: it answers \`paid\` or \`free\`, with why. Take the paid set only on an answer that starts with \`paid\`: then, where these texts name one of the three, spawn its \`-paid\` one. On any other answer, or if the command fails, take the free set and warn the user: say why, and that every change will need their review.
+- **Free set**: its implementer and reviewers run on \`${NANO}\`. So the exception for Vibe's reviewers in \`{{workflow}}\` applies to every change they review: it needs a human review, never merge one without the user's \`merge\`, and its record says that the reviewers ran on the writer's model. Where the account's plan serves a second model in Vibe, their verdicts do not count as the required review: say so on the pull request, which is then to be reviewed in Claude Code.
+- **Paid set**: \`implementer-paid\` runs on \`${NANO}\`, both paid reviewers on \`${FLASH}\`. The exception is not theirs, and "When a human must review" applies as written. A paid reviewer's verdict does not count for a change that a session on \`${FLASH}\` wrote any of: name in each brief the model that wrote the change. The plan's record does not prove that a model is served: if a paid agent cannot be spawned or fails on its first turn, say why and take the free set, with its rules and warning.
 `;
 
-const ROLES = {
-  lead: {
-    type: 'agent',
-    description: 'Lean orchestrator, to start a session with (vibe --agent lead): it plans, delegates implementation, has every change reviewed and hands the pull requests to the user.',
-    model: 'mistral-5-0-nano', values: LEAD_VALUES, appendix: LEAD,
-  },
-  implementer: {
-    model: 'mistral-5-0-nano',
-    appendix: `## In Mistral Vibe
+const IMPLEMENTER = `## In Mistral Vibe
 
 ${READ_FIRST}
 - You get no worktree of your own: the lead creates one with \`git worktree add\` and your brief names its absolute path. That is "your worktree" above. Without one, stop and say so.
 - Every shell command starts again in the project's root: begin each one with \`cd "<your worktree>" && \` (in PowerShell, \`Set-Location "<your worktree>"; \`), and give the file tools absolute paths inside your worktree.
 - The guards refuse your writes in the main working tree, by the file tools and the shell commands they can read. They do not see what a script, a build tool or a package manager writes: run those in your worktree only.
 - When a guard says your role is unknown, report it and stop.
-`,
+`;
+
+/** The three subagents of one set, named with `suffix`. `said` ends their descriptions. */
+const workers = (suffix, said, models) => ({
+  [`implementer${suffix}`]: { role: 'implementer', said, model: models.implementer, appendix: IMPLEMENTER },
+  // \`disabled\`: a second barrier behind the guards, on Vibe's names of the tools that write files.
+  ...Object.fromEntries(['code-reviewer', 'consistency-reviewer'].map((role) => [`${role}${suffix}`,
+    { role, said, model: models.reviewer, disabled: ['write_file', 'edit'], appendix: models.appendix }])),
+});
+
+const ROLES = {
+  lead: {
+    type: 'agent',
+    description: 'Lean orchestrator, to start a session with (vibe --agent lead): it plans, delegates implementation, has every change reviewed and hands the pull requests to the user.',
+    values: LEAD_VALUES, appendix: LEAD,
   },
-  // A second barrier behind the guards, on Vibe's names of the tools that write files.
-  'code-reviewer': { model: 'mistral-5-0-nano', disabled: ['write_file', 'edit'], appendix: REVIEWER },
-  'consistency-reviewer': { model: 'mistral-5-0-nano', disabled: ['write_file', 'edit'], appendix: REVIEWER },
+  // The free set keeps the names the agents had before there were two.
+  ...workers('', '', { implementer: NANO, reviewer: NANO, appendix: FREE_REVIEWER }),
+  ...workers('-paid', ' Of the paid set.', { implementer: NANO, reviewer: FLASH, appendix: PAID_REVIEWER }),
 };
 
 /** `{ name, path, content }` of each agent file. */
 export function agentFiles() {
-  return Object.entries(ROLES).map(([name, { type = 'subagent', description, model, disabled, values, appendix }]) => {
-    const worker = WORKERS[name] ?? {};
-    const instructions = fill([coreText(`roles/${name}.md`), appendix].join('\n'), { ...VALUES, ...worker.values, ...values });
+  return Object.entries(ROLES).map(([name, { role = name, said = '', type = 'subagent', description, model, disabled, values, appendix }]) => {
+    const worker = WORKERS[role] ?? {};
+    const instructions = fill([coreText(`roles/${role}.md`), appendix].join('\n'), { ...VALUES, ...worker.values, ...values });
     // A literal TOML string, which these would end or could not hold.
     if (/'''|'$/.test(instructions)) throw new Error(`the instructions of ${name} cannot be written as a TOML literal string`);
     const content = [
       `${MARK} Written by \`npx --no agent-kit sync\`, which overwrites it: the project's own rules go in ${PROJECT}.`,
       `agent_type = "${type}"`,
-      `description = ${JSON.stringify(description ?? worker.description)}`,
-      `active_model = "${model}"`,
+      `description = ${JSON.stringify(description ?? worker.description + said)}`,
+      ...(model ? [`active_model = "${model}"`] : []),
       ...(disabled ? [`disabled_tools = ${JSON.stringify(disabled)}`] : []),
       `instructions = '''\n${instructions}'''`,
       '',
