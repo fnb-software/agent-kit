@@ -1,6 +1,7 @@
 // The clean-up of what sessions leave behind, run by the lead when its session starts (agent-cleanup.mjs). It removes only
 // what loses nothing:
-// - a folder under .claude/worktrees/ that git no longer registers and that holds no file;
+// - a folder under .claude/worktrees/ that git no longer registers and that holds only folders and dangling links whose
+//   missing targets are inside that same folder; each link is unlinked, never followed;
 // - a `worktree-agent-*` branch with no commit missing from the base;
 // - a branch of a merged pull request of this repository that still points at the merged head, here and on origin, unless
 //   it looks long-lived: GitHub protects it or has rules on it, it has been the base of a pull request, or more than one
@@ -9,8 +10,8 @@
 // base of an open pull request. What it cannot tell, it leaves: with any list unread, it deletes nothing that depends on
 // it. It reports what it removed, with each branch's commit, and what it left and why. Tested by `npm test`.
 import { spawnSync } from 'node:child_process';
-import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync, rmdirSync } from 'node:fs';
-import { basename, join, resolve, sep } from 'node:path';
+import { existsSync, lstatSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmdirSync, unlinkSync } from 'node:fs';
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 
 const AGENT = 'worktree-agent-';
 /** A list this long may have been cut short. */
@@ -33,6 +34,8 @@ function canonical(path) {
   return process.platform === 'win32' || process.platform === 'darwin' ? found.toLowerCase() : found;
 }
 const within = (path, root) => path === root || path.startsWith(root.endsWith(sep) ? root : root + sep);
+/** Whether a path returned by `relative` stays below its base. */
+const isInside = (path) => path === '' || (path !== '..' && !path.startsWith(`..${sep}`) && !isAbsolute(path));
 
 /** `{ path, branch, locked }` of every worktree git registers, the main one first. */
 function worktrees(root) {
@@ -63,11 +66,77 @@ function inUse(trees) {
 
 // ---- Folders -----------------------------------------------------------------------------------------------------
 
-/** Whether a folder holds folders only, at any depth. A link is not a folder. */
-const hollow = (dir) => readdirSync(dir, { withFileTypes: true }).every((e) => e.isDirectory() && hollow(join(dir, e.name)));
-/** Removes such a folder, the deepest first. rmdir removes no file, so one that appeared meanwhile stays. */
-function removeHollow(dir) {
-  for (const e of readdirSync(dir, { withFileTypes: true })) if (e.isDirectory()) removeHollow(join(dir, e.name));
+/** Problems that keep a folder from removal: a file, or a link that is not safely removable. */
+function hollowProblems(dir, root) {
+  const problems = [];
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const path = join(dir, entry.name);
+    const stat = lstatSync(path);
+    if (stat.isSymbolicLink()) {
+      const problem = danglingProblem(path, root);
+      if (problem) problems.push(`link ${path} ${problem}`);
+    } else if (stat.isDirectory()) problems.push(...hollowProblems(path, root));
+    else problems.push(`file ${path}`);
+  }
+  return problems;
+}
+
+/**
+ * Null only when `link` has a missing target inside `root`. The target is resolved without following it; each existing
+ * component is checked with lstat, so a link in the target's path makes the case uncertain rather than traversed.
+ */
+function danglingProblem(link, root) {
+  let target;
+  try { target = resolve(dirname(link), readlinkSync(link)); } catch (error) {
+    return `its target could not be read (${error.code ?? error.message})`;
+  }
+  const base = resolve(root);
+  target = resolve(target);
+  let stat;
+  try { stat = lstatSync(base); } catch (error) {
+    return `its target could not be determined safely (${error.code ?? error.message})`;
+  }
+  if (stat.isSymbolicLink() || !stat.isDirectory()) return 'its target could not be determined safely (the leftover folder is not a real folder)';
+  let realBase;
+  try { realBase = realpathSync.native(base); } catch (error) {
+    return `its target could not be determined safely (${error.code ?? error.message})`;
+  }
+  // Resolve only the folder's own path. A target written through either its lexical or its real path is checked
+  // from realBase, without following any link below the folder.
+  const fromBase = relative(base, target);
+  const fromReal = relative(realBase, target);
+  const inside = isInside(fromBase) ? fromBase : isInside(fromReal) ? fromReal : null;
+  if (inside === null) return `its target ${target} is outside the leftover folder`;
+  const parts = inside ? inside.split(sep) : [];
+  let current = realBase;
+  for (let n = 0; n < parts.length; n++) {
+    current = join(current, parts[n]);
+    try { stat = lstatSync(current); } catch (error) {
+      // A missing component is missing too, but only after every earlier component was a real folder.
+      if (error.code === 'ENOENT') return null;
+      return `its target could not be determined safely (${error.code ?? error.message})`;
+    }
+    if (stat.isSymbolicLink()) {
+      if (n === parts.length - 1) return `its target ${target} exists`;
+      return `its target path goes through a link (${current})`;
+    }
+    if (n < parts.length - 1 && !stat.isDirectory()) return `its target could not be determined safely (${current} is not a folder)`;
+  }
+  return `its target ${target} exists`;
+}
+
+/** Removes a folder inspected as hollow, deepest first. unlink removes a link itself; rmdir removes no file. */
+function removeHollow(dir, root) {
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const path = join(dir, entry.name);
+    const stat = lstatSync(path);
+    if (stat.isSymbolicLink()) {
+      // Check again so a link that changed since the inspection is never unlinked.
+      if (danglingProblem(path, root)) throw new Error(`link ${path} is no longer safely removable`);
+      unlinkSync(path);
+    } else if (stat.isDirectory()) removeHollow(path, root);
+    else throw new Error(`file ${path} appeared`);
+  }
   rmdirSync(dir);
 }
 
@@ -84,17 +153,21 @@ function folders({ root, cwd, dryRun, trees, report }) {
       const path = join(dir, entry.name);
       const what = `folder ${path}`;
       try {
-        if (lstatSync(path).isSymbolicLink()) { report.left(what, 'a link'); continue; }
-        if (!entry.isDirectory()) continue;
+        const stat = lstatSync(path);
+        if (stat.isSymbolicLink()) { report.left(what, 'a link'); continue; }
+        if (!stat.isDirectory()) { report.left(what, 'a file'); continue; }
         const found = canonical(path);
         const tree = registered.get(found);
         if (tree) report.left(what, `a ${tree.locked ? 'locked' : 'registered'} worktree`);
         else if ([...registered.keys()].some((p) => within(p, found))) report.left(what, 'it holds a registered worktree');
         else if (within(canonical(cwd), found)) report.left(what, 'this command runs in it');
-        else if (!hollow(path)) report.left(what, 'git does not register it, and it is not empty');
         else {
-          if (!dryRun) removeHollow(path);
-          report.removed(what, 'empty, and git does not register it');
+          const problems = hollowProblems(path, path);
+          if (problems.length) report.left(what, `git does not register it, and it is not empty: ${problems.join('; ')}`);
+          else {
+            if (!dryRun) removeHollow(path, path);
+            report.removed(what, 'empty, and git does not register it');
+          }
         }
       } catch (error) {
         report.left(what, `it could not be removed (${error.code ?? error.message}): tried again at a later session start`);

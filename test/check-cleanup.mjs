@@ -2,9 +2,9 @@
 // it leaves, the dry run, and unread lists. A made-up `gh` answers for GitHub; the pushes are real. Then the installed
 // .claude/agent-cleanup.mjs, run as a process with the same stand-in, deletes through the GitHub App wrapper.
 import { spawn, spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join, relative } from 'node:path';
 import { cleanup, LIMIT } from '../core/cleanup.mjs';
 import { fixture } from './fixture.mjs';
 
@@ -93,6 +93,8 @@ function clean({ dir, lists }, options = {}) {
   return said.join('\n');
 }
 const removedLine = (said, what, verb = 'removed') => said.split('\n').some((l) => l.startsWith(`${verb}: ${what}`));
+/** existsSync follows a link and is false for a dangling one; lstat does not. */
+const present = (path) => { try { lstatSync(path); return true; } catch { return false; } };
 
 const ALL = ['closed', 'done', 'forked', 'in-use', 'main', 'merged-in-use', 'moved', 'open', 'under', 'unmerged', 'unrelated-empty', 'worktree-agent-empty',
   'worktree-agent-held', 'worktree-agent-live', 'worktree-agent-open', 'worktree-agent-used'];
@@ -126,6 +128,47 @@ for (const folder of ['gone', 'nested']) check(!existsSync(join(main.trees, fold
 check(existsSync(join(main.trees, 'work', 'note.txt')) && said.includes('it is not empty'), `a folder with a file should stay: ${said}`);
 for (const folder of ['one', 'agent-live', 'two']) check(existsSync(join(main.trees, folder, '.git')), `the registered worktree ${folder} should stay: ${said}`);
 check(clean(main).includes('0 removed'), 'a second run should find nothing more');
+
+// ---- Folders with links -------------------------------------------------------------------------------------------
+const linkScene = scene('links');
+const makeLinkAt = (path, target) => {
+  mkdirSync(dirname(path), { recursive: true });
+  // A Windows junction takes an absolute target; a POSIX link also checks relative-target resolution.
+  symlinkSync(WINDOWS ? target : relative(dirname(path), target), path, WINDOWS ? 'junction' : 'dir');
+  return path;
+};
+const makeLink = (folder, target, name = 'workspace') => makeLinkAt(join(linkScene.trees, folder, 'node_modules', name), target);
+const removable = join(linkScene.trees, 'removable');
+const removableLink = makeLink('removable', join(removable, 'workspaces', 'missing'));
+mkdirSync(join(removable, 'empty', 'deeper'), { recursive: true });
+const outsideMissing = join(root, 'outside-missing');
+const unsafe = join(linkScene.trees, 'unsafe');
+const safeButKept = makeLink('unsafe', join(unsafe, 'missing'));
+const outsideLink = makeLink('unsafe', outsideMissing, 'outside');
+const existing = join(linkScene.trees, 'existing');
+const existingTarget = join(existing, 'target');
+mkdirSync(existingTarget, { recursive: true });
+const existingLink = makeLink('existing', existingTarget);
+const through = join(linkScene.trees, 'through-link');
+const outsideDirectory = join(root, 'outside-directory');
+mkdirSync(outsideDirectory, { recursive: true });
+writeFileSync(join(outsideDirectory, 'keep.txt'), 'keep\n');
+const ancestor = makeLinkAt(join(through, 'path-link'), outsideDirectory);
+const throughLink = makeLink('through-link', join(through, 'path-link', 'missing'));
+const topLink = makeLinkAt(join(linkScene.trees, 'top-link'), join(linkScene.trees, 'missing-top-target'));
+
+const linkDry = clean(linkScene, { dryRun: true, push: () => { throw new Error('a dry run pushed'); } });
+check(removedLine(linkDry, `folder ${removable}`, 'would remove') && present(removableLink) && present(safeButKept) && present(outsideLink)
+  && present(existingLink) && present(throughLink) && present(topLink), `a dry run should list the removable folder and change no link: ${linkDry}`);
+const linkSaid = clean(linkScene);
+check(!present(removable) && removedLine(linkSaid, `folder ${removable}`), `a nested qualifying link and its empty folders should go: ${linkSaid}`);
+check(present(safeButKept) && present(outsideLink) && linkSaid.includes(`link ${outsideLink}`) && linkSaid.includes('outside the leftover folder'),
+  `an outside target should keep the whole folder, including its qualifying link, and be reported: ${linkSaid}`);
+check(present(existingLink) && present(existingTarget) && linkSaid.includes(`link ${existingLink}`) && linkSaid.includes('exists'),
+  `a link with an existing target should stay and be reported: ${linkSaid}`);
+check(present(ancestor) && present(throughLink) && existsSync(join(outsideDirectory, 'keep.txt')) && linkSaid.includes(`link ${throughLink}`)
+  && linkSaid.includes('goes through a link'), `a target path through a link should stay without touching its target: ${linkSaid}`);
+check(present(topLink) && linkSaid.includes(`folder ${topLink}: a link`), `a top-level dangling link should stay: ${linkSaid}`);
 
 // ---- What is not read is not deleted ------------------------------------------------------------------------------
 const unread = scene('unread');
