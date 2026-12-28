@@ -107,7 +107,8 @@ for (const rule of ['Never commit or push to the base branch directly', 'never f
   "Every change they review needs a human review, and when a reviewer ran on the writer's model, the review record says so",
   'The exception does not apply to a reviewer running in Claude Code, whichever tool wrote the change',
   'Where the plan does serve a second model there, the verdicts of those reviewers do not count as the required review',
-  '- a Mistral Vibe reviewer reviewed it']) {
+  '- a Mistral Vibe reviewer of the free set reviewed it',
+  "The paid reviewers have no exception: the verdict of one that ran on the model that wrote the change, or any part of it"]) {
   check(workflow.includes(rule), `the shared rules should say "${rule}"`);
 }
 for (const [role, rules] of Object.entries({

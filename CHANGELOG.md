@@ -4,6 +4,15 @@ For a project deciding whether to update: what changes for it and what it has to
 
 To take any update: install `#main` by default, or `#v<version>` for a tagged update when that tag exists; then run `npx --no agent-kit sync`, review the diff and commit what it wrote. A `lead` session started before keeps the old instructions.
 
+## 0.16.0
+
+- With Vibe: `sync` adds three agent files for a paid Mistral plan, `.vibe/agents/{implementer,code-reviewer,consistency-reviewer}-paid.toml`: the implementer on `mistral-5-0-nano`, the reviewers on `mistral-5-0-flash`. The three without `-paid` stay, as the free set. **Commit the new files.**
+- The `lead` now runs `node .claude/agent-kit/adapters/vibe/plan.mjs` at start and takes the paid set only when Vibe records a paid plan; otherwise it takes the free set and warns you. The script reads one internal file of Vibe (`whoami_cache.json` in its home) and prints only `paid` or `free` and why.
+- The `lead`'s file names no model any more: **select yours with `/model`** (Mistral 5 Flash, `mistral-5-0-flash`, on a paid plan; Mistral 5 Nano, `mistral-5-0-nano`, on a free one).
+- **Rules loosened:** a change reviewed by the paid reviewers follows the same human-review rule as in Claude Code, so the Vibe lead may merge it without you. The free set keeps the old rule. A paid reviewer's verdict does not count for a change written on `mistral-5-0-flash`.
+- Guards: the lead may start the three `-paid` agents, each with the rights of its role and no more.
+- Without Vibe, nothing to do.
+
 ## 0.15.0
 
 - Agent worktrees can have your gitignored env files and local data: **list them in a `.worktreeinclude` file** at the project's root (`.gitignore` syntax, only gitignored files are copied) and commit it. Without one, nothing changes. Claude Code copies them by itself; see "Local files in agent worktrees" in the README.

@@ -43,7 +43,9 @@ const config = (tools) => JSON.stringify({ githubApp: null, leadOnlyScripts: [],
 const opted = (name, files = {}) => folder(name, { [CONFIG]: config(['vibe']), ...files });
 const NAMES = ['guard-git', 'guard-browser', 'guard-project'];
 const ROLES = ['implementer', 'code-reviewer', 'consistency-reviewer'];
-const AGENTS = ['lead', ...ROLES].map((role) => `.vibe/agents/${role}.toml`);
+// The free set has the roles' names, the paid set the same with `-paid`: the same limits.
+const SET = [...ROLES, ...ROLES.map((role) => `${role}-paid`)];
+const AGENTS = ['lead', ...SET].map((role) => `.vibe/agents/${role}.toml`);
 
 // ---- The installed hooks -----------------------------------------------------------------------------------------
 
@@ -263,6 +265,25 @@ for (const role of ['code-reviewer', 'consistency-reviewer']) {
   // The limit the reviewer is told of: a shell write in the project passes.
   check((await sh(who, 'echo x > a.txt')) === null && (await sh(who, `echo x > "${slashed(outside)}"`))?.includes('outside this project'), `${role}: a shell write is refused outside the project only`);
 }
+// The paid set's agents have the rights of their role, no more.
+await turn('child-pi', 'implementer-paid', 'lead');
+const paidImpl = here('child-pi', 'lead');
+check((await sh(paidImpl, commit)) === null && (await writes(paidImpl, join(inner, 'a.txt'))) === null, `implementer-paid may commit and write in its worktree: ${await sh(paidImpl, commit)}`);
+check((await writes(paidImpl, 'a.txt'))?.includes('main working tree') && (await sh(paidImpl, 'echo x > a.txt'))?.includes('main working tree'), 'implementer-paid writes nothing in the main tree');
+check((await sh(paidImpl, 'git push origin main')) !== null && (await sh(paidImpl, 'node .claude/agent-gh.mjs gh pr merge 1')) !== null && (await sh(paidImpl, 'node .claude/agent-cleanup.mjs'))?.includes('run by the lead'), 'implementer-paid may not merge, push to the base or run the clean-up');
+for (const role of ['code-reviewer', 'consistency-reviewer']) {
+  const id = `child-${role}-paid`;
+  await turn(id, `${role}-paid`, 'lead');
+  const who = here(id, 'lead');
+  check((await sh(who, comment)) === null, `${role}-paid may comment: ${(await sh(who, comment))}`);
+  for (const command of [commit, 'git add a', 'git switch -c x', 'node .claude/agent-gh.mjs git push origin x', 'node .claude/agent-gh.mjs gh pr merge 1']) {
+    check((await sh(who, command))?.includes(`subagent ${role}:`), `${role}-paid should be refused as ${role}: ${command} ${await sh(who, command)}`);
+  }
+  for (const tool of ['file_system.write_file', 'file_system.edit']) {
+    check((await writes(who, join(inner, 'a.txt'), tool))?.includes('writes no file'), `${role}-paid: the guard should refuse its ${tool}`);
+  }
+}
+
 // A later turn of the same child, as a sent message starts one.
 await turn('child-i', 'implementer', 'lead', { input_kind: 'context' });
 check((await sh(impl, commit)) === null, 'a later turn should keep the role');
@@ -273,6 +294,14 @@ await turn('child-g', 'default', 'lead');
 await unknown(here('child-g', 'lead'), 'a generic child');
 await turn('child-e', 'explore', 'lead');
 await unknown(here('child-e', 'lead'), 'another agent type');
+// Names near the kit's give no role.
+for (const [n, name] of ['lead-paid', 'implementer-free', 'implementer-paid-paid', 'code-reviewer-paidx', '-paid', 'constructor', '__proto__'].entries()) {
+  await turn(`child-near-${n}`, name, 'lead');
+  await unknown(here(`child-near-${n}`, 'lead'), `an agent named ${name}`);
+}
+await turn('boss-p', 'implementer-paid', null);
+await turn('child-bp', 'implementer-paid', 'boss-p');
+await unknown(here('child-bp', 'boss-p'), "a paid child named as its parent's agent");
 await turn('boss', 'implementer', null);
 await turn('child-b', 'implementer', 'boss');
 await unknown(here('child-b', 'boss'), "a child named as its parent's agent");
@@ -381,8 +410,8 @@ for (const tool of ['file_system.write_file', 'file_system.edit']) {
     check((await writes(chief, path, tool))?.startsWith('Blocked for the lead: the lead writes no file'), `the lead's ${tool} should be refused: ${path} ${await writes(chief, path, tool)}`);
   }
 }
-for (const type of [...ROLES, 'explore']) check((await spawns(chief, type)) === null, `the lead may start ${type}: ${await spawns(chief, type)}`);
-for (const type of [undefined, 'default', 'lead', 'mine']) check((await spawns(chief, type))?.includes('starts only'), `the lead may not start ${type}: ${await spawns(chief, type)}`);
+for (const type of [...SET, 'explore']) check((await spawns(chief, type)) === null, `the lead may start ${type}: ${await spawns(chief, type)}`);
+for (const type of [undefined, 'default', 'lead', 'mine', 'lead-paid', 'explore-paid', 'implementer-free']) check((await spawns(chief, type))?.includes('starts only'), `the lead may not start ${type}: ${await spawns(chief, type)}`);
 for (const tool of ['file_system.read_file', 'skill.read', 'process.output', 'process.list', 'process.stop', 'agents.list_configs', 'agents.list',
   'agents.send_message', 'agents.interrupt', 'self.wait', 'self.sleep', 'vibe.todo', 'vibe.compact_context']) {
   check((await as(chief, tool, {})) === null, `the lead may call ${tool}: ${await as(chief, tool, {})}`);
@@ -395,6 +424,7 @@ for (const tool of beyond) {
 check((await spawns(here('lead', null), undefined)) === null, 'another main session may start a generic agent');
 const loop = ['git worktree add .claude/worktrees/three -b three', 'node .claude/agent-kit/adapters/vibe/watch.mjs o/r 1970-01-01T00:00:00Z 0',
   'node .claude/agent-kit/adapters/vibe/worktree-files.mjs .claude/worktrees/three',
+  'node .claude/agent-kit/adapters/vibe/plan.mjs',
   'git fetch', `${gh} gh pr merge 1 --squash`, `${gh} git commit -m x`, 'node .claude/agent-cleanup.mjs'];
 for (const command of loop) check((await sh(chief, command)) === null, `the lead's command should run: ${command} ${await sh(chief, command)}`);
 check((await as(chief, 'process.start', { command: loop[1] })) === null, 'the lead may start the watch');
@@ -451,33 +481,76 @@ for (const args of [{ repo: 'o' }, { repo: 'o/r?x' }, { since: '' }, { since: 'x
 const bad = spawnSync(process.execPath, [join(project, '.claude/agent-kit/adapters/vibe/watch.mjs')], { encoding: 'utf8' });
 check(bad.status === 1 && bad.stderr.includes('usage'), `the installed watch should run and say its usage: ${bad.stderr}`);
 
+// ---- The plan ----------------------------------------------------------------------------------------------------
+
+const planned = (vibeHome, env = {}) => {
+  const done = spawnSync(process.execPath, [join(project, '.claude/agent-kit/adapters/vibe/plan.mjs')], { encoding: 'utf8', env: { ...process.env, VIBE_HOME: vibeHome, ...env } });
+  check(done.status === 0 && done.stderr === '' && /^(paid|free): [^\n]+\n$/.test(done.stdout), `the installed plan script should answer one line: ${done.status} ${done.stdout}${done.stderr}`);
+  return done.stdout;
+};
+const NOW = Math.floor(Date.now() / 1000);
+const entry = (paid, more = {}, payload = {}) => ({ format: 4, stored_at_timestamp: NOW - 60, payload: { plan_name: 'SECRET-PLAN', has_paid_vibe_entitlement: paid, ...payload }, ...more });
+let cases = 0;
+const cached = (content) => folder(`plan-${cases++}`, { 'whoami_cache.json': typeof content === 'string' ? content : JSON.stringify(content) });
+for (const [why, content, answered] of [
+  ['one paid entry', { a: entry(true) }, /^paid: Vibe records a paid plan/],
+  ['two paid entries', { a: entry(true), b: entry(true) }, /^paid:/],
+  ['a free plan', { a: entry(false) }, /^free: Vibe records no paid plan/],
+  ['entries that disagree', { a: entry(true), b: entry(false) }, /^free: .*disagree/],
+  ['an old entry beside a paid one', { a: entry(true), b: entry(false, { stored_at_timestamp: NOW - 7 * 3600 }) }, /^paid:/],
+  ['an old entry alone', { a: entry(true, { stored_at_timestamp: NOW - 7 * 3600 }) }, /^free: .*no entry of the last six hours/],
+  ['no entry', {}, /^free: .*no entry/],
+  ['another format', { a: entry(true, { format: 5 }) }, /^free: .*shape/],
+  ['no time', { a: entry(true, { stored_at_timestamp: '1' }) }, /^free: .*shape/],
+  ['no flag', { a: entry(undefined) }, /^free: .*shape/],
+  ['a flag that is text', { a: entry('true') }, /^free: .*shape/],
+  ['no payload', { a: entry(true, { payload: undefined }) }, /^free: .*shape/],
+  ['a bad entry beside a paid one', { a: entry(true), b: null }, /^free: .*shape/],
+  ['a list', [], /^free: .*shape/],
+  ['not JSON', 'SECRET-PLAN', /^free: .*cannot be read/],
+]) {
+  const said = planned(cached(content));
+  check(answered.test(said) && !said.includes('SECRET'), `the plan, ${why}: ${said}`);
+}
+check(/^free: there is no whoami_cache\.json/.test(planned(join(root, 'no-vibe-home'))), 'no file should be free');
+check(/^free:/.test(planned(folder('plan-folder', { 'whoami_cache.json/x': '' }))), 'a folder of that name should be free');
+// Without VIBE_HOME it is ~/.vibe, and `~` in VIBE_HOME is the home folder, as Vibe reads them.
+writeFileSync(join(folder('plan-home/.vibe'), 'whoami_cache.json'), JSON.stringify({ a: entry(true) }));
+const inHome = { HOME: join(root, 'plan-home'), USERPROFILE: join(root, 'plan-home') };
+check(planned('', inHome).startsWith('paid:') && planned('~/.vibe', inHome).startsWith('paid:'), 'the file of ~/.vibe should be read');
+
 // ---- Agent files -------------------------------------------------------------------------------------------------
 
-for (const role of ROLES) {
-  const text = read(project, `.vibe/agents/${role}.toml`);
+for (const name of SET) {
+  const role = name.replace(/-paid$/, '');
+  const paid = name !== role;
+  const text = read(project, `.vibe/agents/${name}.toml`);
   const reviewer = role !== 'implementer';
-  check(text.startsWith('# agent-kit: managed.') && text.includes('\nagent_type = "subagent"\n') && /\ndescription = ".+"\n/.test(text), `${role}: a marked subagent with a description`);
-  check(text.includes('\nactive_model = "mistral-5-0-nano"\n'), `${role}: its model`);
-  check(text.includes("the exception for Vibe's reviewers") === reviewer && text.includes('Say in your report that the change needs a human review') === reviewer, `${role}: only a reviewer is told it runs on the implementer's model`);
-  check(text.includes('\ndisabled_tools = ["write_file","edit"]\n') === reviewer, `${role}: only a reviewer has the file tools denied`);
-  check(text.includes('The guards refuse your `write_file` and `edit` calls') === reviewer, `${role}: only a reviewer is told the guards refuse its writes`);
-  check(["whenever `mistral-5-0-nano` wrote it", 'your verdict does not count as the required review'].every((s) => text.includes(s) === reviewer), `${role}: only a reviewer is told when to disclose its model and when its verdict does not count`);
+  check(text.startsWith('# agent-kit: managed.') && text.includes('\nagent_type = "subagent"\n') && /\ndescription = ".+"\n/.test(text), `${name}: a marked subagent with a description`);
+  check(text.includes(`\nactive_model = "mistral-5-0-${paid && reviewer ? 'flash' : 'nano'}"\n`), `${name}: its model`);
+  check(text.includes('Of the paid set.') === paid, `${name}: only a paid agent is described as one`);
+  check(text.includes("the exception for Vibe's reviewers") === (reviewer && !paid) && text.includes('Say in your report that the change needs a human review') === (reviewer && !paid), `${name}: only a free reviewer is told it runs on the implementer's model`);
+  check(text.includes('\ndisabled_tools = ["write_file","edit"]\n') === reviewer, `${name}: only a reviewer has the file tools denied`);
+  check(text.includes('The guards refuse your `write_file` and `edit` calls') === reviewer, `${name}: only a reviewer is told the guards refuse its writes`);
+  check(text.includes("whenever `mistral-5-0-nano` wrote it") === (reviewer && !paid) && text.includes('your verdict does not count as the required review') === reviewer, `${name}: only a reviewer is told when to disclose its model and when its verdict does not count`);
+  check(["If a session on `mistral-5-0-flash` wrote any of the change", 'the change then needs a human review'].every((t) => text.includes(t) === (reviewer && paid)), `${name}: a paid reviewer is told that it does not count on the writer's model`);
   const [, instructions] = /\ninstructions = '''\n([\s\S]*)'''\n$/.exec(text) ?? [];
-  check(instructions && !instructions.includes("'''") && !/\{\{|\r/.test(text), `${role}: instructions, with no placeholder or CR left`);
-  check(['AGENTS.md', '.claude/rules/agent-kit.md', '.claude/rules/agent-kit-project.md', 'node .claude/agent-gh.mjs'].every((t) => instructions?.includes(t)), `${role}: the instructions should send it to the rules`);
+  check(instructions && !instructions.includes("'''") && !/\{\{|\r/.test(text), `${name}: instructions, with no placeholder or CR left`);
+  check(['AGENTS.md', '.claude/rules/agent-kit.md', '.claude/rules/agent-kit-project.md', 'node .claude/agent-gh.mjs'].every((t) => instructions?.includes(t)), `${name}: the instructions should send it to the rules`);
   // The same role text as Claude Code's agent.
   const shared = read(project, `.claude/agents/${role}.md`).split('-->\n\n')[1];
-  check(instructions?.startsWith(shared), `${role}: the role text should be Claude Code's`);
+  check(instructions?.startsWith(shared), `${name}: the role text should be Claude Code's`);
 }
 const lead = read(project, '.vibe/agents/lead.toml');
 check(lead.startsWith('# agent-kit: managed.') && lead.includes('\nagent_type = "agent"\n') && /\ndescription = ".+"\n/.test(lead)
-  && lead.includes('\nactive_model = "mistral-5-0-nano"\n'), 'the lead: a marked agent with a description and its model');
+  && !/^active_model/m.test(lead.split("instructions = '''")[0]), 'the lead: a marked agent with a description and no model of its own');
 // Vibe would deny its subagents what the lead's file denies.
 check(!/^(disabled_tools|enabled_tools|\[tools)/m.test(lead.split("instructions = '''")[0]), "the lead's file should deny no tool");
 const [, led] = /\ninstructions = '''\n([\s\S]*)'''\n$/.exec(lead) ?? [];
 check(led && !led.includes("'''") && !/\{\{|\r/.test(lead), 'the lead: instructions, with no placeholder or CR left');
 for (const needed of ['git commit --dry-run', '.agent-kit-guard-check', 'git worktree add', 'node .claude/agent-kit/adapters/vibe/worktree-files.mjs .claude/worktrees/<short-name>', 'node .claude/agent-kit/adapters/vibe/watch.mjs <repo> <since> <seen>',
-  'call `wait`', 'config_name', 'agents.send_message', 'needs a human review', 'vibe --agent lead', 'vibe --version', '.claude/ .vibe/']) {
+  'node .claude/agent-kit/adapters/vibe/plan.mjs', 'Take the paid set only on an answer that starts with `paid`', 'take the free set and warn the user', 'every change they review: it needs a human review, never merge one without the user\'s `merge`',
+  'A paid reviewer\'s verdict does not count for a change that a session on `mistral-5-0-flash` wrote any of', 'call `wait`', 'config_name', 'agents.send_message', 'needs a human review', 'vibe --agent lead', 'vibe --version', '.claude/ .vibe/']) {
   check(led?.includes(needed), `the Vibe lead should be told: ${needed}`);
 }
 for (const claude of ['SendMessage', 'run_in_background', 'initialPrompt', 'isolation:', 'claude --version', 'Monitor', 'requiredMinimumVersion', 'In Claude Code\n', 'until ME=']) {
