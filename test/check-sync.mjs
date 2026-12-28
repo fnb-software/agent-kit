@@ -1,9 +1,9 @@
 // Checks `agent-kit sync`: a fresh project, a re-run, a project with its own settings, config and agents, and that the installed
 // guards block when their config or code is missing or broken. And that this repository's own .claude/ and .vibe/ are what sync writes.
 import { spawnSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { delimiter, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { close, inProcess } from './hooks.mjs';
 
@@ -44,44 +44,73 @@ const answer = async (dir, guard, input, entry = false) => {
 const hook = (dir, guard, command, extra = {}, entry) => answer(dir, guard, { tool_name: 'Bash', tool_input: { command }, cwd: dir, ...extra }, entry);
 
 // The installed package carries the changelog linked from README.md.
+const envValue = (env, name) => {
+  const key = Object.keys(env).find((key) => key.toLowerCase() === name);
+  return key === undefined ? undefined : env[key];
+};
+const withoutEnv = (env, name) => Object.fromEntries(
+  Object.entries(env).filter(([key]) => key.toLowerCase() !== name),
+);
 const npmEnvironment = (env, cache) => {
-  const normalized = Object.fromEntries(Object.entries(env).filter(([key]) => key.toLowerCase() !== 'npm_config_cache'));
+  const normalized = withoutEnv(env, 'npm_config_cache');
   normalized.npm_config_cache = cache;
   return normalized;
 };
-const quoteCmdArg = (value) => `"${value.replaceAll('"', '\\"')}"`;
-const npmSpawn = (args, options, { platform = process.platform, npmCli = null, spawn = spawnSync } = {}) => {
-  if (npmCli && existsSync(npmCli)) return spawn(process.execPath, [npmCli, ...args], options);
-  if (platform === 'win32') {
-    // A .cmd shim needs cmd.exe; quote the complete command rather than passing unescaped args through a shell.
-    const command = ['npm.cmd', ...args.map(quoteCmdArg)].join(' ');
-    return spawn(command, { ...options, shell: true });
+const resolveNpmCli = ({ env = process.env, execPath = process.execPath } = {}) => {
+  const candidates = [];
+  const add = (path) => { if (path && !candidates.includes(path)) candidates.push(path); };
+  const npmExecPath = envValue(env, 'npm_execpath');
+  if (npmExecPath) add(resolve(npmExecPath));
+  const nodeDir = dirname(execPath);
+  for (const path of [
+    join(nodeDir, 'node_modules', 'npm', 'bin', 'npm-cli.js'),
+    join(nodeDir, '..', 'lib', 'node_modules', 'npm', 'bin', 'npm-cli.js'),
+    join(nodeDir, '..', 'share', 'nodejs', 'npm', 'bin', 'npm-cli.js'),
+    join(nodeDir, '..', 'node_modules', 'npm', 'bin', 'npm-cli.js'),
+  ]) add(path);
+  const pathValue = envValue(env, 'path');
+  for (const dir of (pathValue ?? '').split(delimiter).filter(Boolean)) {
+    const pathDir = resolve(dir.replace(/^"|"$/g, ''));
+    for (const path of [
+      join(pathDir, 'npm-cli.js'),
+      join(pathDir, 'node_modules', 'npm', 'bin', 'npm-cli.js'),
+      join(pathDir, '..', 'node_modules', 'npm', 'bin', 'npm-cli.js'),
+      join(pathDir, '..', 'lib', 'node_modules', 'npm', 'bin', 'npm-cli.js'),
+      join(pathDir, '..', 'share', 'nodejs', 'npm', 'bin', 'npm-cli.js'),
+    ]) add(path);
+    for (const name of ['npm', 'npm.cmd']) {
+      const shim = join(pathDir, name);
+      if (!existsSync(shim)) continue;
+      try { add(join(dirname(realpathSync(shim)), 'npm-cli.js')); } catch {}
+    }
   }
-  return spawn('npm', args, options);
+  return candidates.find((path) => {
+    try { return statSync(path).isFile(); } catch { return false; }
+  }) ?? null;
+};
+const npmSpawn = (args, options, { env = process.env, execPath = process.execPath, spawn = spawnSync } = {}) => {
+  const npmCli = resolveNpmCli({ env, execPath });
+  if (!npmCli) return { status: 1, stdout: '', stderr: 'Unable to resolve npm-cli.js; set npm_execpath or put npm on PATH.' };
+  return spawn(process.execPath, [npmCli, ...args], options);
 };
 const normalizedEnv = npmEnvironment({ NPM_CONFIG_CACHE: 'user', npm_config_cache: 'other', PATH: 'path' }, 'temporary');
 check(normalizedEnv.npm_config_cache === 'temporary' && normalizedEnv.PATH === 'path'
   && Object.keys(normalizedEnv).filter((key) => key.toLowerCase() === 'npm_config_cache').length === 1,
   'npm cache environment should replace every casing of npm_config_cache');
-const npmLaunches = [];
-npmSpawn(['pack', 'C:/kit with spaces', '--offline'], {}, {
-  platform: 'win32', npmCli: join(root, 'missing-npm-cli.js'), spawn: (...args) => { npmLaunches.push(args); return { status: 0 }; },
-});
-const [windowsCommand, windowsOptions] = npmLaunches[0] ?? [];
-check(npmLaunches.length === 1 && windowsOptions?.shell === true && windowsCommand === 'npm.cmd "pack" "C:/kit with spaces" "--offline"',
-  'direct-node Windows fallback should quote npm.cmd and its arguments when npm-cli.js is absent');
-if (process.platform === 'win32') {
-  const fallback = npmSpawn(['--version'], { cwd: root, encoding: 'utf8', env: npmEnvironment(process.env, join(root, 'cache')) }, {
-    platform: 'win32', npmCli: join(root, 'missing-npm-cli.js'),
-  });
-  check(fallback.status === 0, `direct-node Windows fallback should run npm: ${fallback.stderr ?? fallback.error?.message ?? ''}`);
-}
+const missingNpm = npmSpawn(['--version'], {}, { env: {}, execPath: join(root, 'missing-node', 'node.exe') });
+check(missingNpm.status === 1 && missingNpm.stderr.includes('npm-cli.js'), 'npm launcher should fail clearly when npm-cli.js cannot be resolved');
 
-const pack = folder('pack');
+// Resolve once to put the real CLI directory on PATH, then force the pack through that fallback.
+// KIT retains its trailing separator and pack%PATH% keeps percent characters literal.
+const npmCli = resolveNpmCli();
+const pack = folder('pack%PATH%');
 const packArgs = ['pack', KIT, '--pack-destination', pack, '--json', '--ignore-scripts', '--offline'];
-const packOptions = { cwd: pack, encoding: 'utf8', env: npmEnvironment(process.env, join(pack, 'cache')) };
-const npmCli = process.env.npm_execpath ?? join(dirname(process.execPath), 'node_modules/npm/bin/npm-cli.js');
-const packed = npmSpawn(packArgs, packOptions, { npmCli });
+const packEnv = npmEnvironment(process.env, join(pack, 'cache'));
+const fallbackEnv = withoutEnv(withoutEnv(packEnv, 'npm_execpath'), 'path');
+fallbackEnv.PATH = npmCli ? resolve(dirname(npmCli), '../../..') : root;
+const packed = npmSpawn(packArgs, { cwd: pack, encoding: 'utf8', env: fallbackEnv }, {
+  env: fallbackEnv, execPath: join(root, 'missing-node', 'node.exe'),
+});
 let packedFiles = [];
 try { packedFiles = JSON.parse(packed.stdout)[0]?.files ?? []; } catch {}
 const packedOutput = packed.error ? packed.error.message : `${packed.stdout ?? ''}${packed.stderr ?? ''}`;
