@@ -6,7 +6,7 @@ To take any update: install `#main` by default, or `#v<version>` for a tagged up
 
 ## 0.17.0
 
-- The lead now has a shared soft batch/context limit for Claude Code and Vibe: 🔴 blocking and 🟠 major work costs 2 slots, 🟡 minor work costs 1, and unlabelled or direct work costs 2. Completion alone does not release slots; only explicit compaction resets the count to zero. There is no fixed six-slot or one-extra hard cap. Check actual context on resume and before every new task. At or above 50% but below 80%, offer compaction/handover and wait for your choice; at or above 80%, or when usage is unknown at the cap, start no new work. **Update and run `npx --no agent-kit sync`, then review the diff and commit what it wrote.** Live context reporting and compaction remain unverified; never compact without your explicit request.
+- The lead now has a shared soft batch/context limit for Claude Code and Vibe: 🔴 blocking and 🟠 major work costs 2 slots, 🟡 minor work costs 1, and unlabelled or direct work costs 2. Completion alone does not release slots; handover and resume preserve the aggregate used/reserved weight and task states, and only explicit user-requested compaction resets the total to zero. There is no fixed six-slot or one-extra hard cap. Check actual context on resume and before every new task. At or above 50% but below 80%, offer compaction/handover and wait for your choice; at or above 80%, or when usage is unknown at the cap, start no new work. **Update and run `npx --no agent-kit sync`, then review the diff and commit what it wrote.** Live context reporting and compaction remain unverified; never compact without your explicit request.
 
 ## 0.16.0
 
