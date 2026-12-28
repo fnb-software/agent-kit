@@ -48,3 +48,4 @@ Documentation is Markdown only, and the Markdown in `core/` is not documentation
 - No publishing by default. Creating a release tag `v<version>` is optional and comes after a handover; otherwise it is created only when the user asks for it.
 - Queue changes that each raise the version in `package.json`: they rewrite the same files.
 - The GitHub App is `fnb-gh-agents`.
+- The GitHub App lacks the `workflows` permission; the owner must push changes under `.github/workflows/`, because an agent push is refused.
