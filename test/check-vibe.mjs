@@ -566,26 +566,48 @@ for (const needed of ['these two and no others', 'Make call 2 whatever call 1 an
 check(led?.split('git commit --dry-run').length === 2 && led.includes('ask_user_question'), 'the trial is told once, and the question tool is named as refused');
 // The same text as Claude Code's lead where no tool words it for itself.
 const theirLead = read(project, '.claude/agents/lead.md');
-const batchRules = [
-  'Batch capacity is 6 slots',
-  '🔴 blocking and 🟠 major issues cost 2',
-  '🟡 minor issues cost 1',
-  'unlabelled or direct work counts as 2 conservatively',
-  'The cap is a soft planning target',
-  'current and maximum context tokens are known',
-  'current usage is below 50% of the maximum',
-  'At 50%',
-  "actually compact only after the user's explicit request",
-  'otherwise offer a session handover',
-  'Hard-stop at 80%',
-  'If usage or maximum is unknown when the cap is reached, stop rather than guess',
-  'Use current/maximum context only when the tool exposes them',
-];
+const wholeSection = (text, heading) => text?.split(`\n${heading}\n`)[1]?.split('\n## ')[0];
+const sharedSections = {
+  '## The next task': [
+    'The cap is a soft planning target, not a hard six-slot ceiling',
+    'unlabelled or direct work counts as 2 conservatively',
+    'completion alone does not release slots',
+    'Only explicit compaction resets the slot count to zero',
+    'no fixed extra-task allowance',
+    'below 50% context usage, work may exceed six slots when context allows',
+    'Check actual current and maximum context tokens on resume and before every new task',
+    'use current/maximum context only when the tool exposes them',
+    'never assume a resumed session starts at 0%',
+    'Use the current band after any jump',
+    'At or above 50% but below 80%',
+    "offer the tool's own compaction command when available",
+    "wait for the user's choice before any new work",
+    'If the user explicitly continues, work may continue, including beyond six slots when context allows',
+    'At or above 80%, start nothing new and hand over',
+    "Never invoke compaction without the user's explicit request",
+  ],
+  '## Several changes at once': [
+    'same aggregate weighted-slot and context-percentage rule above',
+    "reserving every side-by-side task's full weight before any spawn",
+    'checking the aggregate usage on resume and before each new task',
+    'no per-loop or per-task extra allowance',
+    'At or above 50% but below 80%',
+    "wait for the user's compaction/handover choice before any new loop",
+    'at or above 80%, start nothing new and hand over',
+  ],
+};
+for (const [heading, clauses] of Object.entries(sharedSections)) {
+  const vibeSection = wholeSection(led, heading);
+  const claudeSection = wholeSection(theirLead, heading);
+  check(vibeSection && claudeSection && vibeSection === claudeSection
+    && clauses.every((clause) => vibeSection.includes(clause) && claudeSection.includes(clause)),
+  `the Vibe lead's complete ${heading} section should equal Claude Code's and contain every shared clause`);
+}
 for (const [name, text] of [['Vibe', led], ['Claude', theirLead]]) {
-  for (const rule of batchRules) check(text?.includes(rule), `${name} lead should include: ${rule}`);
   check(typeof text === 'string' && !/\{\{/.test(text), `${name} lead should have no placeholder left`);
   for (const old of ['A batch is about three pull requests', 'once this session has opened three', 'Run up to three loops side by side',
-    'A batch is about five pull requests', 'once this session has opened five', 'Run up to five loops side by side', '150k tokens']) {
+    'A batch is about five pull requests', 'once this session has opened five', 'Run up to five loops side by side', '150k tokens',
+    'Before exceeding it', 'allow one extra task', 'one-extra-task', 'At 50%, offer', 'Hard-stop at 80%']) {
     check(typeof text === 'string' && !text.includes(old), `${name} lead should not retain: ${old}`);
   }
 }

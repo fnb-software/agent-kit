@@ -4,6 +4,10 @@ For a project deciding whether to update: what changes for it and what it has to
 
 To take any update: install `#main` by default, or `#v<version>` for a tagged update when that tag exists; then run `npx --no agent-kit sync`, review the diff and commit what it wrote. A `lead` session started before keeps the old instructions.
 
+## 0.17.0
+
+- The lead now has a shared soft batch/context limit for Claude Code and Vibe: 🔴 blocking and 🟠 major work costs 2 slots, 🟡 minor work costs 1, and unlabelled or direct work costs 2. Completion alone does not release slots; only explicit compaction resets the count to zero. There is no fixed six-slot or one-extra hard cap. Check actual context on resume and before every new task. At or above 50% but below 80%, offer compaction/handover and wait for your choice; at or above 80%, or when usage is unknown at the cap, start no new work. **Update and run `npx --no agent-kit sync`, then review the diff and commit what it wrote.** Live context reporting and compaction remain unverified; never compact without your explicit request.
+
 ## 0.16.0
 
 - With Vibe: `sync` adds three agent files for a paid Mistral plan, `.vibe/agents/{implementer,code-reviewer,consistency-reviewer}-paid.toml`: the implementer on `mistral-5-0-nano`, the reviewers on `mistral-5-0-flash`. The three without `-paid` stay, as the free set. **Commit the new files.**
