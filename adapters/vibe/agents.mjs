@@ -56,7 +56,7 @@ const LEAD = `## In Mistral Vibe
 - The guards also refuse you \`write_file\`, \`edit\`, any agent but \`implementer\`, \`code-reviewer\`, \`consistency-reviewer\`, the same three with \`-paid\` and \`explore\`, Vibe\'s question tool (\`ask_user_question\`), and every web, MCP, connector or session tool: where these texts say to ask in chat, ask in plain text, then \`wait\`. They do not refuse a shell command that writes a file in the project: never write one that way (the copy of local files into a new worktree, under "Branch and delegate", is the one exception).
 - Where the workflow names \`claude --agent lead\`, yours is \`{{leadCommand}}\`. A new lead session means leaving this one and starting that. A forked or rewound session only reads: tell the user to start a new one.
 - The commands here are bash, which Vibe uses on Windows when Git for Windows is installed. If your shell is PowerShell, tell the user and stop. Every command starts in the project's root: begin one about a worktree with \`cd "<that worktree>" && \`. A command still running at its timeout (300 seconds unless you set one) is stopped: run a longer one, such as the full check, with \`process.start\` and \`wait\` for it. That is what "in the background" means here.
-- **Agents**: \`agents.spawn\` (\`tools.agents.spawn\` inside \`run_typescript\`) with \`config_name\` the agent's name, a \`name\` of its own each time and the brief as \`message\`; no \`instructions\`. It returns at once: \`wait\` for the result. The exploring agent is \`explore\`. Send an agent more work or a new commit with \`agents.send_message\`. An agent sees nothing of this session: its brief stands alone.
+- **Agents**: \`agents.spawn\` (\`tools.agents.spawn\` inside \`run_typescript\`) with \`config_name\` the agent's name, a \`name\` of its own each time and the brief as \`message\`; no \`instructions\`. It returns at once: \`wait\` for the result. The kit-managed exploring agent is \`explore\`: its project profile replaces Vibe's built-in no-shell profile and permits read-only shell/\`git\`/ \`gh\` research, with \`bash\`, \`read_file\` and \`grep\` as its intended tools. It has no write role and is not a commenter. Its profile and the text guards are not a sandbox: under \`auto-approve\` Vibe may bypass profile lists, and shell writes not understood by the guards remain possible inside the project. Never write; human review is required. Send an agent more work or a new commit with \`agents.send_message\`. An agent sees nothing of this session: its brief stands alone.
 - **Two sets of agents**: no model can be chosen at spawn, so there is a free set (\`implementer\`, \`code-reviewer\`, \`consistency-reviewer\`) and a paid one (the same names with \`-paid\`). Before step 1, on a new or resumed session, run \`node .claude/agent-kit/adapters/vibe/plan.mjs\`: it answers \`paid\` or \`free\`, with why. Take the paid set only on an answer that starts with \`paid\`: then, where these texts name one of the three, spawn its \`-paid\` one. On any other answer, or if the command fails, take the free set and warn the user: say why, and that every change will need their review.
 - **Free set**: its implementer and reviewers run on \`${NANO}\`. So the exception for Vibe's reviewers in \`{{workflow}}\` applies to every change they review: it needs a human review, never merge one without the user's \`merge\`, and its record says that the reviewers ran on the writer's model. Where the account's plan serves a second model in Vibe, their verdicts do not count as the required review: say so on the pull request, which is then to be reviewed by the paid reviewers or in Claude Code.
 - **Paid set**: \`implementer-paid\` runs on \`${NANO}\`, both paid reviewers on \`${FLASH}\`. The exception is not theirs, and "When a human must review" applies as written. A paid reviewer's verdict does not count for a change that a session on \`${FLASH}\` wrote any of, and that change is then reviewed in Claude Code instead: name in each brief the model that wrote the change. The plan's record does not prove that a model is served: if a paid agent cannot be spawned or fails on its first turn, say why and take the free set, with its rules and warning.
@@ -69,6 +69,14 @@ ${READ_FIRST}
 - Every shell command starts again in the project's root: begin each one with \`cd "<your worktree>" && \` (in PowerShell, \`Set-Location "<your worktree>"; \`), and give the file tools absolute paths inside your worktree.
 - The guards refuse your writes in the main working tree, by the file tools and the shell commands they can read. They do not see what a script, a build tool or a package manager writes: run those in your worktree only.
 - When a guard says your role is unknown, report it and stop.
+`;
+
+const EXPLORE = `## In Mistral Vibe
+
+${READ_FIRST}
+- The kit-managed \`.vibe/agents/explore.toml\` replaces Vibe's built-in no-shell \`explore\` profile. Your intended tools are exactly \`bash\`, \`read_file\` and \`grep\`: use the shell for read-only local \`git\` and GitHub \`gh\` research.
+- \`write_file\` and \`edit\` are disabled in the profile as a second barrier, and the guards refuse them too. You have no write role and are not a commenter: every git or gh write and every pull-request comment is refused.
+- This is not a hard read-only sandbox. Profile tool lists, allowlists and denylists are not a sandbox, and under \`auto-approve\` Vibe may bypass them. The text-reading shell guards are not a sandbox either: shell writes not understood by the guards remain possible inside the project, as for reviewers. Never write; human review is required.
 `;
 
 /** The three subagents of one set, named with `suffix`. `said` ends their descriptions. */
@@ -85,6 +93,11 @@ const ROLES = {
     description: 'Lean orchestrator, to start a session with (vibe --agent lead): it plans, delegates implementation, has every change reviewed and hands the pull requests to the user.',
     values: LEAD_VALUES, appendix: LEAD,
   },
+  explore: {
+    role: 'explore',
+    description: 'Explores the project and its GitHub state for the lead with read-only repository research; changes no file and posts no comments.',
+    enabled: ['bash', 'read_file', 'grep'], disabled: ['write_file', 'edit'], appendix: EXPLORE,
+  },
   // The free set keeps the names the agents had before there were two.
   ...workers('', '', { implementer: NANO, reviewer: NANO, appendix: FREE_REVIEWER }),
   ...workers('-paid', ' Of the paid set.', { implementer: NANO, reviewer: FLASH, appendix: PAID_REVIEWER }),
@@ -92,7 +105,7 @@ const ROLES = {
 
 /** `{ name, path, content }` of each agent file. */
 export function agentFiles() {
-  return Object.entries(ROLES).map(([name, { role = name, said = '', type = 'subagent', description, model, disabled, values, appendix }]) => {
+  return Object.entries(ROLES).map(([name, { role = name, said = '', type = 'subagent', description, model, enabled, disabled, values, appendix }]) => {
     const worker = WORKERS[role] ?? {};
     const instructions = fill([coreText(`roles/${role}.md`), appendix].join('\n'), { ...VALUES, ...worker.values, ...values });
     // A literal TOML string, which these would end or could not hold.
@@ -102,6 +115,7 @@ export function agentFiles() {
       `agent_type = "${type}"`,
       `description = ${JSON.stringify(description ?? worker.description + said)}`,
       ...(model ? [`active_model = "${model}"`] : []),
+      ...(enabled ? [`enabled_tools = ${JSON.stringify(enabled)}`] : []),
       ...(disabled ? [`disabled_tools = ${JSON.stringify(disabled)}`] : []),
       `instructions = '''\n${instructions}'''`,
       '',

@@ -45,7 +45,7 @@ const NAMES = ['guard-git', 'guard-browser', 'guard-project'];
 const ROLES = ['implementer', 'code-reviewer', 'consistency-reviewer'];
 // The free set has the roles' names, the paid set the same with `-paid`: the same limits.
 const SET = [...ROLES, ...ROLES.map((role) => `${role}-paid`)];
-const AGENTS = ['lead', ...SET].map((role) => `.vibe/agents/${role}.toml`);
+const AGENTS = ['lead', ...SET, 'explore'].map((role) => `.vibe/agents/${role}.toml`);
 
 // ---- The installed hooks -----------------------------------------------------------------------------------------
 
@@ -292,8 +292,22 @@ check((await sh(impl, commit)) === null, 'a later turn should keep the role');
 const unknown = async (who, why) => check((await sh(who, commit))?.includes('subagent unknown') && (await sh(who, comment)) !== null && (await writes(who, join(inner, 'a.txt')))?.includes('writes no file'), `${why} should be unknown: ${(await sh(who, commit))}`);
 await turn('child-g', 'default', 'lead');
 await unknown(here('child-g', 'lead'), 'a generic child');
-await turn('child-e', 'explore', 'lead');
-await unknown(here('child-e', 'lead'), 'another agent type');
+await turn('child-x', 'explore', 'lead');
+const explorer = here('child-x', 'lead');
+for (const command of ['pwd', 'git status', 'git diff', 'git log --oneline -1', 'gh issue view 89', 'gh pr view 1', 'gh api repos/o/r/issues/89']) {
+  const said = await sh(explorer, command);
+  check(said === null, `explore may read with ${command}: ${said}`);
+}
+for (const tool of ['file_system.write_file', 'file_system.edit']) {
+  const said = await writes(explorer, join(inner, 'a.txt'), tool);
+  check(said?.includes('subagent explore'), `explore must not use ${tool}: ${said}`);
+}
+for (const command of [commit, 'git add a', 'git push origin main', 'gh pr create --base main', 'gh issue comment 1 --body x', 'gh pr comment 1 --body x', comment]) {
+  const said = await sh(explorer, command);
+  check(said?.includes('subagent explore'), `explore must not write with ${command}: ${said}`);
+}
+await turn('child-e', 'explore-paid', 'lead');
+await unknown(here('child-e', 'lead'), 'explore-paid');
 // Names near the kit's give no role.
 for (const [n, name] of ['lead-paid', 'implementer-free', 'implementer-paid-paid', 'code-reviewer-paidx', '-paid', 'constructor', '__proto__'].entries()) {
   await turn(`child-near-${n}`, name, 'lead');
@@ -541,6 +555,14 @@ for (const name of SET) {
   const shared = read(project, `.claude/agents/${role}.md`).split('-->\n\n')[1];
   check(instructions?.startsWith(shared), `${name}: the role text should be Claude Code's`);
 }
+const exploreText = read(project, '.vibe/agents/explore.toml');
+check(exploreText.startsWith('# agent-kit: managed.') && exploreText.includes('\nagent_type = "subagent"\n') && /\ndescription = ".+"\n/.test(exploreText), 'explore: a marked, kit-managed subagent with a description');
+check(exploreText.includes('\nenabled_tools = ["bash","read_file","grep"]\n') && exploreText.includes('\ndisabled_tools = ["write_file","edit"]\n'), 'explore: the shell/read tools are enabled and the file writers are disabled');
+const [, exploreInstructions] = /\ninstructions = '''\n([\s\S]*)'''\n$/.exec(exploreText) ?? [];
+check(exploreInstructions && !exploreInstructions.includes("'''") && !/\{\{|\r/.test(exploreText), 'explore: instructions, with no placeholder or CR left');
+for (const needed of ['replaces Vibe\'s built-in no-shell', '`bash`, `read_file` and `grep`', '`write_file` and `edit`', 'not a commenter', 'not a hard read-only sandbox', '`auto-approve`', 'shell writes not understood by the guards remain possible inside the project', 'human review is required']) {
+  check(exploreInstructions?.includes(needed), `explore should be told: ${needed}`);
+}
 const lead = read(project, '.vibe/agents/lead.toml');
 check(lead.startsWith('# agent-kit: managed.') && lead.includes('\nagent_type = "agent"\n') && /\ndescription = ".+"\n/.test(lead)
   && !/^active_model/m.test(lead.split("instructions = '''")[0]), 'the lead: a marked agent with a description and no model of its own');
@@ -550,7 +572,8 @@ const [, led] = /\ninstructions = '''\n([\s\S]*)'''\n$/.exec(lead) ?? [];
 check(led && !led.includes("'''") && !/\{\{|\r/.test(lead), 'the lead: instructions, with no placeholder or CR left');
 for (const needed of ['git commit --dry-run', '.agent-kit-guard-check', 'git worktree add', 'node .claude/agent-kit/adapters/vibe/worktree-files.mjs .claude/worktrees/<short-name>', 'node .claude/agent-kit/adapters/vibe/watch.mjs <repo> <since> <seen>',
   'node .claude/agent-kit/adapters/vibe/plan.mjs', 'Take the paid set only on an answer that starts with `paid`', 'take the free set and warn the user', 'every change they review: it needs a human review, never merge one without the user\'s `merge`',
-  'A paid reviewer\'s verdict does not count for a change that a session on `mistral-5-0-flash` wrote any of', 'call `wait`', 'config_name', 'agents.send_message', 'needs a human review', 'vibe --agent lead', 'vibe --version', '.claude/ .vibe/']) {
+  'A paid reviewer\'s verdict does not count for a change that a session on `mistral-5-0-flash` wrote any of', 'call `wait`', 'config_name', 'agents.send_message', 'needs a human review', 'vibe --agent lead', 'vibe --version', '.claude/ .vibe/',
+  'kit-managed exploring agent is `explore`', '`bash`, `read_file` and `grep`', '`auto-approve`', 'human review is required']) {
   check(led?.includes(needed), `the Vibe lead should be told: ${needed}`);
 }
 for (const claude of ['SendMessage', 'run_in_background', 'initialPrompt', 'isolation:', 'claude --version', 'Monitor', 'requiredMinimumVersion', 'In Claude Code\n', 'until ME=']) {
