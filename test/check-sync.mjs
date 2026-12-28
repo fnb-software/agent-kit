@@ -42,6 +42,20 @@ const answer = async (dir, guard, input, entry = false) => {
   return spawnSync(process.execPath, [join(dir, '.claude/hooks', guard)], { encoding: 'utf8', input: stdin });
 };
 const hook = (dir, guard, command, extra = {}, entry) => answer(dir, guard, { tool_name: 'Bash', tool_input: { command }, cwd: dir, ...extra }, entry);
+
+// The installed package carries the changelog linked from README.md.
+const pack = folder('pack');
+const packArgs = ['pack', KIT, '--pack-destination', pack, '--json', '--ignore-scripts', '--offline'];
+const packOptions = { cwd: pack, encoding: 'utf8', env: { ...process.env, npm_config_cache: join(pack, 'cache') } };
+const npmCli = process.env.npm_execpath ?? join(dirname(process.execPath), 'node_modules/npm/bin/npm-cli.js');
+const packed = existsSync(npmCli)
+  ? spawnSync(process.execPath, [npmCli, ...packArgs], packOptions)
+  : spawnSync('npm', packArgs, packOptions);
+let packedFiles = [];
+try { packedFiles = JSON.parse(packed.stdout)[0]?.files ?? []; } catch {}
+const packedOutput = packed.error ? packed.error.message : `${packed.stdout ?? ''}${packed.stderr ?? ''}`;
+check(packed.status === 0 && packedFiles.some((file) => file.path === 'CHANGELOG.md'), `npm pack should include CHANGELOG.md: ${packedOutput}`);
+
 const guards = (settings, matcher = 'Bash|PowerShell', event = 'PreToolUse') => (settings.hooks?.[event] ?? []).filter((g) => g.matcher === matcher).flatMap((g) => g.hooks);
 const FILE_MATCHER = 'Bash|PowerShell|Edit|MultiEdit|Write|NotebookEdit';
 const wired = (settings, guard, matcher, event) => guards(settings, matcher, event).filter((h) => h.command === 'node' && h.args?.[0] === `\${CLAUDE_PROJECT_DIR}/.claude/hooks/${guard}` && h.onFailure === 'block' && !h.async && !h.asyncRewake).length === 1;
