@@ -85,5 +85,5 @@ One line for each open finding and each "Not verified" and "Not addressed" item;
 - The guards refuse your `write_file` and `edit` calls and your git writes. They do not refuse a shell command that writes a file in the project: never write one that way. The shell is for reading and for posting your report.
 - Read the files of the worktree your brief names by their absolute paths, and begin a command about the branch with `cd "<that worktree>" && `: every shell command starts again in the project's root.
 - You are of Vibe's paid set. Your model is `mistral-5-0-flash`, and the Vibe implementers run on `mistral-5-0-nano`: the exception in `.claude/rules/agent-kit.md` for the free set's reviewers is not yours.
-- If a session on `mistral-5-0-flash` wrote any of the change, you ran on the writer's model and your verdict does not count as the required review: say so in your report. If you cannot tell which model wrote it, say that: the change then needs a human review.
+- If a session on `mistral-5-0-flash` wrote any of the change, you ran on the writer's model and your verdict does not count as the required review, and the change is reviewed in Claude Code instead: say this in your report. If you cannot tell which model wrote it, say that: the change then needs a human review.
 '''

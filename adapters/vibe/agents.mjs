@@ -27,7 +27,7 @@ const FREE_REVIEWER = reviewer([
 ]);
 const PAID_REVIEWER = reviewer([
   `- You are of Vibe's paid set. Your model is \`${FLASH}\`, and the Vibe implementers run on \`${NANO}\`: the exception in \`{{workflow}}\` for the free set's reviewers is not yours.`,
-  `- If a session on \`${FLASH}\` wrote any of the change, you ran on the writer's model and your verdict does not count as the required review: say so in your report. If you cannot tell which model wrote it, say that: the change then needs a human review.`,
+  `- If a session on \`${FLASH}\` wrote any of the change, you ran on the writer's model and your verdict does not count as the required review, and the change is reviewed in Claude Code instead: say this in your report. If you cannot tell which model wrote it, say that: the change then needs a human review.`,
 ]);
 
 // The lead's placeholders that a tool words for itself (roles/lead.md), and its appendix.
@@ -58,8 +58,8 @@ const LEAD = `## In Mistral Vibe
 - The commands here are bash, which Vibe uses on Windows when Git for Windows is installed. If your shell is PowerShell, tell the user and stop. Every command starts in the project's root: begin one about a worktree with \`cd "<that worktree>" && \`. A command still running at its timeout (300 seconds unless you set one) is stopped: run a longer one, such as the full check, with \`process.start\` and \`wait\` for it. That is what "in the background" means here.
 - **Agents**: \`agents.spawn\` (\`tools.agents.spawn\` inside \`run_typescript\`) with \`config_name\` the agent's name, a \`name\` of its own each time and the brief as \`message\`; no \`instructions\`. It returns at once: \`wait\` for the result. The exploring agent is \`explore\`. Send an agent more work or a new commit with \`agents.send_message\`. An agent sees nothing of this session: its brief stands alone.
 - **Two sets of agents**: no model can be chosen at spawn, so there is a free set (\`implementer\`, \`code-reviewer\`, \`consistency-reviewer\`) and a paid one (the same names with \`-paid\`). Before step 1, on a new or resumed session, run \`node .claude/agent-kit/adapters/vibe/plan.mjs\`: it answers \`paid\` or \`free\`, with why. Take the paid set only on an answer that starts with \`paid\`: then, where these texts name one of the three, spawn its \`-paid\` one. On any other answer, or if the command fails, take the free set and warn the user: say why, and that every change will need their review.
-- **Free set**: its implementer and reviewers run on \`${NANO}\`. So the exception for Vibe's reviewers in \`{{workflow}}\` applies to every change they review: it needs a human review, never merge one without the user's \`merge\`, and its record says that the reviewers ran on the writer's model. Where the account's plan serves a second model in Vibe, their verdicts do not count as the required review: say so on the pull request, which is then to be reviewed in Claude Code.
-- **Paid set**: \`implementer-paid\` runs on \`${NANO}\`, both paid reviewers on \`${FLASH}\`. The exception is not theirs, and "When a human must review" applies as written. A paid reviewer's verdict does not count for a change that a session on \`${FLASH}\` wrote any of: name in each brief the model that wrote the change. The plan's record does not prove that a model is served: if a paid agent cannot be spawned or fails on its first turn, say why and take the free set, with its rules and warning.
+- **Free set**: its implementer and reviewers run on \`${NANO}\`. So the exception for Vibe's reviewers in \`{{workflow}}\` applies to every change they review: it needs a human review, never merge one without the user's \`merge\`, and its record says that the reviewers ran on the writer's model. Where the account's plan serves a second model in Vibe, their verdicts do not count as the required review: say so on the pull request, which is then to be reviewed by the paid reviewers or in Claude Code.
+- **Paid set**: \`implementer-paid\` runs on \`${NANO}\`, both paid reviewers on \`${FLASH}\`. The exception is not theirs, and "When a human must review" applies as written. A paid reviewer's verdict does not count for a change that a session on \`${FLASH}\` wrote any of, and that change is then reviewed in Claude Code instead: name in each brief the model that wrote the change. The plan's record does not prove that a model is served: if a paid agent cannot be spawned or fails on its first turn, say why and take the free set, with its rules and warning.
 `;
 
 const IMPLEMENTER = `## In Mistral Vibe
@@ -74,7 +74,7 @@ ${READ_FIRST}
 /** The three subagents of one set, named with `suffix`. `said` ends their descriptions. */
 const workers = (suffix, said, models) => ({
   [`implementer${suffix}`]: { role: 'implementer', said, model: models.implementer, appendix: IMPLEMENTER },
-  // \`disabled\`: a second barrier behind the guards, on Vibe's names of the tools that write files.
+  // `disabled`: a second barrier behind the guards, on Vibe's names of the tools that write files.
   ...Object.fromEntries(['code-reviewer', 'consistency-reviewer'].map((role) => [`${role}${suffix}`,
     { role, said, model: models.reviewer, disabled: ['write_file', 'edit'], appendix: models.appendix }])),
 });
