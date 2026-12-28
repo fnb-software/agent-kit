@@ -1,7 +1,7 @@
 // Checks `agent-kit sync`: a fresh project, a re-run, a project with its own settings, config and agents, and that the installed
 // guards block when their config or code is missing or broken. And that this repository's own .claude/ and .vibe/ are what sync writes.
 import { spawnSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -56,33 +56,29 @@ const npmEnvironment = (env, cache) => {
   normalized.npm_config_cache = cache;
   return normalized;
 };
+// Only explicit standard layouts are supported. Regular-file npm shims are not parsed;
+// custom shims require npm_execpath to point directly to npm-cli.js.
+const npmCliError = 'Unable to resolve npm-cli.js from npm_execpath or standard Node/npm layouts. Custom regular-file shims are not resolved; set npm_execpath to the path of npm-cli.js.';
 const resolveNpmCli = ({ env = process.env, execPath = process.execPath } = {}) => {
   const candidates = [];
   const add = (path) => { if (path && !candidates.includes(path)) candidates.push(path); };
+  const addLayouts = (prefix) => {
+    for (const path of [
+      join(prefix, 'node_modules', 'npm', 'bin', 'npm-cli.js'),
+      join(prefix, 'lib', 'node_modules', 'npm', 'bin', 'npm-cli.js'),
+      join(prefix, 'share', 'nodejs', 'npm', 'bin', 'npm-cli.js'),
+    ]) add(path);
+  };
   const npmExecPath = envValue(env, 'npm_execpath');
   if (npmExecPath) add(resolve(npmExecPath));
   const nodeDir = dirname(execPath);
-  for (const path of [
-    join(nodeDir, 'node_modules', 'npm', 'bin', 'npm-cli.js'),
-    join(nodeDir, '..', 'lib', 'node_modules', 'npm', 'bin', 'npm-cli.js'),
-    join(nodeDir, '..', 'share', 'nodejs', 'npm', 'bin', 'npm-cli.js'),
-    join(nodeDir, '..', 'node_modules', 'npm', 'bin', 'npm-cli.js'),
-  ]) add(path);
+  addLayouts(nodeDir);
+  addLayouts(resolve(nodeDir, '..'));
   const pathValue = envValue(env, 'path');
   for (const dir of (pathValue ?? '').split(delimiter).filter(Boolean)) {
     const pathDir = resolve(dir.replace(/^"|"$/g, ''));
-    for (const path of [
-      join(pathDir, 'npm-cli.js'),
-      join(pathDir, 'node_modules', 'npm', 'bin', 'npm-cli.js'),
-      join(pathDir, '..', 'node_modules', 'npm', 'bin', 'npm-cli.js'),
-      join(pathDir, '..', 'lib', 'node_modules', 'npm', 'bin', 'npm-cli.js'),
-      join(pathDir, '..', 'share', 'nodejs', 'npm', 'bin', 'npm-cli.js'),
-    ]) add(path);
-    for (const name of ['npm', 'npm.cmd']) {
-      const shim = join(pathDir, name);
-      if (!existsSync(shim)) continue;
-      try { add(join(dirname(realpathSync(shim)), 'npm-cli.js')); } catch {}
-    }
+    addLayouts(pathDir);
+    addLayouts(resolve(pathDir, '..'));
   }
   return candidates.find((path) => {
     try { return statSync(path).isFile(); } catch { return false; }
@@ -90,15 +86,30 @@ const resolveNpmCli = ({ env = process.env, execPath = process.execPath } = {}) 
 };
 const npmSpawn = (args, options, { env = process.env, execPath = process.execPath, spawn = spawnSync } = {}) => {
   const npmCli = resolveNpmCli({ env, execPath });
-  if (!npmCli) return { status: 1, stdout: '', stderr: 'Unable to resolve npm-cli.js; set npm_execpath or put npm on PATH.' };
+  if (!npmCli) return { status: 1, stdout: '', stderr: npmCliError };
   return spawn(process.execPath, [npmCli, ...args], options);
 };
 const normalizedEnv = npmEnvironment({ NPM_CONFIG_CACHE: 'user', npm_config_cache: 'other', PATH: 'path' }, 'temporary');
 check(normalizedEnv.npm_config_cache === 'temporary' && normalizedEnv.PATH === 'path'
   && Object.keys(normalizedEnv).filter((key) => key.toLowerCase() === 'npm_config_cache').length === 1,
   'npm cache environment should replace every casing of npm_config_cache');
-const missingNpm = npmSpawn(['--version'], {}, { env: {}, execPath: join(root, 'missing-node', 'node.exe') });
-check(missingNpm.status === 1 && missingNpm.stderr.includes('npm-cli.js'), 'npm launcher should fail clearly when npm-cli.js cannot be resolved');
+const customShimDir = folder('custom-shim-bin');
+const customCliDir = folder('custom-cli');
+const customCli = join(customCliDir, 'npm-cli.js');
+writeFileSync(customCli, 'console.log("custom npm cli");\n');
+for (const name of ['npm', 'npm.cmd', 'npm.exe']) writeFileSync(join(customShimDir, name), 'regular-file shim\n');
+const customEnv = withoutEnv(withoutEnv(process.env, 'npm_execpath'), 'path');
+customEnv.PATH = customShimDir;
+const customLaunch = { env: customEnv, execPath: join(root, 'missing-node', 'node.exe') };
+const unresolvedCustom = npmSpawn(['--version'], { encoding: 'utf8' }, customLaunch);
+check(unresolvedCustom.status === 1 && unresolvedCustom.stderr.includes('npm_execpath')
+  && unresolvedCustom.stderr.includes('npm-cli.js') && unresolvedCustom.stderr.includes('regular-file'),
+  'custom regular-file shims should require npm_execpath pointing to npm-cli.js');
+const resolvedCustom = npmSpawn(['--version'], { encoding: 'utf8' }, {
+  ...customLaunch, env: { ...customEnv, npm_execpath: customCli },
+});
+check(resolvedCustom.status === 0 && resolvedCustom.stdout.includes('custom npm cli'),
+  `npm_execpath should launch a custom CLI: ${resolvedCustom.stderr ?? resolvedCustom.error?.message ?? ''}`);
 
 // Resolve once to put the real CLI directory on PATH, then force the pack through that fallback.
 // KIT retains its trailing separator and pack%PATH% keeps percent characters literal.
