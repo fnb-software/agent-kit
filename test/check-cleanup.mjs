@@ -2,9 +2,11 @@
 // it leaves, the dry run, and unread lists. A made-up `gh` answers for GitHub; the pushes are real. Then the installed
 // .claude/agent-cleanup.mjs, run as a process with the same stand-in, deletes through the GitHub App wrapper.
 import { spawn, spawnSync } from 'node:child_process';
+import fs from 'node:fs';
 import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
-import { dirname, join, relative } from 'node:path';
+import { basename, dirname, join, relative } from 'node:path';
 import { cleanup, LIMIT } from '../core/cleanup.mjs';
 import { fixture } from './fixture.mjs';
 
@@ -96,6 +98,27 @@ const removedLine = (said, what, verb = 'removed') => said.split('\n').some((l) 
 /** existsSync follows a link and is false for a dangling one; lstat does not. */
 const present = (path) => { try { lstatSync(path); return true; } catch { return false; } };
 
+/** Replace a candidate immediately before its atomic quarantine rename, deterministically. */
+function withRenameRace(match, replace, action) {
+  const original = fs.renameSync;
+  let destination = null;
+  fs.renameSync = (from, to, ...args) => {
+    if (match(from)) {
+      destination = to;
+      replace(from);
+    }
+    return original(from, to, ...args);
+  };
+  syncBuiltinESMExports();
+  try {
+    const said = action();
+    return { said, destination };
+  } finally {
+    fs.renameSync = original;
+    syncBuiltinESMExports();
+  }
+}
+
 const ALL = ['closed', 'done', 'forked', 'in-use', 'main', 'merged-in-use', 'moved', 'open', 'under', 'unmerged', 'unrelated-empty', 'worktree-agent-empty',
   'worktree-agent-held', 'worktree-agent-live', 'worktree-agent-open', 'worktree-agent-used'];
 const ORIGIN = ['closed', 'done', 'forked', 'main', 'merged-in-use', 'moved', 'open', 'under', 'unmerged'];
@@ -161,7 +184,8 @@ const linkDry = clean(linkScene, { dryRun: true, push: () => { throw new Error('
 check(removedLine(linkDry, `folder ${removable}`, 'would remove') && present(removableLink) && present(safeButKept) && present(outsideLink)
   && present(existingLink) && present(throughLink) && present(topLink), `a dry run should list the removable folder and change no link: ${linkDry}`);
 const linkSaid = clean(linkScene);
-check(!present(removable) && removedLine(linkSaid, `folder ${removable}`), `a nested qualifying link and its empty folders should go: ${linkSaid}`);
+check(!present(removable) && linkSaid.includes(`removed: folder ${removable}: only folders and safe dangling links, and git does not register it`),
+  `a nested qualifying link and its empty folders should go with the actual eligibility reason: ${linkSaid}`);
 check(present(safeButKept) && present(outsideLink) && linkSaid.includes(`link ${outsideLink}`) && linkSaid.includes('outside the leftover folder'),
   `an outside target should keep the whole folder, including its qualifying link, and be reported: ${linkSaid}`);
 check(present(existingLink) && present(existingTarget) && linkSaid.includes(`link ${existingLink}`) && linkSaid.includes('exists'),
@@ -169,6 +193,38 @@ check(present(existingLink) && present(existingTarget) && linkSaid.includes(`lin
 check(present(ancestor) && present(throughLink) && existsSync(join(outsideDirectory, 'keep.txt')) && linkSaid.includes(`link ${throughLink}`)
   && linkSaid.includes('goes through a link'), `a target path through a link should stay without touching its target: ${linkSaid}`);
 check(present(topLink) && linkSaid.includes(`folder ${topLink}: a link`), `a top-level dangling link should stay: ${linkSaid}`);
+
+// ---- Races at quarantine --------------------------------------------------------------------------------
+const raceLink = scene('race-link');
+const raceLinkRoot = join(raceLink.trees, 'race');
+const raceLinkPath = join(raceLinkRoot, 'node_modules', 'ws');
+makeLinkAt(raceLinkPath, join(raceLinkRoot, 'workspaces', 'missing'));
+const raceLinkOutside = join(root, 'race-link-outside');
+mkdirSync(raceLinkOutside, { recursive: true });
+writeFileSync(join(raceLinkOutside, 'keep.txt'), 'keep\n');
+const linkRace = withRenameRace((from) => basename(from) === 'ws', (from) => {
+  fs.unlinkSync(from);
+  fs.writeFileSync(from, 'replacement\n');
+}, () => clean(raceLink));
+check(linkRace.destination && present(linkRace.destination) && fs.readFileSync(linkRace.destination, 'utf8') === 'replacement\n'
+  && fs.readFileSync(join(raceLinkOutside, 'keep.txt'), 'utf8') === 'keep\n' && linkRace.said.includes('manual review'),
+`a regular-file replacement must be quarantined, not unlinked, and the outside folder must stay: ${linkRace.said}`);
+
+const raceDirectory = scene('race-directory');
+const raceDirectoryRoot = join(raceDirectory.trees, 'race');
+const raceNested = join(raceDirectoryRoot, 'nested');
+mkdirSync(raceNested, { recursive: true });
+const raceDirectoryOutside = join(root, 'race-directory-outside');
+mkdirSync(join(raceDirectoryOutside, 'empty'), { recursive: true });
+writeFileSync(join(raceDirectoryOutside, 'keep.txt'), 'keep\n');
+const directoryRace = withRenameRace((from) => basename(from) === 'nested', (from) => {
+  fs.rmdirSync(from);
+  symlinkSync(WINDOWS ? raceDirectoryOutside : relative(dirname(from), raceDirectoryOutside), from, WINDOWS ? 'junction' : 'dir');
+}, () => clean(raceDirectory));
+check(directoryRace.destination && present(directoryRace.destination) && lstatSync(directoryRace.destination).isSymbolicLink()
+  && existsSync(join(raceDirectoryOutside, 'empty')) && fs.readFileSync(join(raceDirectoryOutside, 'keep.txt'), 'utf8') === 'keep\n'
+  && directoryRace.said.includes('manual review'),
+`a directory replaced by a symlink must not be traversed or have its outside target removed: ${directoryRace.said}`);
 
 // ---- What is not read is not deleted ------------------------------------------------------------------------------
 const unread = scene('unread');

@@ -8,9 +8,11 @@
 //   was merged from it. One that was merged from once and shows none of these cannot be told from a task branch.
 // It never removes a registered worktree, the base or default branch, a branch a worktree uses, or one that is the head or
 // base of an open pull request. What it cannot tell, it leaves: with any list unread, it deletes nothing that depends on
-// it. It reports what it removed, with each branch's commit, and what it left and why. Tested by `npm test`.
+// it. It reports what it removed, with each branch's commit, and what it left and why. Folder candidates are
+// atomically quarantined on the same filesystem and revalidated after the rename; uncertain entries remain for review.
+// Tested by `npm test`.
 import { spawnSync } from 'node:child_process';
-import { existsSync, lstatSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmdirSync, unlinkSync } from 'node:fs';
+import { existsSync, lstatSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmdirSync, unlinkSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 
 const AGENT = 'worktree-agent-';
@@ -66,49 +68,91 @@ function inUse(trees) {
 
 // ---- Folders -----------------------------------------------------------------------------------------------------
 
-/** Problems that keep a folder from removal: a file, or a link that is not safely removable. */
-function hollowProblems(dir, root) {
+const QUARANTINE = '.agent-cleanup-quarantine-';
+
+/** The logical leftover path and its real location, which can differ after an atomic quarantine rename. */
+function makeLocation(root, actualRoot = root) {
+  const logicalRoot = resolve(root);
+  const absolute = resolve(actualRoot);
+  const realParent = realpathSync.native(dirname(absolute));
+  const realRoot = join(realParent, basename(absolute));
+  const stat = lstatSync(realRoot);
+  if (stat.isSymbolicLink() || !stat.isDirectory()) throw new Error(`folder ${logicalRoot} is not a real folder`);
+  return { root: logicalRoot, actualRoot: realRoot };
+}
+
+/** Whether a directory entry exists without following a final link. */
+function entryExists(path) {
+  try { lstatSync(path); return true; } catch (error) {
+    if (error.code === 'ENOENT') return false;
+    throw error;
+  }
+}
+
+/** A rename preserves the entry identity where the platform exposes a nonzero inode. */
+const sameEntry = (before, after) => before.ino !== 0 && before.dev === after.dev && before.ino === after.ino;
+
+/** Atomically move an entry into a unique quarantine container on the same filesystem. */
+function quarantineEntry(path) {
+  const container = mkdtempSync(join(dirname(path), QUARANTINE));
+  const q = { container, path: join(container, 'entry') };
+  try { renameSync(path, q.path); } catch (error) {
+    // A failed rename leaves the source alone; remove only a container that is known to be empty.
+    try {
+      if (entryExists(q.path)) error.quarantine = container;
+      else rmdirSync(container);
+    } catch { error.quarantine = container; }
+    throw error;
+  }
+  return q;
+}
+
+function withQuarantine(q, error) {
+  if (error.quarantine) return error;
+  const wrapped = new Error(`${firstLine(error)}; quarantine ${q.container} left for manual review`);
+  wrapped.quarantine = q.container;
+  return wrapped;
+}
+
+/** Problems that keep a folder from removal: a file, a quarantine, or a link that is not safely removable. */
+function hollowProblems(dir, location, logicalDir = location.root) {
   const problems = [];
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     const path = join(dir, entry.name);
+    const logicalPath = join(logicalDir, entry.name);
+    if (entry.name.startsWith(QUARANTINE)) {
+      problems.push(`quarantine ${logicalPath} left for manual review`);
+      continue;
+    }
     const stat = lstatSync(path);
     if (stat.isSymbolicLink()) {
-      const problem = danglingProblem(path, root);
-      if (problem) problems.push(`link ${path} ${problem}`);
-    } else if (stat.isDirectory()) problems.push(...hollowProblems(path, root));
-    else problems.push(`file ${path}`);
+      const problem = danglingProblem(path, location, logicalPath);
+      if (problem) problems.push(`link ${logicalPath} ${problem}`);
+    } else if (stat.isDirectory()) problems.push(...hollowProblems(path, location, logicalPath));
+    else problems.push(`file ${logicalPath}`);
   }
   return problems;
 }
 
 /**
- * Null only when `link` has a missing target inside `root`. The target is resolved without following it; each existing
- * component is checked with lstat, so a link in the target's path makes the case uncertain rather than traversed.
+ * Null only when `link` has a missing target inside the logical leftover folder. `logicalLink` retains the link's
+ * original location after quarantine; target components are checked with lstat and no link is traversed.
  */
-function danglingProblem(link, root) {
-  let target;
-  try { target = resolve(dirname(link), readlinkSync(link)); } catch (error) {
+function danglingProblem(link, location, logicalLink = link) {
+  let raw;
+  try { raw = readlinkSync(link); } catch (error) {
     return `its target could not be read (${error.code ?? error.message})`;
   }
-  const base = resolve(root);
-  target = resolve(target);
+  const target = resolve(dirname(logicalLink), raw);
+  const inside = relative(location.root, target);
+  if (!isInside(inside)) return `its target ${target} is outside the leftover folder`;
   let stat;
-  try { stat = lstatSync(base); } catch (error) {
+  try { stat = lstatSync(location.actualRoot); } catch (error) {
     return `its target could not be determined safely (${error.code ?? error.message})`;
   }
   if (stat.isSymbolicLink() || !stat.isDirectory()) return 'its target could not be determined safely (the leftover folder is not a real folder)';
-  let realBase;
-  try { realBase = realpathSync.native(base); } catch (error) {
-    return `its target could not be determined safely (${error.code ?? error.message})`;
-  }
-  // Resolve only the folder's own path. A target written through either its lexical or its real path is checked
-  // from realBase, without following any link below the folder.
-  const fromBase = relative(base, target);
-  const fromReal = relative(realBase, target);
-  const inside = isInside(fromBase) ? fromBase : isInside(fromReal) ? fromReal : null;
-  if (inside === null) return `its target ${target} is outside the leftover folder`;
   const parts = inside ? inside.split(sep) : [];
-  let current = realBase;
+  let current = location.actualRoot;
   for (let n = 0; n < parts.length; n++) {
     current = join(current, parts[n]);
     try { stat = lstatSync(current); } catch (error) {
@@ -125,19 +169,76 @@ function danglingProblem(link, root) {
   return `its target ${target} exists`;
 }
 
-/** Removes a folder inspected as hollow, deepest first. unlink removes a link itself; rmdir removes no file. */
-function removeHollow(dir, root) {
+/** Remove the contents of an already quarantined tree, quarantining and revalidating every entry before deletion. */
+function removeQuarantined(dir, location, logicalDir) {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     const path = join(dir, entry.name);
-    const stat = lstatSync(path);
-    if (stat.isSymbolicLink()) {
-      // Check again so a link that changed since the inspection is never unlinked.
-      if (danglingProblem(path, root)) throw new Error(`link ${path} is no longer safely removable`);
-      unlinkSync(path);
-    } else if (stat.isDirectory()) removeHollow(path, root);
-    else throw new Error(`file ${path} appeared`);
+    const logicalPath = join(logicalDir, entry.name);
+    if (entry.name.startsWith(QUARANTINE)) throw new Error(`quarantine ${logicalPath} left for manual review`);
+    const before = lstatSync(path);
+    if (before.isSymbolicLink()) {
+      const raw = readlinkSync(path);
+      const problem = danglingProblem(path, location, logicalPath);
+      if (problem) throw new Error(`link ${logicalPath} ${problem}`);
+      const q = quarantineEntry(path);
+      try {
+        if (entryExists(path)) throw new Error(`replacement at ${logicalPath}`);
+        const after = lstatSync(q.path);
+        if (!sameEntry(before, after) || !after.isSymbolicLink() || readlinkSync(q.path) !== raw) {
+          throw new Error(`quarantined link ${logicalPath} changed`);
+        }
+        const movedProblem = danglingProblem(q.path, location, logicalPath);
+        if (movedProblem) throw new Error(`link ${logicalPath} ${movedProblem}`);
+        unlinkSync(q.path);
+        rmdirSync(q.container);
+      } catch (error) { throw withQuarantine(q, error); }
+    } else if (before.isDirectory()) {
+      const q = quarantineEntry(path);
+      try {
+        if (entryExists(path)) throw new Error(`replacement at ${logicalPath}`);
+        const after = lstatSync(q.path);
+        if (!sameEntry(before, after) || !after.isDirectory() || after.isSymbolicLink()) {
+          throw new Error(`quarantined folder ${logicalPath} changed`);
+        }
+        const problems = hollowProblems(q.path, location, logicalPath);
+        if (problems.length) throw new Error(problems.join('; '));
+        removeQuarantined(q.path, location, logicalPath);
+        if (entryExists(path)) throw new Error(`replacement at ${logicalPath}`);
+        const finalStat = lstatSync(q.path);
+        if (!sameEntry(before, finalStat) || !finalStat.isDirectory() || finalStat.isSymbolicLink()) {
+          throw new Error(`quarantined folder ${logicalPath} changed before removal`);
+        }
+        rmdirSync(q.path);
+        rmdirSync(q.container);
+      } catch (error) { throw withQuarantine(q, error); }
+    } else throw new Error(`file ${logicalPath} appeared`);
   }
-  rmdirSync(dir);
+}
+
+/** Quarantine a folder inspected as hollow, then revalidate and remove it deepest first. */
+function removeHollow(dir, root) {
+  const before = lstatSync(dir);
+  if (!before.isDirectory() || before.isSymbolicLink()) throw new Error(`folder ${dir} is not a real folder`);
+  const location = makeLocation(root);
+  const q = quarantineEntry(dir);
+  try {
+    if (entryExists(dir)) throw new Error(`replacement at ${dir}`);
+    const after = lstatSync(q.path);
+    if (!sameEntry(before, after) || !after.isDirectory() || after.isSymbolicLink()) {
+      throw new Error(`quarantined folder ${dir} changed`);
+    }
+    const movedLocation = makeLocation(root, q.path);
+    const problems = hollowProblems(q.path, movedLocation);
+    if (problems.length) throw new Error(problems.join('; '));
+    removeQuarantined(q.path, movedLocation, movedLocation.root);
+    if (entryExists(dir)) throw new Error(`replacement at ${dir}`);
+    const finalStat = lstatSync(q.path);
+    if (!sameEntry(before, finalStat) || !finalStat.isDirectory() || finalStat.isSymbolicLink()) {
+      throw new Error(`quarantined folder ${dir} changed before removal`);
+    }
+    rmdirSync(q.path);
+    rmdirSync(q.container);
+  } catch (error) { throw withQuarantine(q, error); }
 }
 
 function folders({ root, cwd, dryRun, trees, report }) {
@@ -153,6 +254,7 @@ function folders({ root, cwd, dryRun, trees, report }) {
       const path = join(dir, entry.name);
       const what = `folder ${path}`;
       try {
+        if (entry.name.startsWith(QUARANTINE)) { report.left(what, 'a clean-up quarantine; manual review'); continue; }
         const stat = lstatSync(path);
         if (stat.isSymbolicLink()) { report.left(what, 'a link'); continue; }
         if (!stat.isDirectory()) { report.left(what, 'a file'); continue; }
@@ -162,15 +264,16 @@ function folders({ root, cwd, dryRun, trees, report }) {
         else if ([...registered.keys()].some((p) => within(p, found))) report.left(what, 'it holds a registered worktree');
         else if (within(canonical(cwd), found)) report.left(what, 'this command runs in it');
         else {
-          const problems = hollowProblems(path, path);
+          const problems = hollowProblems(path, makeLocation(path));
           if (problems.length) report.left(what, `git does not register it, and it is not empty: ${problems.join('; ')}`);
           else {
             if (!dryRun) removeHollow(path, path);
-            report.removed(what, 'empty, and git does not register it');
+            report.removed(what, 'only folders and safe dangling links, and git does not register it');
           }
         }
       } catch (error) {
-        report.left(what, `it could not be removed (${error.code ?? error.message}): tried again at a later session start`);
+        if (error.quarantine) report.left(what, `quarantine ${error.quarantine} left for manual review (${firstLine(error)})`);
+        else report.left(what, `it could not be removed (${error.code ?? error.message}): tried again at a later session start`);
       }
     }
   }
