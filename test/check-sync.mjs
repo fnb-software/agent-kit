@@ -84,10 +84,10 @@ const resolveNpmCli = ({ env = process.env, execPath = process.execPath } = {}) 
     try { return statSync(path).isFile(); } catch { return false; }
   }) ?? null;
 };
-const npmSpawn = (args, options, { env = process.env, execPath = process.execPath, spawn = spawnSync } = {}) => {
-  const npmCli = resolveNpmCli({ env, execPath });
-  if (!npmCli) return { status: 1, stdout: '', stderr: npmCliError };
-  return spawn(process.execPath, [npmCli, ...args], options);
+const npmSpawn = (args, options, { env = process.env, execPath = process.execPath, spawn = spawnSync, npmCli } = {}) => {
+  const cli = npmCli === undefined ? resolveNpmCli({ env, execPath }) : npmCli;
+  if (!cli) return { status: 1, stdout: '', stderr: npmCliError };
+  return spawn(process.execPath, [cli, ...args], options);
 };
 const normalizedEnv = npmEnvironment({ NPM_CONFIG_CACHE: 'user', npm_config_cache: 'other', PATH: 'path' }, 'temporary');
 check(normalizedEnv.npm_config_cache === 'temporary' && normalizedEnv.PATH === 'path'
@@ -111,21 +111,40 @@ const resolvedCustom = npmSpawn(['--version'], { encoding: 'utf8' }, {
 check(resolvedCustom.status === 0 && resolvedCustom.stdout.includes('custom npm cli'),
   `npm_execpath should launch a custom CLI: ${resolvedCustom.stderr ?? resolvedCustom.error?.message ?? ''}`);
 
-// Resolve once to put the real CLI directory on PATH, then force the pack through that fallback.
 // KIT retains its trailing separator and pack%PATH% keeps percent characters literal.
+const standardEnv = withoutEnv(process.env, 'npm_execpath');
+const standardNpmCli = resolveNpmCli({ env: standardEnv });
 const npmCli = resolveNpmCli();
+const delegatedCli = standardNpmCli ?? npmCli;
+const customNpmCliDir = folder('custom-npm-execpath');
+const customNpmCli = join(customNpmCliDir, 'npm-cli.js');
+writeFileSync(customNpmCli, delegatedCli
+  ? `process.argv[1] = ${JSON.stringify(delegatedCli)};\nrequire(${JSON.stringify(delegatedCli)});\n`
+  : 'throw new Error("No npm CLI available");\n');
 const pack = folder('pack%PATH%');
 const packArgs = ['pack', KIT, '--pack-destination', pack, '--json', '--ignore-scripts', '--offline'];
 const packEnv = npmEnvironment(process.env, join(pack, 'cache'));
+const packed = npmSpawn(packArgs, { cwd: pack, encoding: 'utf8', env: packEnv }, { npmCli });
+const customPackEnv = withoutEnv(withoutEnv(packEnv, 'npm_execpath'), 'path');
+customPackEnv.PATH = customShimDir;
+customPackEnv.npm_execpath = customNpmCli;
+const customPacked = npmSpawn(packArgs, { cwd: pack, encoding: 'utf8', env: customPackEnv }, {
+  env: customPackEnv, execPath: join(root, 'missing-node', 'node.exe'),
+});
 const fallbackEnv = withoutEnv(withoutEnv(packEnv, 'npm_execpath'), 'path');
-fallbackEnv.PATH = npmCli ? resolve(dirname(npmCli), '../../..') : root;
-const packed = npmSpawn(packArgs, { cwd: pack, encoding: 'utf8', env: fallbackEnv }, {
+fallbackEnv.PATH = standardNpmCli ? resolve(dirname(standardNpmCli), '../../..') : root;
+const fallbackPacked = npmSpawn(packArgs, { cwd: pack, encoding: 'utf8', env: fallbackEnv }, {
   env: fallbackEnv, execPath: join(root, 'missing-node', 'node.exe'),
 });
-let packedFiles = [];
-try { packedFiles = JSON.parse(packed.stdout)[0]?.files ?? []; } catch {}
-const packedOutput = packed.error ? packed.error.message : `${packed.stdout ?? ''}${packed.stderr ?? ''}`;
-check(packed.status === 0 && packedFiles.some((file) => file.path === 'CHANGELOG.md'), `npm pack should include CHANGELOG.md: ${packedOutput}`);
+const checkPack = (name, result) => {
+  let files = [];
+  try { files = JSON.parse(result.stdout)[0]?.files ?? []; } catch {}
+  const output = result.error ? result.error.message : `${result.stdout ?? ''}${result.stderr ?? ''}`;
+  check(result.status === 0 && files.some((file) => file.path === 'CHANGELOG.md'), `${name} should include CHANGELOG.md: ${output}`);
+};
+checkPack('primary resolved CLI pack', packed);
+checkPack('custom npm_execpath real pack', customPacked);
+checkPack('forced standard PATH-prefix real pack', fallbackPacked);
 
 const guards = (settings, matcher = 'Bash|PowerShell', event = 'PreToolUse') => (settings.hooks?.[event] ?? []).filter((g) => g.matcher === matcher).flatMap((g) => g.hooks);
 const FILE_MATCHER = 'Bash|PowerShell|Edit|MultiEdit|Write|NotebookEdit';
