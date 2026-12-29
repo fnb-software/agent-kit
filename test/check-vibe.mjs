@@ -309,6 +309,7 @@ for (const tool of ['process.output', 'process.list', 'process.stop']) {
   const said = await as(explorer, tool, {});
   check(said === null, `explore may use ${tool}: ${said}`);
 }
+check((await as(explorer, 'skill.read', {})) === null, 'explore may read a project skill');
 check((await as(explorer, 'process.write', { process_id: 'p', text: 'grep explore README.md\n' }))?.includes('process.write'), 'explore must not type into a process');
 for (const command of ['grep -n explore README.md', 'rg -n explore README.md']) {
   const said = await as(explorer, 'process.start', { command });
@@ -601,11 +602,11 @@ for (const name of SET) {
 }
 const exploreText = read(project, '.vibe/agents/explore.toml');
 check(exploreText.startsWith('# agent-kit: managed.') && exploreText.includes('\nagent_type = "subagent"\n') && /\ndescription = ".+"\n/.test(exploreText), 'explore: a marked, kit-managed subagent with a description');
-check(exploreText.includes('\nenabled_tools = ["bash","git_bash","powershell","read_file"]\n') && exploreText.includes('\ndisabled_tools = ["write_file","edit"]\n'), 'explore: the portable shell/read catalogue is enabled and the file writers are disabled');
+check(exploreText.includes('\nenabled_tools = ["bash","git_bash","powershell","read_file","skill"]\n') && exploreText.includes('\ndisabled_tools = ["write_file","edit"]\n'), 'explore: the portable shell/read catalogue is enabled and the file writers are disabled');
 check(!exploreText.includes('"grep"'), 'explore: no separate grep tool key');
 const [, exploreInstructions] = /\ninstructions = '''\n([\s\S]*)'''\n$/.exec(exploreText) ?? [];
 check(exploreInstructions && !exploreInstructions.includes("'''") && !/\{\{|\r/.test(exploreText), 'explore: instructions, with no placeholder or CR left');
-for (const needed of ['replaces Vibe\'s built-in no-shell', 'enabled_tools = ["bash","git_bash","powershell","read_file"]', 'active `git_bash` or `powershell` variant',
+for (const needed of ['replaces Vibe\'s built-in no-shell', 'enabled_tools = ["bash","git_bash","powershell","read_file","skill"]', 'active `git_bash` or `powershell` variant', 'skill.read',
   'no separate `grep` tool', 'shell `grep` or `rg`', '`write_file` and `edit`', 'not a commenter', 'every git or gh write they recognize',
   'process.start', 'process.write', 'always refuse `process.write`', 'not a hard read-only sandbox', 'shell writes not understood by the guards remain possible inside the project', 'human review is required']) {
   check(exploreInstructions?.includes(needed), `explore should be told: ${needed}`);
@@ -633,7 +634,7 @@ check(led && !led.includes("'''") && !/\{\{|\r/.test(lead), 'the lead: instructi
 for (const needed of ['git commit --dry-run', '.agent-kit-guard-check', 'git worktree add', 'node .claude/agent-kit/adapters/vibe/worktree-files.mjs .claude/worktrees/<short-name>', 'node .claude/agent-kit/adapters/vibe/watch.mjs <repo> <since> <seen>',
   'node .claude/agent-kit/adapters/vibe/plan.mjs', 'Take the paid set only on an answer that starts with `paid`', 'take the free set and warn the user', 'every change they review: it needs a human review, never merge one without the user\'s `merge`',
   'A paid reviewer\'s verdict does not count for a change that a session on `mistral-5-0-flash` wrote any of', 'call `wait`', 'config_name', 'agents.send_message', 'needs a human review', 'vibe --agent lead', 'vibe --version', '.claude/ .vibe/',
-  'kit-managed exploring agent is `explore`', 'enabled_tools = ["bash","git_bash","powershell","read_file"]', 'disabled_tools = ["write_file","edit"]',
+  'kit-managed exploring agent is `explore`', 'enabled_tools = ["bash","git_bash","powershell","read_file","skill"]', 'disabled_tools = ["write_file","edit"]', 'skill.read',
   'shell `grep` or `rg`', 'every git or gh write they recognize', 'human review is required']) {
   check(led?.includes(needed), `the Vibe lead should be told: ${needed}`);
 }
@@ -652,7 +653,7 @@ check(led?.split('git commit --dry-run').length === 2 && led.includes('ask_user_
 // The same text as Claude Code's lead where no tool words it for itself.
 const theirLead = read(project, '.claude/agents/lead.md');
 const readmeText = readFileSync(fileURLToPath(new URL('../README.md', import.meta.url)), 'utf8');
-for (const needed of ['enabled_tools = ["bash","git_bash","powershell","read_file"]', 'no separate `grep` tool', 'shell `grep` or `rg`',
+for (const needed of ['enabled_tools = ["bash","git_bash","powershell","read_file","skill"]', 'skill.read', 'no separate `grep` tool', 'shell `grep` or `rg`',
   'process.write', 'every git or gh write they recognize', 'the older built-in `explore` started without shell']) {
   check(readmeText.includes(needed), `README should document the explore capability: ${needed}`);
 }
