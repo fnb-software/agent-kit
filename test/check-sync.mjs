@@ -480,6 +480,8 @@ const self = folder('self');
 for (const file of OWN) if (existsSync(join(KIT, file))) cpSync(join(KIT, file), join(self, file), { recursive: true });
 const selfSync = run('sync', self);
 check(selfSync.status === 0, `sync on this repository's own config should pass: ${selfSync.stderr}`);
+const syncedExplore = read(self, '.vibe/agents/explore.toml');
+check(syncedExplore.startsWith('# agent-kit: managed.') && syncedExplore.includes('\nenabled_tools = ["bash","git_bash","powershell","read_file","skill"]\n') && syncedExplore.includes('\ndisabled_tools = ["write_file","edit"]\n') && !syncedExplore.includes('"grep"'), 'sync should install the kit-managed explore profile with its portable shell/read catalogue and disabled file writers');
 const inSynced = (...which) => {
   const listed = spawnSync('git', ['ls-files', '-z', ...which, '--', '.claude', '.vibe'], { cwd: KIT, encoding: 'utf8' });
   check(listed.status === 0, `git should list this repository's .claude/ and .vibe/: ${listed.stderr}`);
