@@ -24,7 +24,10 @@ const VALUES = {
   watchTool: 'Monitor', watchVersion: '2.1.314',
   // The parts of the lead's text that a tool words for itself (roles/lead.md).
   versionCheck: 'The kit requires {{tool}} {{minVersion}} or later: an older one runs the shell commands embedded in skills without asking the guards, and one before {{watchVersion}} those of {{watchTool}} too. At start, run `{{versionCommand}}` and compare number by number. If it is older than {{minVersion}}, tell the user both versions, what that means and that they should update, then go on. Only they can enforce the minimum, with the managed setting `{{minVersionSetting}}`, which the kit cannot set: say so then, and never write it yourself. The command answers for the copy on `PATH`, which can differ from the one running this session. If the version cannot be read, say so in one line.',
-  resume: 'A resumed session gets the same first turn again: do steps 1 to 3, then go on with the tasks already chosen without asking again.',
+  resume: 'A resumed session gets the same first turn again: do steps 1 to 3, then go on with the tasks already chosen without asking which again ("The next task" still holds).',
+  contextCommand: 'node .claude/agent-kit/adapters/claude/context.mjs',
+  contextNote: 'It reads the session\'s transcript and gives the size at your last answer. {{tool}} records no maximum.',
+  compaction: '{{tool}}\'s `/compact`, which they type',
   delegate: 'Delegate to `implementer`, in a worktree of its own and in the background.',
   watch: core('roles/lead-watch.md').trimEnd(),
   guardCheck: '',

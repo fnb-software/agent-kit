@@ -14,7 +14,8 @@ import { isManaged, PROJECT, roleFiles } from './roles.mjs';
 
 const KIT = fileURLToPath(new URL('../../', import.meta.url));
 const FILES = ['core/agent-cleanup.mjs', 'core/agent-gh.mjs', 'core/browser-rules.mjs', 'core/cleanup.mjs', 'core/config.mjs', 'core/git-rules.mjs',
-  'core/github.mjs', 'core/project-rules.mjs', 'core/shell.mjs', 'adapters/claude/guard-browser.mjs', 'adapters/claude/guard-git.mjs', 'adapters/claude/guard-project.mjs'];
+  'core/github.mjs', 'core/project-rules.mjs', 'core/shell.mjs', 'adapters/claude/context.mjs',
+  'adapters/claude/guard-browser.mjs', 'adapters/claude/guard-git.mjs', 'adapters/claude/guard-project.mjs'];
 /** The hook entries of the settings: by event, which tools each guard judges. */
 const HOOKS = {
   PreToolUse: [

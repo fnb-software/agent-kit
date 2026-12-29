@@ -495,6 +495,53 @@ for (const file of new Set([...Object.keys(snapshot(self)), ...inSynced('--cache
   check(lf(self, file) === lf(KIT, file), `${file} is not what sync writes: run \`node bin/agent-kit.mjs sync .\` and commit, or delete a file the kit no longer writes`);
 }
 
+// ---- The context -------------------------------------------------------------------------------------------------
+
+const contextScript = join(fresh, '.claude/agent-kit/adapters/claude/context.mjs');
+const contextCommand = 'node .claude/agent-kit/adapters/claude/context.mjs';
+check(leadText.includes(`\`${contextCommand}\``), 'the lead should be told how to measure its context');
+for (const guard of ['guard-git.mjs', 'guard-project.mjs']) check((await hook(fresh, guard, contextCommand)).status === 0, `${guard} should let the lead measure its context`);
+let homes = 0;
+const say = (usage, more = {}) => ({ type: 'assistant', message: { model: 'm', content: 'SECRET', usage }, ...more });
+const used = (n) => say({ input_tokens: n, cache_read_input_tokens: 20, cache_creation_input_tokens: 3, output_tokens: 4 });
+const none = { input_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0, output_tokens: 0 };
+/** What the script says with these transcripts, one list of lines in each project folder. */
+const measure = async (transcripts, { id = 'abc-1', run = false } = {}) => {
+  const home = folder(`context-${++homes}`, Object.fromEntries(transcripts.map((lines, n) => [`projects/p${n}/abc-1.jsonl`,
+    lines.map((l) => (typeof l === 'string' ? l : JSON.stringify(l))).join('\n')])));
+  const env = { CLAUDE_CONFIG_DIR: home, CLAUDE_CODE_SESSION_ID: id };
+  const done = run ? spawnSync(process.execPath, [contextScript], { encoding: 'utf8', env: { ...process.env, ...env } }) : await inProcess(contextScript, { env });
+  check(done.status === 0 && done.stderr === '' && /^context: (\d+ tokens|unknown \([^\n]+\))\n$/.test(done.stdout) && !done.stdout.includes('SECRET'),
+    `the context script should answer one line: ${done.status} ${done.stdout}${done.stderr}`);
+  return done.stdout.slice('context: '.length, -1);
+};
+const boundary = { type: 'system', subtype: 'compact_boundary', content: 'SECRET' };
+const summary = { type: 'user', isCompactSummary: true, message: { content: 'SECRET' } };
+const long = { type: 'user', message: { content: `SECRET${'é€'.repeat(600_000)}` } };
+for (const [why, lines, expected, options] of [
+  ['the last answer', [used(1), used(100)], '127 tokens', { run: true }],
+  ['a sidechain answer last', [used(100), say({ ...none, input_tokens: 9 }, { isSidechain: true })], '127 tokens'],
+  ['a sidechain compaction last', [used(100), { ...boundary, isSidechain: true }], '127 tokens'],
+  ['a synthetic answer last', [used(100), say(none, { message: { model: '<synthetic>', usage: none } })], '127 tokens'],
+  ['broken and half-written lines', [used(100), 'SECRET', 'null', '{"type":"assistant","message":{"usage":{"input_tokens":'], '127 tokens'],
+  ['lines longer than what is read at once', [used(100), long, long], '127 tokens'],
+  ['a compaction', [used(100), boundary], /^unknown \(compacted/],
+  ['a compaction summary', [used(100), summary], /^unknown \(compacted/],
+  ['an answer after a compaction', [used(100), boundary, summary, used(5)], '32 tokens'],
+  ['a number that is text', [used(100), say({ ...none, input_tokens: '5' })], /^unknown \(a usage of another shape/],
+  ['a missing count', [used(100), say({ input_tokens: 5 })], /^unknown \(a usage of another shape/],
+  ['no usage', [{ type: 'user' }], /^unknown \(no usage/],
+  ['an empty transcript', [], /^unknown \(no usage/],
+  ['no session id', [used(1)], /^unknown \(no session id/, { id: '' }],
+  ['a session id that is a path', [used(1)], /^unknown \(no session id/, { id: '../p0/abc-1' }],
+  ['another session', [used(1)], /^unknown \(no transcript/, { id: 'other' }],
+]) {
+  const said = await measure([lines], options);
+  check(expected instanceof RegExp ? expected.test(said) : said === expected, `the context, ${why}: ${said}`);
+}
+check(/^unknown \(several transcripts/.test(await measure([[used(1)], [used(2)]])), 'two transcripts of a session should be unknown');
+check(/^unknown \(the transcript cannot be read/.test(await measure([])), 'no projects folder should be unknown');
+
 close();
 rmSync(root, { recursive: true, force: true });
 console.log(failures ? `${failures} failure(s)` : `Sync: ${checks} checks passed.`);
