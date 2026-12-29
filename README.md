@@ -152,6 +152,24 @@ It leaves registered worktrees (locked ones included), the current and default b
 
 When it cannot tell, it leaves: a branch whose pull requests or rules cannot be asked for is left; with GitHub unread, or an `origin` that is not on github.com, no branch is deleted, here or there; nothing on `origin` is deleted when it is a fork or pushes elsewhere. A folder that could not be removed is tried again the next time. On GitHub it deletes through `agent-gh.mjs`, as the app, with `git push --force-with-lease` on the commit it checked, so a branch that moved since stays. A first run over many branches may take minutes. A failure never holds up a session. A branch whose merged pull request is older than the 1000 latest is left.
 
+## How far a lead goes
+
+A `lead` session measures the tokens in its context when it resumes a handover and before each new task:
+
+| In context | What the lead does |
+| --- | --- |
+| below 200,000 | starts the next task |
+| from 200,000 | asks you before each new task, offering a handover and the tool's compaction |
+| from 300,000 | starts nothing new and hands over |
+| unknown | says so, and past 6 slots asks you whether to continue or hand over |
+
+Slots weigh a task: 2 for a blocking or major issue and for unlabelled or direct work, 1 for a minor one. They only decide when the number is unknown. Each session counts from zero plus the unfinished tasks it takes over; a compaction you ask for resets the count. The limits are not configurable.
+
+Neither tool shows the lead its context, so a kit script reads it from the tool's own internal files, which another version may change: `node .claude/agent-kit/adapters/claude/context.mjs`, or `.../vibe/context.mjs`. It prints one line, `context: <n> tokens` or `context: unknown (<why>)`, and writes nothing. **Those files hold the conversation**; only the number is kept and printed.
+
+- Claude Code: the session's transcript under `~/.claude/projects/` (or `CLAUDE_CONFIG_DIR`), found by `CLAUDE_CODE_SESSION_ID`. The number is that of the last answer of the main conversation. No maximum is recorded.
+- Vibe: the session journal under `~/.vibe/logs/session/unified/<id>/` (or `VIBE_HOME`). Vibe gives a command no session ID, so the session is the one `lead` of the project whose files were written in the last minute: with two at work, the number is unknown. Of that home it opens only that session's `CURRENT` and journal, and the `meta.json` of the recently written lead sessions, to tell their project.
+
 ## What the guards do
 
 - **git and gh**: in every session, a `commit`, `merge`, `push` or `gh` write goes through `node .claude/agent-gh.mjs <git|gh> ...`. The guard knows subagents by these exact names: `implementer` may write on its branch, in its worktree, and comment on pull requests; `code-reviewer` and `consistency-reviewer` may only comment on pull requests. Any other subagent only reads (in Vibe, the three also exist [with `-paid`](#the-two-sets), with the same rights, and the kit-managed `explore` is limited to reads by the guards, with no comment right).
@@ -236,7 +254,7 @@ What gets past, beside what the guards' own files list: MCP, connector and clien
 
 ### Not verified live
 
-The lead has only been run live headless and in part, never as a whole loop. What passed: a guard refuses its two trial calls, and the role hook records the session's agent as `lead`; its file writes and other agents are refused; `implementer` starts; the older built-in `explore` started without shell; `vibe --agent lead` answers `Agent 'lead' not found` in an untrusted folder and in a subfolder; the watch starts and `wait` returns; with a `hooks.toml` that could not be read, the lead stopped in three runs of three. The kit-managed `explore` replacement has not been probed live. On a first interactive run in a throwaway project, check the following; context reporting, threshold transitions, unknown-at-cap behavior and explicit compaction remain unverified until actually exercised:
+The lead has only been run live headless and in part, never as a whole loop. What passed: a guard refuses its two trial calls, and the role hook records the session's agent as `lead`; its file writes and other agents are refused; `implementer` starts; the older built-in `explore` started without shell; `vibe --agent lead` answers `Agent 'lead' not found` in an untrusted folder and in a subfolder; the watch starts and `wait` returns; with a `hooks.toml` that could not be read, the lead stopped in three runs of three. The kit-managed `explore` replacement has not been probed live. On a first interactive run in a throwaway project, check the following; the context script, the token limits, the unknown case and explicit compaction remain unverified until actually exercised:
 
 - the kit-managed `explore` runs a harmless `pwd` and a read-only `gh` command, while `write_file` and `edit` are refused;
 - the lead copies the local files into a new worktree, and the command is not held up by an approval;
@@ -245,9 +263,10 @@ The lead has only been run live headless and in part, never as a whole loop. Wha
 - the guards see a subagent by its `config_name`, and a follow-up reaches the same one;
 - the approval prompts of an interactive session;
 - a resumed session keeps the lead and its limits, and no turn leaves the main session without a record (a compaction, a resume);
-- current/maximum context reporting works on resume and before every new task, including 50% and 80% band transitions and a jump past 50%;
-- unknown usage or maximum at the cap stops new work rather than guessing;
-- an explicit user-requested `vibe.compact_context` resets the aggregate slot count to zero and is followed by a fresh context check; no compaction is invoked without that request;
+- the context script finds the running lead's session, unheld by an approval, and prints the size the gauge shows, during a long turn too;
+- after a compaction it answers unknown until the next answer, never the size from before;
+- the lead asks from 200,000 tokens, hands over from 300,000, and with no number asks past 6 slots;
+- an explicit user-requested `vibe.compact_context` resets the slot count; no compaction is invoked without that request;
 - the lead runs the plan script without being held up by an approval, takes the set it answers, and warns on the free one;
 - Vibe has refreshed `whoami_cache.json` by the time the lead reads it, so that a paid plan is not read as free;
 - `mistral-5-0-flash` and `mistral-5-0-nano` are the names your account is served: each paid agent spawns, on its model, and a lead on `mistral-5-0-flash` does not change them;

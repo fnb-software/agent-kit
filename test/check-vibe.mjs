@@ -3,7 +3,7 @@
 // shells it runs them in. And what `sync` writes, keeps and takes away.
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -466,7 +466,7 @@ for (const tool of beyond) {
 check((await spawns(here('lead', null), undefined)) === null, 'another main session may start a generic agent');
 const loop = ['git worktree add .claude/worktrees/three -b three', 'node .claude/agent-kit/adapters/vibe/watch.mjs o/r 1970-01-01T00:00:00Z 0',
   'node .claude/agent-kit/adapters/vibe/worktree-files.mjs .claude/worktrees/three',
-  'node .claude/agent-kit/adapters/vibe/plan.mjs',
+  'node .claude/agent-kit/adapters/vibe/plan.mjs', 'node .claude/agent-kit/adapters/vibe/context.mjs',
   'git fetch', `${gh} gh pr merge 1 --squash`, `${gh} git commit -m x`, 'node .claude/agent-cleanup.mjs'];
 for (const command of loop) check((await sh(chief, command)) === null, `the lead's command should run: ${command} ${await sh(chief, command)}`);
 check((await as(chief, 'process.start', { command: loop[1] })) === null, 'the lead may start the watch');
@@ -561,6 +561,74 @@ writeFileSync(join(folder('plan-home/.vibe'), 'whoami_cache.json'), JSON.stringi
 const inHome = { HOME: join(root, 'plan-home'), USERPROFILE: join(root, 'plan-home') };
 check(planned('', inHome).startsWith('paid:') && planned('~/.vibe', inHome).startsWith('paid:'), 'the file of ~/.vibe should be read');
 
+// ---- The context -------------------------------------------------------------------------------------------------
+{
+
+const script = join(project, '.claude/agent-kit/adapters/vibe/context.mjs');
+let sessions = 0;
+const newSession = () => `ctx-${++sessions}`;
+/** A session of a Vibe home, as Vibe 3.2.9 lays it out, with its role record. */
+const session = (home, { id = newSession(), agent = 'lead', parent = null, directory = project, generation = '0000000000000007', journal, age = 0 } = {}) => {
+  writeFileSync(join(records, `${id}.json`), JSON.stringify({ session_id: id, parent_session_id: parent, agent_name: agent }));
+  const dir = folder(`${home}/logs/session/unified/${id}`, {
+    'meta.json': JSON.stringify({ environment: { working_directory: directory }, title: 'SECRET', context_tokens: 111 }),
+    CURRENT: JSON.stringify({ generation }),
+    ...(journal && Object.fromEntries(Object.entries(typeof journal === 'function' ? journal(id) : journal)
+      .map(([n, records]) => [`journal/${n}.jsonl`, records.map((r) => (typeof r === 'string' ? r : JSON.stringify(r))).join('\n')]))),
+  });
+  if (age) {
+    const then = new Date(Date.now() - age);
+    for (const file of readdirSync(dir, { recursive: true })) utimesSync(join(dir, file), then, then);
+  }
+  return id;
+};
+const delta = (...changes) => ({ type: 'projection_delta', payload: { delta: changes } });
+const size = (id, totalTokens) => delta({ op: 'replace', state: { session: { id, title: 'SECRET', contextUsage: totalTokens === null ? null : { totalTokens } } } });
+const compaction = delta({ op: 'append_entry', entry: { type: 'checkpoint', checkpointKind: 'compaction', message: 'SECRET' } });
+const NEXT = '0000000000000008';
+const asked = async (home, run) => {
+  const env = { VIBE_HOME: join(root, home) };
+  const done = run ? spawnSync(process.execPath, [script], { encoding: 'utf8', env: { ...process.env, ...env } }) : await inProcess(script, { env });
+  check(done.status === 0 && done.stderr === '' && /^context: (\d+ tokens|unknown \([^\n]+\))\n$/.test(done.stdout) && !done.stdout.includes('SECRET'),
+    `the context script should answer one line: ${done.status} ${done.stdout}${done.stderr}`);
+  return done.stdout.slice('context: '.length, -1);
+};
+const answers = async (why, expected, options, run) => {
+  const home = `context-${++cases}`;
+  folder(home);
+  session(home, options);
+  const said = await asked(home, run);
+  check(expected instanceof RegExp ? expected.test(said) : said === expected, `the context, ${why}: ${said}`);
+};
+const journalOf = (make) => (id) => ({ [NEXT]: make(id) });
+await answers('the last reading', '250 tokens', { journal: journalOf((id) => [size(id, 200), size(id, 250)]) }, true);
+await answers('a half-written last line', '200 tokens', { journal: journalOf((id) => [size(id, 200), '{"type":"projection_delta","payload":{"SECRET']) });
+await answers("another session's reading in it", '200 tokens', { journal: journalOf((id) => [size(id, 200), size('child-x', 999)]) });
+await answers('a compaction', /^unknown \(compacted/, { journal: journalOf((id) => [size(id, 200), compaction]) });
+await answers('the old size after a compaction', /^unknown \(compacted/, { journal: journalOf((id) => [size(id, 200), compaction, size(id, 200)]) });
+await answers('an answer after a compaction', '30 tokens', { journal: journalOf((id) => [size(id, 200), compaction, size(id, 30)]) });
+for (const none of [null, 0, '200']) await answers(`a size of ${JSON.stringify(none)}`, /^unknown \(the journal gives no size/, { journal: journalOf((id) => [size(id, 200), size(id, none)]) });
+await answers('an earlier generation\'s journal alone', /^unknown \(no reading/, { journal: (id) => ({ '0000000000000006': [size(id, 200)], [NEXT]: [] }) });
+await answers('no journal', /^unknown \(no reading/, {});
+await answers('another shape of record', /^unknown \(no reading/, { journal: journalOf(() => ['null', '[]', { type: 'projection_delta' }, delta(null, {})]) });
+await answers('another shape of CURRENT', /^unknown \(CURRENT/, { generation: 7 });
+await answers('a session long unwritten', /^unknown \(no lead session/, { age: 3600_000, journal: journalOf((id) => [size(id, 200)]) });
+await answers("another project's lead", /^unknown \(no lead session/, { directory: root });
+await answers('no lead', /^unknown \(no lead session/, { agent: 'default' });
+await answers('a child', /^unknown \(no lead session/, { parent: 'ctx-1' });
+folder('context-two');
+for (let n = 0; n < 2; n++) session('context-two', { journal: journalOf((id) => [size(id, 200)]) });
+check(/^unknown \(several lead sessions/.test(await asked('context-two')), 'two leads at work should be unknown');
+session('context-two-old', { journal: journalOf((id) => [size(id, 200)]) });
+session('context-two-old', { age: 3600_000, journal: journalOf((id) => [size(id, 900)]) });
+check((await asked('context-two-old')) === '200 tokens', 'a lead no longer at work should not count');
+check(/^unknown \(no lead session/.test(await asked('no-vibe-home')), 'no Vibe home should be unknown');
+const broken = session('context-broken', {});
+writeFileSync(join(root, 'context-broken/logs/session/unified', broken, 'CURRENT'), 'SECRET');
+check((await asked('context-broken')) === "unknown (the session's files cannot be read)", 'a CURRENT that is not JSON should be unknown, unquoted');
+
+}
+
 // ---- Agent files -------------------------------------------------------------------------------------------------
 
 const managedHeader = "# agent-kit: managed. Written by `npx --no agent-kit sync`, which overwrites it: the project's own rules go in .claude/rules/agent-kit-project.md.";
@@ -632,7 +700,7 @@ check(!/^(disabled_tools|enabled_tools|\[tools)/m.test(lead.split("instructions 
 const [, led] = /\ninstructions = '''\n([\s\S]*)'''\n$/.exec(lead) ?? [];
 check(led && !led.includes("'''") && !/\{\{|\r/.test(lead), 'the lead: instructions, with no placeholder or CR left');
 for (const needed of ['git commit --dry-run', '.agent-kit-guard-check', 'git worktree add', 'node .claude/agent-kit/adapters/vibe/worktree-files.mjs .claude/worktrees/<short-name>', 'node .claude/agent-kit/adapters/vibe/watch.mjs <repo> <since> <seen>',
-  'node .claude/agent-kit/adapters/vibe/plan.mjs', 'Take the paid set only on an answer that starts with `paid`', 'take the free set and warn the user', 'every change they review: it needs a human review, never merge one without the user\'s `merge`',
+  'node .claude/agent-kit/adapters/vibe/plan.mjs', 'node .claude/agent-kit/adapters/vibe/context.mjs', 'Take the paid set only on an answer that starts with `paid`', 'take the free set and warn the user', 'every change they review: it needs a human review, never merge one without the user\'s `merge`',
   'A paid reviewer\'s verdict does not count for a change that a session on `mistral-5-0-flash` wrote any of', 'call `wait`', 'config_name', 'agents.send_message', 'needs a human review', 'vibe --agent lead', 'vibe --version', '.claude/ .vibe/',
   'kit-managed exploring agent is `explore`', 'enabled_tools = ["bash","git_bash","powershell","read_file","skill"]', 'disabled_tools = ["write_file","edit"]', 'skill.read',
   'shell `grep` or `rg`', 'every git or gh write they recognize', 'human review is required']) {
@@ -662,58 +730,21 @@ check(!readmeText.includes('`bash`, `read_file` and `grep`') && !readmeText.incl
 const wholeSection = (text, heading) => text?.split(`\n${heading}\n`)[1]?.split('\n## ')[0];
 const sharedSections = {
   '## The next task': [
-    'Batch capacity is 6 slots',
-    '🔴 blocking and 🟠 major issues cost 2',
-    '🟡 minor issues cost 1',
-    'unlabelled or direct work counts as 2 conservatively',
-    'The cap is a soft planning target, not a hard six-slot ceiling',
-    'Every task started or reserved consumes its weighted slot in the aggregate batch total',
-    'including merged, closed and waiting tasks',
-    'completion alone does not release slots',
-    'handover and resume preserve the aggregate used/reserved weight and task states',
-    'Only explicit user-requested compaction resets the total to zero',
-    'no fixed extra-task allowance',
-    'below 50% context usage, work may exceed six slots when context allows',
-    'Check actual current and maximum context tokens on resume and before every new task',
-    'use current/maximum context only when the tool exposes them',
-    'never assume a resumed session starts at 0%',
-    'Use the current band after any jump',
-    'At or above 50% but below 80%',
-    "offer the tool's own compaction command when available",
-    "wait for the user's choice before any new work",
-    'If the user explicitly continues, the wait is lifted',
-    'with a fresh context check before each start',
-    'new work may continue below 80%',
-    'including beyond six slots when context allows',
-    'At or above 80%, start nothing new and hand over',
-    'If usage or maximum is unknown when the cap is reached, stop rather than guess',
-    "Never invoke compaction without the user's explicit request",
-    'When no new task may start under these rules after any required user choice, finish what is running, then do the session handover',
+    'on resume and before each new task or side-by-side loop',
+    'You are not shown your context',
+    'Below 200,000 tokens',
+    'From 200,000',
+    'ask the user',
+    'From 300,000: start nothing new and hand over',
+    'past 6',
+    '🔴 blocking or 🟠 major issue costs 2',
+    'unlabelled or direct work 2',
+    'counts from zero',
+    'keeps them once finished',
+    'Never compact without their explicit request',
   ],
-  '## Handover': [
-    'When no new task may start after applying the rule above and any required user choice',
-    'no task remains',
-    'context usage is at or above 80%',
-    'usage or maximum context is unknown at the cap',
-    'the user has chosen handover',
-    'merged, closed (including closed unmerged), waiting for the user or blocked on them',
-    'the aggregate used/reserved slot weight',
-    "each task's weight and state",
-    'On resume, restore the recorded aggregate used/reserved weight',
-    'only explicit user-requested compaction resets the total to zero',
-  ],
-  '## Several changes at once': [
-    'same aggregate weighted-slot and context-percentage rule above',
-    "reserving every side-by-side task's full weight before any spawn",
-    'checking the aggregate usage on resume and before each new task or loop',
-    'no per-loop or per-task extra allowance',
-    'below 50%, or at or above 50% but below 80% after the user explicitly continues',
-    'loops may exceed six slots in total when context allows',
-    'with a fresh context check before each start',
-    'At or above 50% but below 80% without that explicit continuation',
-    "wait for the user's compaction/handover choice before any new loop",
-    'at or above 80%, start nothing new and hand over',
-  ],
+  '## Handover': ['"The next task"', "each task's weight and state", 'no slot total'],
+  '## Several changes at once': ['"The next task"'],
   '## Questions for the user': [
     'In chat, send only the link and one line.',
     'Go on with the work that does not depend on the answer.',
@@ -736,10 +767,13 @@ const sharedSections = {
     'The one-line chat notification under "Questions for the user" is unchanged.',
   ],
 };
+// But for what each tool words for itself: the script's command, what it reads and the compaction.
+const ownWords = (section) => section.split('\n').map((line) => (line.startsWith('**Measure your context**') ? line.slice(0, line.indexOf('`node '))
+  : line.startsWith('- From 200,000') ? line.slice(0, line.indexOf('offering a handover and')) : line)).join('\n');
 for (const [heading, clauses] of Object.entries(sharedSections)) {
   const vibeSection = wholeSection(led, heading);
   const claudeSection = wholeSection(theirLead, heading);
-  check(vibeSection && claudeSection && vibeSection === claudeSection
+  check(vibeSection && claudeSection && ownWords(vibeSection) === ownWords(claudeSection)
     && clauses.every((clause) => vibeSection.includes(clause) && claudeSection.includes(clause)),
   `the Vibe lead's complete ${heading} section should equal Claude Code's and contain every shared clause`);
 }
@@ -751,17 +785,17 @@ for (const [name, text] of [['Vibe lead', led], ['README', readmeText]]) {
 check(!led?.includes('every web, MCP, connector or session tool:'), 'the Vibe lead should not refuse every session tool');
 check(!readmeText.includes("MCP and connector tools and Vibe's session tools."), 'README should not refuse every Vibe session tool');
 for (const needed of [
-  'current/maximum context reporting works on resume and before every new task',
-  '50% and 80% band transitions',
-  'unknown usage or maximum at the cap stops new work',
-  'explicit user-requested `vibe.compact_context` resets the aggregate slot count to zero',
+  'the context script finds the running lead\'s session',
+  'never the size from before',
+  'hands over from 300,000',
+  'resets the slot count',
   'remain unverified until actually exercised',
 ]) check(readmeText.includes(needed), `README should retain the live-verification item: ${needed}`);
 for (const [name, text] of [['Vibe', led], ['Claude', theirLead]]) {
   check(typeof text === 'string' && !/\{\{/.test(text), `${name} lead should have no placeholder left`);
   for (const old of ['A batch is about three pull requests', 'once this session has opened three', 'Run up to three loops side by side',
     'A batch is about five pull requests', 'once this session has opened five', 'Run up to five loops side by side', '150k tokens',
-    'Before exceeding it', 'allow one extra task', 'one-extra-task', 'At 50%, offer', 'Hard-stop at 80%',
+    'Before exceeding it', 'allow one extra task', 'aggregate', 'context usage', 'At or above 50%', 'At or above 80%', 'soft planning target', 'current/maximum', 'one-extra-task', 'At 50%, offer', 'Hard-stop at 80%',
     'the batch is full', 'A small change the user asks for directly after that limit', 'Finish what is running, then do the session handover.',
     'in this lead session consume', 'Only explicit compaction resets the slot count to zero',
     "At or above 50% but below 80%, wait for the user's compaction/handover choice"]) {
