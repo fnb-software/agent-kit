@@ -622,6 +622,22 @@ const sharedSections = {
     "wait for the user's compaction/handover choice before any new loop",
     'at or above 80%, start nothing new and hand over',
   ],
+  '## Report': [
+    'first the open questions',
+    'then those merged',
+    'When you ask a question or request a judgement',
+    'do not assume the user has read the review record',
+    "reviewers' comments",
+    'pull request description',
+    'enough stand-alone context for the user to decide without reading them',
+    'the decision or question',
+    'why it matters',
+    'your recommendation and its reason',
+    'material tradeoffs or alternatives',
+    'important unverified behavior or risks',
+    'and links',
+    'Keep the routine report brief',
+  ],
 };
 for (const [heading, clauses] of Object.entries(sharedSections)) {
   const vibeSection = wholeSection(led, heading);

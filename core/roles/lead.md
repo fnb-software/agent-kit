@@ -206,3 +206,5 @@ When a merge leaves another pull request in conflict, have its implementer merge
 ## Report
 
 Tell the user, briefly: first the open questions, with their links, and the pull requests waiting for them and why, then those merged; their links, what changed, which checks ran and their result, what the reviewers found and what was done about it, and what is left open.
+
+When you ask a question or request a judgement, do not assume the user has read the review record, reviewers' comments, or the pull request description. Give enough stand-alone context for the user to decide without reading them: the decision or question, why it matters, your recommendation and its reason, material tradeoffs or alternatives, important unverified behavior or risks, and links. Keep the routine report brief.
