@@ -36,10 +36,13 @@ const REVIEW = `${AS_APP} ${COMMENT}`;
 const cases = [];
 const add = (allowed, agent, commands, extra = {}) => { for (const command of commands) cases.push({ allowed, agent, command, ...extra }); };
 const branchValueReads = ['git branch --format HEAD', 'git branch --format -avv', 'git branch --format -avd', 'git branch --format=-l',
-  'git branch --format -avv -l fix-scrum', 'git branch --contains', 'git branch --merged'];
+  'git branch --format -avv -l fix-scrum', 'git branch --contains', 'git branch --merged',
+  'git branch --format -l --contains HEAD git-branch-avv', 'git branch --format -al --contains HEAD git-branch-avv',
+  'git branch --format -l --no-contains HEAD git-branch-avv', 'git branch --format -l --merged HEAD git-branch-avv',
+  'git branch --format -l --no-merged HEAD git-branch-avv', 'git branch --format -l --points-at HEAD git-branch-avv'];
 const branchValueWrites = ['git branch --format -al new-one', 'git branch --format -l new-one',
-  'git branch --contains -l new-one', 'git branch --no-contains -l new-one', 'git branch --merged -l new-one', 'git branch --no-merged -l new-one',
-  'git branch --points-at -l new-one', 'git branch --sort -l new-one'];
+  'git branch --format --contains new-one', 'git branch --format --no-contains new-one', 'git branch --format --merged new-one',
+  'git branch --format --no-merged new-one', 'git branch --format --points-at new-one', 'git branch --sort -l new-one'];
 
 // A command without git or gh is never judged.
 add(true, 'Explore', ['npm run typecheck', 'echo git push', 'grep -rn "git commit" devtools', 'ls # git push']);

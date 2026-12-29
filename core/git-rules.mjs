@@ -78,8 +78,10 @@ export function reads(sub, args) {
   if (READS.has(sub)) return true;
   if (sub === 'fetch') return words.every((w) => !w.includes(':'));
   if (sub === 'branch') {
-    // These options consume a separate value, even when it starts with '-'. `--color` only takes an attached value.
-    const valued = new Set(['--contains', '--no-contains', '--merged', '--no-merged', '--points-at', '--sort', '--format']);
+    // These options consume a separate value, even when it starts with '-'. Filters also force list mode;
+    // `--color` only takes an attached value.
+    const filters = new Set(['--contains', '--no-contains', '--merged', '--no-merged', '--points-at']);
+    const valued = new Set([...filters, '--sort', '--format']);
     const options = [];
     const branchPositionals = [];
     for (let n = 0; n < args.length; n++) {
@@ -94,7 +96,7 @@ export function reads(sub, args) {
       } else branchPositionals.push(arg);
     }
     return onlyFlags(/^(-a|-r|-v|-vv|-l|--all|--remotes|--list|--verbose|--show-current|--no-color|--color(=.*)?|--(no-)?contains|--(no-)?merged|--points-at|--sort(=.*)?|--format(=.*)?)$/, options)
-      && (options.includes('-l') || options.includes('--list') || branchPositionals.length === 0);
+      && (options.includes('-l') || options.includes('--list') || options.some((option) => filters.has(option)) || branchPositionals.length === 0);
   }
   if (sub === 'tag') return onlyFlags(/^(-l|-n\d*|--list|--contains|--merged|--points-at|--sort(=.*)?|--format(=.*)?)$/)
     && listing(['--contains', '--merged', '--points-at', '--sort', '--format']);
