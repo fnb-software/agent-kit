@@ -27,6 +27,8 @@ const HOOKS = {
 };
 const GUARDS = [...new Set(Object.values(HOOKS).flat().flatMap((h) => h.guards))];
 const MANAGED = '// Written by `npx --no agent-kit sync`, which overwrites it: change the kit, not this file.\n';
+// Entry files carry this JavaScript marker on their first line. A BOM or CRLF does not change ownership.
+const isEntryManaged = (text) => text.replace(/^\uFEFF/, '').startsWith(MANAGED.trimEnd());
 const DEFAULT_CONFIG = { githubApp: null, leadOnlyScripts: [] };
 
 const entry = (guard) => `${MANAGED}// A guard that cannot load blocks (exit 2).
@@ -114,14 +116,27 @@ function write(path, content) {
 }
 
 /** Returns the lines to print; `problems` are what the user still has to put right. */
-export function sync(target) {
+export function sync(target, { overwrite = false } = {}) {
   if (!existsSync(target) || !statSync(target).isDirectory()) throw new Error(`${target} is not a folder`);
   // There, .claude/ holds the user's own settings: the hooks would look for their files in every project and block.
   if (real(target) === real(homedir())) throw new Error(`${target} is your home folder, not a project: nothing was written`);
   const { version } = JSON.parse(readFileSync(join(KIT, 'package.json'), 'utf8'));
   const claude = join(target, '.claude');
+  const entries = [
+    ...GUARDS.map((guard) => ({ path: join(claude, 'hooks', guard), content: entry(guard) })),
+    ...['agent-gh.mjs', 'agent-cleanup.mjs'].map((script) => ({
+      path: join(claude, script), content: `${MANAGED}import './agent-kit/core/${script}';\n`,
+    })),
+  ];
+  const collisions = entries.filter(({ path }) => existsSync(path) && !isEntryManaged(readFileSync(path, 'utf8')));
+  if (collisions.length && !overwrite) {
+    return {
+      lines: [],
+      problems: collisions.map(({ path }) => `${path} is an unmarked project-owned file; nothing was written. Rerun with --overwrite to replace it.`),
+    };
+  }
 
-  // Settings are read and merged first: nothing is written into a project whose settings cannot take the hooks.
+  // Settings are read and merged before anything is written: nothing is written into a project whose settings cannot take the hooks.
   const settingsPath = join(claude, 'settings.json');
   let before = null;
   let settings;
@@ -141,12 +156,15 @@ export function sync(target) {
   rmSync(installed, { recursive: true, force: true });
   for (const file of [...FILES, ...(vibe ? VIBE_FILES : [])]) write(join(installed, file), readFileSync(join(KIT, file)));
   write(join(installed, 'version.json'), json({ version }));
-  for (const guard of GUARDS) write(join(claude, 'hooks', guard), entry(guard));
-  for (const script of ['agent-gh.mjs', 'agent-cleanup.mjs']) write(join(claude, script), `${MANAGED}import './agent-kit/core/${script}';\n`);
+  for (const { path, content } of entries) write(path, content);
   if (!isDeepStrictEqual(before, settings)) write(settingsPath, json(settings));
 
   const inVibe = writeVibe();
-  const lines = [`agent-kit ${version} written to ${claude}`, ...inVibe.lines];
+  const lines = [
+    `agent-kit ${version} written to ${claude}`,
+    ...inVibe.lines,
+    ...collisions.map(({ path }) => `Overwrote ${path} with --overwrite (unmarked project-owned file).`),
+  ];
   const problems = [...inVibe.problems];
   for (const file of managed) {
     const path = join(target, file.path);

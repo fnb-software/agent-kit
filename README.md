@@ -72,7 +72,7 @@ With one, what agents write shows as the app, not as you. To create it:
 | Path | Owner |
 | --- | --- |
 | `.claude/agent-kit/` (code and `version.json`) | the kit: replaced on every run |
-| `.claude/hooks/guard-git.mjs`, `guard-browser.mjs`, `guard-project.mjs`, `.claude/agent-gh.mjs`, `.claude/agent-cleanup.mjs` | the kit: replaced on every run |
+| `.claude/hooks/guard-git.mjs`, `guard-browser.mjs`, `guard-project.mjs`, `.claude/agent-gh.mjs`, `.claude/agent-cleanup.mjs` | the kit: replaced on every run when marked; an unmarked project-owned file needs `--overwrite` (below) |
 | the guard entries in `.claude/settings.json`: under `PreToolUse`, two on `Bash\|PowerShell` and `guard-project.mjs` also on the file tools; under `PreSkillShellCommand`, all three on `Bash\|PowerShell`; all `"onFailure": "block"` | the kit: put right on every run; every other setting is kept |
 | `worktree.baseRef: "head"` in `.claude/settings.json` | added when the project sets none |
 | `.claude/rules/agent-kit.md` (the shared rules), `.claude/agents/{lead,implementer,code-reviewer,consistency-reviewer}.md` | the kit: replaced on every run, unless the project wrote the file itself (below) |
@@ -87,6 +87,18 @@ With [Vibe](#mistral-vibe) listed, also:
 | `.vibe/hooks/agent-kit-guard-git.mjs`, `agent-kit-guard-browser.mjs`, `agent-kit-guard-project.mjs`, `agent-kit-guard-role.mjs` | the kit: replaced on every run |
 | `.vibe/agents/{lead,implementer,code-reviewer,consistency-reviewer,explore}.toml` and `{implementer,code-reviewer,consistency-reviewer}-paid.toml` | the kit: replaced on every run, unless the project wrote the file itself (it is then left and reported) |
 | the block between `# >>> agent-kit >>>` and `# <<< agent-kit <<<` in `.vibe/hooks.toml` | the kit: put right on every run and kept last; the rest of the file is the project's |
+
+### Entry-point collisions
+
+The five entry-point paths above have a stricter rule than the agent and rules files. If an existing file at one of them does not start with the kit's JavaScript managed marker, a normal sync names every such file, exits with status 1, and writes nothing anywhere in the target: not the installed code, settings, config or project files, and not Vibe output. A marker quoted later in the file does not make it managed. A marked file stays managed after edits and with CRLF line ends, and updates normally with or without the flag.
+
+To deliberately replace the unmarked collisions, run exactly:
+
+```sh
+npx --no agent-kit sync . --overwrite
+```
+
+From the project root, `.` is the target; use another folder in place of `.` for `npx --no agent-kit sync <target> --overwrite`. Sync names each file it replaces. There is no prompt and no backup: the flag deliberately discards those unmarked files. To recover without replacing them, move, rename or delete each named file, then rerun the normal sync. The flag does not change the handling of project-owned agent/rules files or Vibe collisions.
 
 Updates are explicit: nothing changes until you say so. When a session starts, the `lead` compares the project's version with the latest release tag of this repository and, when that one is newer, asks whether to update, showing what [`CHANGELOG.md`](CHANGELOG.md) says of the versions in between (a `lead` older than 0.11.0 does not). On a yes, the update goes through a pull request that you review; start a new lead session after merging it. By hand: install `#main` by default, including when the target version is untagged, or `#v<version>` for a tagged update when that tag exists; then run `npx --no agent-kit sync`, review the diff, commit.
 
