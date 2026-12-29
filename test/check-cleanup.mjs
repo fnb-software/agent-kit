@@ -155,6 +155,12 @@ const links = {
   through: link(leftover('through', 'node_modules', 'ws'), leftover('through', 'out', 'missing')),
   out: link(leftover('through', 'out'), elsewhereKept),
   swapped: link(leftover('swapped', 'node_modules', 'swapped-ws'), leftover('swapped', 'missing')),
+  // Each target goes through the other link: it cannot be told whether it is there.
+  loop: link(leftover('loop', 'a'), leftover('loop', 'b', 'x')),
+  back: link(leftover('loop', 'b'), leftover('loop', 'a', 'x')),
+  // Removed in this order: `stale` gets its target once `first` is on its way out.
+  first: link(leftover('stale', 'a-ws'), leftover('stale', 'missing-a')),
+  stale: link(leftover('stale', 'b-ws'), leftover('stale', 'missing-b')),
 };
 writeFileSync(leftover('beside', 'note.txt'), 'keep me\n');
 const allLinks = () => Object.values(links).every(present);
@@ -164,11 +170,13 @@ const linkDry = tidy(true);
 check(allLinks() && existsSync(leftover('dangling', 'empty', 'deeper')), `a dry run should remove no link and no folder: ${linkDry}`);
 if (WINDOWS) {
   check(linkDry.includes(`would remove: folder ${leftover('dangling')}: ${goes}`), `a dry run should list a folder with a dangling link into itself: ${linkDry}`);
-  // A file takes a link's place just before its removal: rmdir must refuse it.
+  // A file takes a link's place just before its removal: rmdir must refuse it. And a link's target appears after the
+  // folder was inspected: the link is judged again, and stays.
   const rmdir = fs.rmdirSync;
   let swaps = 0;
   fs.rmdirSync = (path, ...rest) => {
     if (path === links.swapped && !swaps++) { rmdir(path); writeFileSync(path, 'a file\n'); }
+    if (path === links.first) mkdirSync(leftover('stale', 'missing-b'));
     return rmdir(path, ...rest);
   };
   syncBuiltinESMExports();
@@ -183,6 +191,10 @@ if (WINDOWS) {
     `a target reached through a link leading out should keep the folder: ${linkSaid}`);
   check(swaps === 1 && existsSync(links.swapped) && lstatSync(links.swapped).isFile() && linkSaid.includes(`left: folder ${leftover('swapped')}: it could not be removed`),
     `a file in a link's place should not be deleted: ${linkSaid}`);
+  check(present(links.loop) && present(links.back) && linkSaid.includes(`link ${links.loop} has a target that cannot be determined`),
+    `a target that cannot be determined should keep the folder, with why: ${linkSaid}`);
+  check(!present(links.first) && present(links.stale) && linkSaid.includes(`left: folder ${leftover('stale')}: it could not be removed`),
+    `a link whose target appeared after the inspection should stay: ${linkSaid}`);
 } else {
   const linkSaid = tidy(false);
   check(allLinks() && linkSaid.includes(`link ${links.dangling} is only removed on Windows`), `outside Windows a folder with a link should stay, with why: ${linkSaid}`);
