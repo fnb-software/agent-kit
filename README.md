@@ -208,6 +208,8 @@ Vibe picks no model when it spawns an agent, so `sync` writes each subagent twic
 | free: the names above | `mistral-5-0-nano` | `mistral-5-0-nano` | every change |
 | paid: the names with `-paid` | `mistral-5-0-nano` | `mistral-5-0-flash` | by [the same rule as in Claude Code](#the-shared-rules-and-the-project-file) |
 
+`implementer`, `implementer-paid` and `code-reviewer-paid` also pin `thinking = "max"`. `code-reviewer`, `consistency-reviewer` and `consistency-reviewer-paid` have no thinking key. Vibe 3.2.9 validates the requested level against the model's offered `thinking_levels`: an unavailable level produces a warning and the model's own level applies. Higher thinking may increase latency and token cost; live `max` support and behavior are unverified.
+
 At its start the lead runs `node .claude/agent-kit/adapters/vibe/plan.mjs` and takes the paid set only when it answers `paid`; otherwise it takes the free one, warns you and says why. That it follows this is an instruction, not a barrier: a hook lets it start either set.
 
 The script reads one file, `whoami_cache.json` in Vibe's home (`VIBE_HOME`, or `~/.vibe`), where Vibe 3.2.9 keeps what Mistral last said of your account. It is **an internal file of Vibe**, which another release may change. That folder also holds your credentials: the script reads no other file there and prints only `paid` or `free` with a reason of its own, nothing from the file. It answers `free` when the file is missing, unreadable or of another shape, when it has no entry of the last six hours (as long as Vibe goes by one), or when the entries disagree (one is kept for each credential). `paid` does not show that your account is served both models: with one that cannot be spawned, the lead is told to take the free set.
@@ -246,6 +248,7 @@ The lead has only been run live headless and in part, never as a whole loop. Wha
 - the lead runs the plan script without being held up by an approval, takes the set it answers, and warns on the free one;
 - Vibe has refreshed `whoami_cache.json` by the time the lead reads it, so that a paid plan is not read as free;
 - `mistral-5-0-flash` and `mistral-5-0-nano` are the names your account is served: each paid agent spawns, on its model, and a lead on `mistral-5-0-flash` does not change them;
+- each of `implementer`, `implementer-paid` and `code-reviewer-paid` actually runs at `max`, or reports the model fallback when `max` is unavailable;
 - `mistral-5-0-nano` and `mistral-5-0-flash` follow instructions of this length.
 
 Removing `"vibe"` from `tools` and running `sync` removes the hooks and the kit's agents.

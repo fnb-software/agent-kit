@@ -11,6 +11,8 @@ export const isManaged = (content) => content.replace(/^\uFEFF/, '').startsWith(
 // The models of the two sets of agents (the lead's file names none: it runs on the one the user selected).
 const NANO = 'mistral-5-0-nano';
 const FLASH = 'mistral-5-0-flash';
+// These profiles alone request maximum thinking; the shared reviewer settings must not pin the consistency reviewers.
+const MAX_THINKING = new Set(['implementer', 'implementer-paid', 'code-reviewer-paid']);
 const VALUES = { gh: 'node .claude/agent-gh.mjs', cleanup: 'node .claude/agent-cleanup.mjs', workflow: RULES, project: PROJECT };
 const READ_FIRST = "- These instructions are all you start with. Before anything else, read in full `AGENTS.md` (when the project has one), `{{workflow}}` and `{{project}}`: none of the three is in your context, and all are binding.";
 
@@ -58,8 +60,9 @@ const LEAD = `## In Mistral Vibe
 - The commands here are bash, which Vibe uses on Windows when Git for Windows is installed. If your shell is PowerShell, tell the user and stop. Every command starts in the project's root: begin one about a worktree with \`cd "<that worktree>" && \`. A command still running at its timeout (300 seconds unless you set one) is stopped: run a longer one, such as the full check, with \`process.start\` and \`wait\` for it. That is what "in the background" means here.
 - **Agents**: \`agents.spawn\` (\`tools.agents.spawn\` inside \`run_typescript\`) with \`config_name\` the agent's name, a \`name\` of its own each time and the brief as \`message\`; no \`instructions\`. It returns at once: \`wait\` for the result. The exploring agent is \`explore\`. Send an agent more work or a new commit with \`agents.send_message\`. An agent sees nothing of this session: its brief stands alone.
 - **Two sets of agents**: no model can be chosen at spawn, so there is a free set (\`implementer\`, \`code-reviewer\`, \`consistency-reviewer\`) and a paid one (the same names with \`-paid\`). Before step 1, on a new or resumed session, run \`node .claude/agent-kit/adapters/vibe/plan.mjs\`: it answers \`paid\` or \`free\`, with why. Take the paid set only on an answer that starts with \`paid\`: then, where these texts name one of the three, spawn its \`-paid\` one. On any other answer, or if the command fails, take the free set and warn the user: say why, and that every change will need their review.
-- **Free set**: its implementer and reviewers run on \`${NANO}\`. So the exception for Vibe's reviewers in \`{{workflow}}\` applies to every change they review: it needs a human review, never merge one without the user's \`merge\`, and its record says that the reviewers ran on the writer's model. Where the account's plan serves a second model in Vibe, their verdicts do not count as the required review: say so on the pull request, which is then to be reviewed by the paid reviewers or in Claude Code.
-- **Paid set**: \`implementer-paid\` runs on \`${NANO}\`, both paid reviewers on \`${FLASH}\`. The exception is not theirs, and "When a human must review" applies as written. A paid reviewer's verdict does not count for a change that a session on \`${FLASH}\` wrote any of, and that change is then reviewed in Claude Code instead: name in each brief the model that wrote the change. The plan's record does not prove that a model is served: if a paid agent cannot be spawned or fails on its first turn, say why and take the free set, with its rules and warning.
+- **Free set**: its implementer and reviewers run on \`${NANO}\`. Only the implementer has \`thinking = "max"\`; both reviewers have no thinking key. So the exception for Vibe's reviewers in \`{{workflow}}\` applies to every change they review: it needs a human review, never merge one without the user's \`merge\`, and its record says that the reviewers ran on the writer's model. Where the account's plan serves a second model in Vibe, their verdicts do not count as the required review: say so on the pull request, which is then to be reviewed by the paid reviewers or in Claude Code.
+- **Paid set**: \`implementer-paid\` runs on \`${NANO}\` with \`thinking = "max"\`, \`code-reviewer-paid\` runs on \`${FLASH}\` with \`thinking = "max"\`, and \`consistency-reviewer-paid\` runs on \`${FLASH}\` with no thinking key. The exception is not theirs, and "When a human must review" applies as written. A paid reviewer's verdict does not count for a change that a session on \`${FLASH}\` wrote any of, and that change is then reviewed in Claude Code instead: name in each brief the model that wrote the change. The plan's record does not prove that a model is served: if a paid agent cannot be spawned or fails on its first turn, say why and take the free set, with its rules and warning.
+- **Thinking levels**: Vibe 3.2.9 validates a requested level against the model's offered \`thinking_levels\`; an unavailable level produces a warning and the model's own level applies. Higher thinking may increase latency and token cost. No live run has established that \`max\` is offered by \`${NANO}\` or \`${FLASH}\`, or how these pins behave.
 `;
 
 const IMPLEMENTER = `## In Mistral Vibe
@@ -102,6 +105,7 @@ export function agentFiles() {
       `agent_type = "${type}"`,
       `description = ${JSON.stringify(description ?? worker.description + said)}`,
       ...(model ? [`active_model = "${model}"`] : []),
+      ...(MAX_THINKING.has(name) ? ['thinking = "max"'] : []),
       ...(disabled ? [`disabled_tools = ${JSON.stringify(disabled)}`] : []),
       `instructions = '''\n${instructions}'''`,
       '',

@@ -45,6 +45,7 @@ const NAMES = ['guard-git', 'guard-browser', 'guard-project'];
 const ROLES = ['implementer', 'code-reviewer', 'consistency-reviewer'];
 // The free set has the roles' names, the paid set the same with `-paid`: the same limits.
 const SET = [...ROLES, ...ROLES.map((role) => `${role}-paid`)];
+const MAX_THINKING = new Set(['implementer', 'implementer-paid', 'code-reviewer-paid']);
 const AGENTS = ['lead', ...SET].map((role) => `.vibe/agents/${role}.toml`);
 
 // ---- The installed hooks -----------------------------------------------------------------------------------------
@@ -528,6 +529,8 @@ for (const name of SET) {
   const reviewer = role !== 'implementer';
   check(text.startsWith('# agent-kit: managed.') && text.includes('\nagent_type = "subagent"\n') && /\ndescription = ".+"\n/.test(text), `${name}: a marked subagent with a description`);
   check(text.includes(`\nactive_model = "mistral-5-0-${paid && reviewer ? 'flash' : 'nano'}"\n`), `${name}: its model`);
+  const thinking = text.match(/^thinking = .*$/gm) ?? [];
+  check(thinking.length === (MAX_THINKING.has(name) ? 1 : 0) && thinking.every((line) => line === 'thinking = "max"'), `${name}: max thinking only for the three approved profiles`);
   check(text.includes('Of the paid set.') === paid, `${name}: only a paid agent is described as one`);
   check(text.includes("the exception for Vibe's reviewers") === (reviewer && !paid) && text.includes('Say in your report that the change needs a human review') === (reviewer && !paid), `${name}: only a free reviewer is told it runs on the implementer's model`);
   check(text.includes('\ndisabled_tools = ["write_file","edit"]\n') === reviewer, `${name}: only a reviewer has the file tools denied`);
