@@ -2,9 +2,11 @@
 // it leaves, the dry run, and unread lists. A made-up `gh` answers for GitHub; the pushes are real. Then the installed
 // .claude/agent-cleanup.mjs, run as a process with the same stand-in, deletes through the GitHub App wrapper.
 import { spawn, spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import fs from 'node:fs';
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { cleanup, LIMIT } from '../core/cleanup.mjs';
 import { fixture } from './fixture.mjs';
 
@@ -126,6 +128,77 @@ for (const folder of ['gone', 'nested']) check(!existsSync(join(main.trees, fold
 check(existsSync(join(main.trees, 'work', 'note.txt')) && said.includes('it is not empty'), `a folder with a file should stay: ${said}`);
 for (const folder of ['one', 'agent-live', 'two']) check(existsSync(join(main.trees, folder, '.git')), `the registered worktree ${folder} should stay: ${said}`);
 check(clean(main).includes('0 removed'), 'a second run should find nothing more');
+
+// ---- Folders with links --------------------------------------------------------------------------------------------
+// Only the folders matter: a repository without a commit will do, and GitHub is not asked.
+const linked = join(root, 'linked');
+spawnSync('git', ['init', '-q', linked]);
+const leftover = (...parts) => join(linked, '.claude', 'worktrees', ...parts);
+const link = (at, target) => { mkdirSync(dirname(at), { recursive: true }); symlinkSync(target, at, WINDOWS ? 'junction' : 'dir'); return at; };
+/** existsSync follows a link and is false for a dangling one; lstat does not. */
+const present = (path) => { try { lstatSync(path); return true; } catch { return false; } };
+const tidy = (dryRun) => {
+  const lines = [];
+  cleanup({ root: linked, cwd: linked, dryRun, repo: null, noRepo: 'not asked', say: (line) => lines.push(line) });
+  return lines.join('\n');
+};
+const elsewhereKept = join(root, 'kept-elsewhere');
+mkdirSync(elsewhereKept);
+writeFileSync(join(elsewhereKept, 'keep.txt'), 'keep\n');
+mkdirSync(leftover('dangling', 'empty', 'deeper'), { recursive: true });
+mkdirSync(leftover('live', 'packages'), { recursive: true });
+const links = {
+  dangling: link(leftover('dangling', 'node_modules', 'ws'), leftover('dangling', 'packages', 'ws')),
+  live: link(leftover('live', 'node_modules', 'ws'), leftover('live', 'packages')),
+  outside: link(leftover('outside', 'node_modules', 'ws'), join(root, 'never-made')),
+  beside: link(leftover('beside', 'node_modules', 'ws'), leftover('beside', 'packages', 'ws')),
+  through: link(leftover('through', 'node_modules', 'ws'), leftover('through', 'out', 'missing')),
+  out: link(leftover('through', 'out'), elsewhereKept),
+  swapped: link(leftover('swapped', 'node_modules', 'swapped-ws'), leftover('swapped', 'missing')),
+  // Each target goes through the other link: it cannot be told whether it is there.
+  loop: link(leftover('loop', 'a'), leftover('loop', 'b', 'x')),
+  back: link(leftover('loop', 'b'), leftover('loop', 'a', 'x')),
+  // Removed in this order: `stale` gets its target once `first` is on its way out.
+  first: link(leftover('stale', 'a-ws'), leftover('stale', 'missing-a')),
+  stale: link(leftover('stale', 'b-ws'), leftover('stale', 'missing-b')),
+};
+writeFileSync(leftover('beside', 'note.txt'), 'keep me\n');
+const allLinks = () => Object.values(links).every(present);
+const goes = 'only folders and dangling links into itself, and git does not register it';
+
+const linkDry = tidy(true);
+check(allLinks() && existsSync(leftover('dangling', 'empty', 'deeper')), `a dry run should remove no link and no folder: ${linkDry}`);
+if (WINDOWS) {
+  check(linkDry.includes(`would remove: folder ${leftover('dangling')}: ${goes}`), `a dry run should list a folder with a dangling link into itself: ${linkDry}`);
+  // A file takes a link's place just before its removal: rmdir must refuse it. And a link's target appears after the
+  // folder was inspected: the link is judged again, and stays.
+  const rmdir = fs.rmdirSync;
+  let swaps = 0;
+  fs.rmdirSync = (path, ...rest) => {
+    if (path === links.swapped && !swaps++) { rmdir(path); writeFileSync(path, 'a file\n'); }
+    if (path === links.first) mkdirSync(leftover('stale', 'missing-b'));
+    return rmdir(path, ...rest);
+  };
+  syncBuiltinESMExports();
+  let linkSaid;
+  try { linkSaid = tidy(false); } finally { fs.rmdirSync = rmdir; syncBuiltinESMExports(); }
+  check(!present(leftover('dangling')) && linkSaid.includes(`removed: folder ${leftover('dangling')}: ${goes}`), `a dangling link into the folder should go, and the folder: ${linkSaid}`);
+  for (const [name, why] of [['live', 'has a target that exists'], ['outside', 'has its target outside']]) {
+    check(present(links[name]) && linkSaid.includes(`link ${links[name]} ${why}`), `the folder ${name} should stay, with why: ${linkSaid}`);
+  }
+  check(present(links.beside) && existsSync(leftover('beside', 'note.txt')) && linkSaid.includes(`left: folder ${leftover('beside')}`), `a file beside a link should keep both: ${linkSaid}`);
+  check(present(links.through) && present(links.out) && existsSync(join(elsewhereKept, 'keep.txt')) && linkSaid.includes(`link ${links.out} has its target outside`),
+    `a target reached through a link leading out should keep the folder: ${linkSaid}`);
+  check(swaps === 1 && existsSync(links.swapped) && lstatSync(links.swapped).isFile() && linkSaid.includes(`left: folder ${leftover('swapped')}: it could not be removed`),
+    `a file in a link's place should not be deleted: ${linkSaid}`);
+  check(present(links.loop) && present(links.back) && linkSaid.includes(`link ${links.loop} has a target that cannot be determined`),
+    `a target that cannot be determined should keep the folder, with why: ${linkSaid}`);
+  check(!present(links.first) && present(links.stale) && linkSaid.includes(`left: folder ${leftover('stale')}: it could not be removed`),
+    `a link whose target appeared after the inspection should stay: ${linkSaid}`);
+} else {
+  const linkSaid = tidy(false);
+  check(allLinks() && linkSaid.includes(`link ${links.dangling} is only removed on Windows`), `outside Windows a folder with a link should stay, with why: ${linkSaid}`);
+}
 
 // ---- What is not read is not deleted ------------------------------------------------------------------------------
 const unread = scene('unread');
