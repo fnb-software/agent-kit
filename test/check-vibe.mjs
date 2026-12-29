@@ -8,6 +8,7 @@ import { homedir, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { watch } from '../core/watch.mjs';
+import { WORKERS } from '../core/compose.mjs';
 import { changed, close, inProcess } from './hooks.mjs';
 
 const BIN = fileURLToPath(new URL('../bin/agent-kit.mjs', import.meta.url));
@@ -522,15 +523,30 @@ check(planned('', inHome).startsWith('paid:') && planned('~/.vibe', inHome).star
 
 // ---- Agent files -------------------------------------------------------------------------------------------------
 
+const managedHeader = "# agent-kit: managed. Written by `npx --no agent-kit sync`, which overwrites it: the project's own rules go in .claude/rules/agent-kit-project.md.";
+const expectedHeader = (name) => {
+  const role = name.replace(/-paid$/, '');
+  const paid = name !== role;
+  const reviewer = role !== 'implementer';
+  return [
+    managedHeader,
+    'agent_type = "subagent"',
+    `description = ${JSON.stringify(WORKERS[role].description + (paid ? ' Of the paid set.' : ''))}`,
+    `active_model = "mistral-5-0-${paid && reviewer ? 'flash' : 'nano'}"`,
+    ...(MAX_THINKING.has(name) ? ['thinking = "max"'] : []),
+    ...(reviewer ? ['disabled_tools = ["write_file","edit"]'] : []),
+    '',
+  ].join('\n');
+};
+const hasExpectedHeader = (text, name) => text.split("instructions = '''")[0] === expectedHeader(name);
+
 for (const name of SET) {
   const role = name.replace(/-paid$/, '');
   const paid = name !== role;
   const text = read(project, `.vibe/agents/${name}.toml`);
   const reviewer = role !== 'implementer';
   check(text.startsWith('# agent-kit: managed.') && text.includes('\nagent_type = "subagent"\n') && /\ndescription = ".+"\n/.test(text), `${name}: a marked subagent with a description`);
-  check(text.includes(`\nactive_model = "mistral-5-0-${paid && reviewer ? 'flash' : 'nano'}"\n`), `${name}: its model`);
-  const thinking = text.match(/^thinking = .*$/gm) ?? [];
-  check(thinking.length === (MAX_THINKING.has(name) ? 1 : 0) && thinking.every((line) => line === 'thinking = "max"'), `${name}: max thinking only for the three approved profiles`);
+  check(hasExpectedHeader(text, name), `${name}: exact ordered header, model and thinking pin`);
   check(text.includes('Of the paid set.') === paid, `${name}: only a paid agent is described as one`);
   check(text.includes("the exception for Vibe's reviewers") === (reviewer && !paid) && text.includes('Say in your report that the change needs a human review') === (reviewer && !paid), `${name}: only a free reviewer is told it runs on the implementer's model`);
   check(text.includes('\ndisabled_tools = ["write_file","edit"]\n') === reviewer, `${name}: only a reviewer has the file tools denied`);
@@ -544,6 +560,19 @@ for (const name of SET) {
   const shared = read(project, `.claude/agents/${role}.md`).split('-->\n\n')[1];
   check(instructions?.startsWith(shared), `${name}: the role text should be Claude Code's`);
 }
+
+// Exact-header regressions: these malformed profiles must not pass the comparison above.
+const unapproved = read(project, '.vibe/agents/consistency-reviewer-paid.toml');
+const unspaced = unapproved.replace("instructions = '''", `thinking="max"\ninstructions = '''`);
+check(unspaced !== unapproved && !hasExpectedHeader(unspaced, 'consistency-reviewer-paid'), 'exact header rejects unspaced thinking on an unapproved profile');
+
+const approved = read(project, '.vibe/agents/implementer.toml');
+const reversed = approved.replace('active_model = "mistral-5-0-nano"\nthinking = "max"', 'thinking = "max"\nactive_model = "mistral-5-0-nano"');
+check(reversed !== approved && !hasExpectedHeader(reversed, 'implementer'), 'exact header rejects thinking before active_model');
+
+const duplicate = approved.replace('thinking = "max"\n', 'thinking = "max"\nactive_model = "mistral-5-0-flash"\n');
+check(duplicate !== approved && !hasExpectedHeader(duplicate, 'implementer'), 'exact header rejects a duplicate different active_model');
+
 const lead = read(project, '.vibe/agents/lead.toml');
 check(lead.startsWith('# agent-kit: managed.') && lead.includes('\nagent_type = "agent"\n') && /\ndescription = ".+"\n/.test(lead)
   && !/^active_model/m.test(lead.split("instructions = '''")[0]), 'the lead: a marked agent with a description and no model of its own');
