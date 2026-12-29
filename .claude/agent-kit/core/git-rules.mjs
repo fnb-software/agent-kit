@@ -241,6 +241,234 @@ function judgeGh(args, type, cmd, state, asApp) {
   return `gh ${area}${action ? ` ${action}` : ''} is a write`;
 }
 
+// ---- Archive stdout reads ----------------------------------------------------------------------------------------
+
+// `archive` is not in READS: the own-project guard has its own output-file rule, and a read here must also see the
+// whole command. These helpers recognise only a sole local, built-in-tar archive with no shell operator or redirection.
+// The transparent wrappers below execute one command and do not open an output file themselves. Other wrappers are
+// still inspected so that an archive behind them is refused rather than accidentally made readable by this exception.
+const ARCHIVE_TRANSPARENT = new Set(['env', 'timeout', 'nice', 'command', 'builtin', 'setsid', 'winpty', 'stdbuf', 'exec']);
+const WRAPPER_WORD = /^-|^\d+(\.\d+)?[smhd]?$|^\{\}$/;
+const DURATION = /^\d+(\.\d+)?[smhd]?$/;
+
+/** Quote a word when it is appended to an env -S string without losing its argument boundaries. */
+function quoteWord(word, ps) {
+  return ps ? `'${word.replaceAll("'", "''")}'`
+    : `'${word.replaceAll("'", "'\\''")}'`;
+}
+
+/** Whether shell text contains a redirection, pipeline, chain, group or command substitution outside quotes. */
+function shellBoundary(text, ps) {
+  const src = text.replace(/[ \t\r\n]+$/, '');
+  let quote = null;
+  let ansi = false;
+  let word = false;
+  let comment = false;
+  for (let i = 0; i < src.length; i++) {
+    const c = src[i];
+    if (comment) {
+      if (c === '\n') {
+        if (src.slice(i + 1).trim()) return true;
+        comment = false;
+        word = false;
+      }
+      continue;
+    }
+    if (quote === "'") {
+      if (ps && c === "'" && src[i + 1] === "'") { i++; continue; }
+      if (!ps && ansi && c === '\\') { i++; continue; }
+      if (c === "'") { quote = null; ansi = false; }
+      continue;
+    }
+    if (quote === '"') {
+      if (ps && c === '`') { i++; continue; }
+      if (!ps && c === '\\') { i++; continue; }
+      if (c === '"') quote = null;
+      continue;
+    }
+    if (c === ' ' || c === '\t' || c === '\r' || c === '\n') {
+      if (c === '\n' && src.slice(i + 1).trim()) return true;
+      word = false;
+      continue;
+    }
+    if (c === '#' && !word) { comment = true; continue; }
+    if (!ps && c === '\\') { word = true; i++; continue; }
+    if (ps && c === '`') { word = true; i++; continue; }
+    if (!ps && c === '$' && src[i + 1] === "'") { quote = "'"; ansi = true; word = true; i++; continue; }
+    if (c === '@' && (src[i + 1] === "'" || src[i + 1] === '"') && /^\r?\n/.test(src.slice(i + 2))) return true;
+    if (c === "'" || c === '"') { quote = c; ansi = false; word = true; continue; }
+    if ('<>|&;(){}'.includes(c)) return true;
+    word = true;
+  }
+  return false;
+}
+
+/** The minimal archive options: default/tar, list, and positionals (including option-like pathspecs after `--`). */
+function archiveArgs(args) {
+  let options = true;
+  let list = false;
+  let words = 0;
+  for (let n = 0; n < args.length; n++) {
+    const arg = args[n];
+    if (options && arg === '--') { options = false; continue; }
+    if (options && arg === '--format') {
+      if (args[n + 1] !== 'tar') return false;
+      n++;
+      continue;
+    }
+    if (options && arg === '--format=tar') continue;
+    if (options && (arg === '--list' || arg === '-l')) { list = true; continue; }
+    if (options && arg.startsWith('-')) return false;
+    words++;
+  }
+  return words > 0 || list;
+}
+
+/** Find `archive` after git's global options. Only `-C` is part of the approved local-read form. */
+function gitArchive(args) {
+  let local = true;
+  let n = 0;
+  for (; n < args.length; n++) {
+    const arg = args[n];
+    if (arg === 'archive') return { found: true, safe: local && archiveArgs(args.slice(n + 1)) };
+    if (!arg.startsWith('-')) return { found: false, safe: false };
+    if (arg === '-C') {
+      if (n + 1 >= args.length) return { found: false, safe: false };
+      n++;
+    } else if (['-c', '--git-dir', '--work-tree', '--namespace'].includes(arg)) {
+      local = false;
+      if (n + 1 >= args.length) return { found: false, safe: false };
+      n++;
+    } else local = false;
+  }
+  return { found: false, safe: false };
+}
+
+/** Why a command line contains an archive read, and whether the whole line is the approved form. */
+function archiveLine(text, ps, inheritedHeredocs = []) {
+  let commands;
+  try { commands = parse(text, ps); } catch { return { found: false, safe: false }; }
+  let found = false;
+  let safe = false;
+  for (const cmd of commands) {
+    // env -S executes its split string with the outer command's stdin. Keep a heredoc attached to that first
+    // command so a nested shell is inspected too; a heredoc always makes the whole archive form ineligible.
+    const at = inheritedHeredocs.length && cmd === commands[0] ? { ...cmd, heredocs: [...cmd.heredocs, ...inheritedHeredocs] } : cmd;
+    const result = archiveCommand(at, ps);
+    found ||= result.found;
+    if (commands.length === 1 && result.safe && at.scope.length === 0 && !at.redirects.length && !at.heredocs.length
+      && !shellBoundary(text, ps)) safe = true;
+  }
+  return { found, safe };
+}
+
+/** Inspect the command and the commands an understood wrapper or shell may run. */
+function archiveCommand(cmd, ps) {
+  let words = cmd.words;
+  let n = 0;
+  let plain = true;
+  for (;;) {
+    const w = words[n];
+    if (w === undefined) return { found: false, safe: false };
+    // In PowerShell, `$out=git archive HEAD` assigns the output of that command; it is not a stdout archive read.
+    // Keep the RHS in the words so the archive is seen, and never approve an assignment as the direct form.
+    if (ps && /^\$[\w:]+\+?=/i.test(w)) {
+      const rhs = w.slice(w.indexOf('=') + 1);
+      if (rhs) {
+        words = [...words];
+        words[n] = rhs;
+        plain = false;
+        continue;
+      }
+    }
+    const psAssignment = ps && w.startsWith('$') && /^\+?=$/.test(words[n + 1] ?? '');
+    if (/^[A-Za-z_]\w*\+?=/.test(w) || KEYWORDS.has(w) || psAssignment) {
+      plain = false;
+      n += psAssignment ? 2 : 1;
+      continue;
+    }
+    const wrapper = name(w);
+    if (!Object.hasOwn(WRAPPERS, wrapper)) break;
+    let wrapperPlain = ARCHIVE_TRANSPARENT.has(wrapper);
+    for (n++; WRAPPER_WORD.test(words[n] ?? ''); n++) {
+      const option = words[n];
+      if (wrapper === 'env' && /^(-S|--split-string)/.test(option)) {
+        let value;
+        let rest;
+        if (option === '-S' || option === '--split-string') { value = words[n + 1]; rest = n + 2; }
+        else if (option.startsWith('-S')) { value = option.slice(2); rest = n + 1; }
+        else if (option.startsWith('--split-string=')) { value = option.slice('--split-string='.length); rest = n + 1; }
+        else { value = option.replace(/^(-S|--split-string=?)/, ''); rest = n + 1; wrapperPlain = false; }
+        const tail = words.slice(rest).map((word) => quoteWord(word, ps));
+        const inner = archiveLine([...(value?.trim() ? [value] : []), ...tail].join(' '), ps, cmd.heredocs);
+        return { found: inner.found, safe: plain && wrapperPlain && rest === words.length && !!value?.trim() && inner.safe };
+      }
+      if (WRAPPERS[wrapper]?.test(option)) n++;
+      else if (!DURATION.test(option) && option !== '{}' && option !== '-') wrapperPlain = false;
+    }
+    if (!ARCHIVE_TRANSPARENT.has(wrapper)) {
+      if (wrapper === 'watch') {
+        const inner = archiveLine(words.slice(n).join(' '), ps, cmd.heredocs);
+        return { found: inner.found, safe: false };
+      }
+      return { found: archiveCommand({ words: words.slice(n), heredocs: cmd.heredocs }, ps).found, safe: false };
+    }
+    plain &&= wrapperPlain;
+  }
+
+  const program = name(words[n]);
+  const args = words.slice(n + 1);
+  if (program === 'git') {
+    const result = gitArchive(args);
+    return { found: result.found, safe: plain && result.safe };
+  }
+  if (['bash', 'sh', 'zsh', 'dash'].includes(program)) {
+    const commands = args.map((arg, i) => /^-[a-z]*c$/.test(arg) ? i : -1).filter((i) => i >= 0);
+    let found = false;
+    let innerSafe = true;
+    for (const c of commands) {
+      const result = archiveLine(args[c + 1] ?? '', false);
+      found ||= result.found;
+      innerSafe &&= result.safe;
+    }
+    for (const text of cmd.heredocs) {
+      const result = archiveLine(text, false);
+      found ||= result.found;
+      innerSafe &&= result.safe;
+    }
+    return { found, safe: plain && commands.length === 1 && commands[0] === 0 && args[0] === '-c' && !cmd.heredocs.length && innerSafe && found };
+  }
+  if (program === 'powershell' || program === 'pwsh') {
+    if (args.some((arg) => /^-e(nc|ncodedcommand)?$/i.test(arg))) return { found: false, safe: false };
+    const commands = args.map((arg, i) => /^-c(ommand)?$/i.test(arg) ? i : -1).filter((i) => i >= 0);
+    let found = false;
+    let innerSafe = true;
+    for (const c of commands) {
+      const result = archiveLine(args.slice(c + 1).join(' '), true);
+      found ||= result.found;
+      innerSafe &&= result.safe;
+    }
+    return { found, safe: plain && commands.length === 1 && commands[0] === 0 && /^-c(ommand)?$/i.test(args[0]) && innerSafe && found };
+  }
+  if (program === 'cmd') {
+    const c = args.findIndex((arg) => /^\/{1,2}[ck]$/i.test(arg));
+    if (c >= 0) return { found: archiveLine(args.slice(c + 1).join(' '), true, cmd.heredocs).found, safe: false };
+  }
+  if (['eval', 'iex', 'invoke-expression'].includes(program)) {
+    return { found: archiveLine(args.join(' '), ps, cmd.heredocs).found, safe: false };
+  }
+  if (program === 'find') {
+    const e = args.findIndex((arg) => arg === '-exec' || arg === '-execdir');
+    if (e >= 0) return { found: archiveCommand({ words: args.slice(e + 1), heredocs: cmd.heredocs }, ps).found, safe: false };
+  }
+  if (program === 'start-process' && args.some((arg) => /\barchive\b/i.test(arg)) && args.some((arg) => /\bgit\b/i.test(arg))) {
+    return { found: true, safe: false };
+  }
+  const script = program === WRAPPER ? n : ['node', 'nodejs'].includes(program) ? words.findIndex((w, i) => i > n && name(w) === WRAPPER) : -1;
+  if (script >= 0) return { found: archiveCommand({ words: words.slice(script + 1), heredocs: cmd.heredocs }, ps).found, safe: false };
+  return { found: false, safe: false };
+}
+
 // ---- Commands ----------------------------------------------------------------------------------------------------
 
 /** Variables that point git at another tree than the one the command runs in. */
@@ -338,7 +566,13 @@ function judge(text, type, state, ps) {
 
 /** The text that refuses this command (`type`: the subagent's, null for the main session), or null to let it run. */
 export function refusal({ command, type, cwd, ps }) {
-  const reason = judge(command, type, { dir: cwd, branch: null }, ps);
+  let reason = null;
+  if (type) {
+    const archive = archiveLine(command, ps);
+    if (archive.safe) return null;
+    if (archive.found) reason = 'git archive must be a sole local built-in-tar stdout read';
+  }
+  reason ??= judge(command, type, { dir: cwd, branch: null }, ps);
   if (!reason) return null;
   const rules = type === 'implementer' ? RULES.implementer : COMMENTERS.includes(type) ? RULES.reviewer : RULES.other;
   const advice = reason.startsWith(UNREADABLE) ? `${UNREADABLE_HINT} ${MAIN_RULE}` : MAIN_RULE;

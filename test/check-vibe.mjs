@@ -183,21 +183,26 @@ const shells = WINDOWS
 for (const [name, program, argv, removal] of shells) {
   if (program.includes('bash.exe') && !existsSync(program)) { console.log(`(${name} not found: its check was skipped)`); continue; }
   // At once: each hook judges by itself, and starting a shell and node is slow.
-  const through = (command) => Promise.all(commands.filter((c) => !c.includes('guard-role')).map((c) => new Promise((done) => {
+  const through = (command, extra = {}) => Promise.all(commands.filter((c) => !c.includes('guard-role')).map((c) => new Promise((done) => {
     const child = spawn(program, argv(c), { cwd: project });
     let stdout = '';
     child.stdout.setEncoding('utf8').on('data', (d) => { stdout += d; });
     child.stderr.resume();
     child.on('close', (status) => done({ status, stdout }));
-    child.stdin.end(input('file_system.bash', { command }));
+    child.stdin.end(input('file_system.bash', { command }, extra));
   })));
   const said2 = spawnSync(program, argv(commands.find((c) => c.includes('guard-role'))), { encoding: 'utf8', cwd: project,
     input: JSON.stringify({ hook_event_name: 'pre_agent', session_id: `through-${name}`, parent_session_id: null, agent_name: 'default', cwd: project }) });
   check(said2.status === 0 && said2.stdout.trim() === '', `${name}: an agent should be recorded in silence: ${said2.status} ${said2.stdout}${said2.stderr}`);
-  const [plain, removed] = await Promise.all([through('ls'), through(removal)]);
+  const [plain, removed, archived, archiveRefused] = await Promise.all([
+    through('ls'), through(removal), through('git archive HEAD', { parent_session_id: 'parent' }), through('git archive HEAD | tar -tf -', { parent_session_id: 'parent' }),
+  ]);
   check(plain.every((d) => d.status === 0 && d.stdout.trim() === ''), `${name}: a plain command should run`);
+  check(archived.every((d) => d.status === 0 && d.stdout.trim() === ''), `${name}: a subagent archive stdout read should run: ${archived.map((d) => d.stdout).join(' ')}`);
   const said = removed.map((d) => d.stdout.trim()).filter(Boolean);
   check(said.length === 1 && JSON.parse(said[0]).decision === 'deny', `${name}: a deletion elsewhere should be refused: ${said}`);
+  const archiveSaid = archiveRefused.map((d) => d.stdout.trim()).filter(Boolean);
+  check(archiveSaid.length === 1 && JSON.parse(archiveSaid[0]).decision === 'deny', `${name}: an archive pipeline should be refused: ${archiveSaid}`);
 }
 
 // ---- Roles -------------------------------------------------------------------------------------------------------
@@ -334,6 +339,56 @@ for (const command of [commit, 'git add a', 'git push origin main', 'gh pr creat
   const said = await sh(explorer, command);
   check(said?.includes('subagent explore'), `explore must not write with ${command}: ${said}`);
 }
+
+// Archive stdout reads are open to every subagent role, but only as the sole local built-in-tar command. The same
+// matrix runs through the installed Vibe guards; process.start uses its own cwd, and process.write stays closed.
+const archiveRoles = [['explore', explorer], ['implementer', impl], ['unknown', here('child-g', 'lead')]];
+for (const role of ['code-reviewer', 'consistency-reviewer']) {
+  const id = `child-archive-${role}`;
+  await turn(id, role, 'lead');
+  archiveRoles.push([role, here(id, 'lead')]);
+}
+// check-git holds the exhaustive option matrix; these Vibe cases cover each role, wrapper and process path without
+// repeating every option in another adapter.
+const archiveReads = [
+  'git archive HEAD', 'git archive --format tar HEAD', 'git archive HEAD -- -o',
+  'env git archive HEAD', 'bash -c "git archive HEAD"', 'powershell -Command "git archive HEAD"',
+];
+const archiveRefusals = [
+  'git archive HEAD | tar -tf -', 'git archive HEAD > out.tar', 'git archive HEAD && git status', 'git archive --format=zip HEAD',
+  'git archive -o out.tar HEAD', 'git archive --format -o HEAD', 'env -S "git archive HEAD | tar -tf -"',
+  'bash -c "git archive HEAD > out.tar"', 'powershell -Command "git archive HEAD; git status"',
+];
+for (const [role, who] of archiveRoles) {
+  for (const command of archiveReads) {
+    const said = await sh(who, command);
+    check(said === null, `${role} may read archive stdout with ${command}: ${said}`);
+  }
+  for (const command of archiveRefusals) {
+    const said = await sh(who, command);
+    check(said !== null, `${role} must refuse archive output, format, pipeline or chain: ${command}`);
+  }
+  const started = await as(who, 'process.start', { command: 'git archive HEAD', cwd: inner });
+  check(started === null, `${role} may start an archive read in its cwd: ${started}`);
+  const refused = await as(who, 'process.start', { command: 'git archive HEAD | tar -tf -', cwd: inner });
+  check(refused !== null, `${role} must not start an archive pipeline: ${refused}`);
+  check((await as(who, 'process.write', { process_id: 'p', text: 'git archive HEAD\\n' })) !== null, `${role} must not type into a process`);
+  if (WINDOWS) {
+    for (const command of ['git archive HEAD', 'git archive HEAD -- -o', 'powershell -Command "git archive HEAD"']) {
+      const said = await call('file_system.bash', { command }, who, { dir: roles, shell: '', names: ['guard-git', 'guard-project'] });
+      check(said === null, `${role} may read archive stdout under PowerShell with ${command}: ${said}`);
+    }
+    for (const command of ['git archive HEAD | tar -tf -', 'git archive HEAD > out.tar', 'git archive --format=zip HEAD', '$out=git archive HEAD']) {
+      const said = await call('file_system.bash', { command }, who, { dir: roles, shell: '', names: ['guard-git', 'guard-project'] });
+      check(said !== null, `${role} must refuse archive output, pipeline or chain under PowerShell: ${command}`);
+    }
+  }
+}
+// Unique environments make the first-of-kind installed hook processes run for both archive answers, not just the adapters.
+check((await call('file_system.bash', { command: 'git archive HEAD' }, explorer, { dir: roles, env: { ARCHIVE_WIRING: 'allowed' }, names: ['guard-git'] })) === null,
+  'the installed Vibe git hook should allow an archive read');
+check((await call('file_system.bash', { command: 'git archive HEAD | tar -tf -' }, explorer, { dir: roles, env: { ARCHIVE_WIRING: 'refused' }, names: ['guard-git'] })) !== null,
+  'the installed Vibe git hook should refuse an archive pipeline');
 await turn('child-e', 'explore-paid', 'lead');
 await unknown(here('child-e', 'lead'), 'explore-paid');
 // Names near the kit's give no role.

@@ -44,6 +44,48 @@ const branchValueWrites = ['git branch --format -al new-one', 'git branch --form
   'git branch --format --contains new-one', 'git branch --format --no-contains new-one', 'git branch --format --merged new-one',
   'git branch --format --no-merged new-one', 'git branch --format --points-at new-one', 'git branch --sort -l new-one'];
 
+// Only a sole, local, built-in-tar archive written to stdout is a subagent read. Keep the whole-command boundaries in
+// these cases: output options, custom formats, pipelines, redirection and chains stay refused, including through wrappers.
+const archiveAllowed = [
+  'git archive HEAD', 'git archive --format=tar HEAD', 'git archive --format tar HEAD', 'git archive HEAD -- README.md',
+  'git archive --list', 'git archive -l', 'git archive --list --format=tar', `git -C "${slashed(main)}" archive HEAD`, 'git -C -o archive HEAD',
+  'git archive HEAD -- -o', 'git archive HEAD -- --output=x', 'git archive HEAD -- --format=zip', 'git archive HEAD -- -l',
+  'git archive --format tar -- -o', 'git archive -l -- -o', "git archive HEAD -- 'a>b'", 'git archive HEAD -- "a;b"',
+  'env git archive HEAD', 'env -C . git archive HEAD', 'env -C -o git archive HEAD', 'env -S "git archive HEAD"', 'env --split-string="git archive HEAD"',
+  'bash -c "git archive HEAD"', 'sh -c "git archive HEAD"', 'powershell -Command "git archive HEAD"', 'pwsh -Command "git archive HEAD"',
+  'timeout 5 git archive HEAD', 'nice -n 5 git archive HEAD', 'command git archive HEAD',
+];
+const archiveRefused = [
+  'git archive', 'git archive --format=tar', 'git archive --format=zip HEAD', 'git archive --format zip HEAD',
+  'git archive --format=tar.gz HEAD', 'git archive --format tar.gz HEAD', 'git archive --format=tgz HEAD', 'git archive --format custom HEAD',
+  'git archive -o out.tar HEAD', 'git archive -oout.tar HEAD', 'git archive --output out.tar HEAD', 'git archive --output=out.tar HEAD',
+  'git archive --remote origin HEAD', 'git archive --remote=origin HEAD', 'git archive --exec cmd HEAD', 'git archive --exec=cmd HEAD',
+  'git archive --prefix=x/ HEAD', 'git archive --prefix x/ HEAD', 'git archive --add-file=x HEAD', 'git archive --add-file x HEAD',
+  'git archive --worktree-attributes HEAD', 'git archive --unknown HEAD', 'git archive -ll HEAD', 'git archive --list=yes HEAD',
+  'git archive HEAD | tar -x -C extracted', 'git archive HEAD | tar -tf -', 'tar -tf - | git archive HEAD',
+  'git archive HEAD > out.tar', 'git archive HEAD >> out.tar', 'git archive HEAD 2> err.txt', 'git archive HEAD 2>&1',
+  'git archive HEAD < input.txt', 'git archive HEAD &> out.tar', 'git archive HEAD 2>$null', 'git archive HEAD *>$null',
+  'git archive HEAD && git status', 'git archive HEAD || git status', 'git archive HEAD; git status', 'git archive HEAD &',
+  'git archive HEAD &&', 'git archive HEAD |', 'git archive HEAD;',
+  'git archive --format -o HEAD', 'git archive --format -l HEAD', 'git archive --format --output HEAD', 'git archive --format tar -o HEAD',
+  'env git archive HEAD > out.tar', 'env -S "git archive HEAD | tar -tf -"', 'env -Sgit archive HEAD', 'env -S git archive HEAD',
+  "env -S \"bash\" <<'X'\ngit archive HEAD\nX",
+  'bash -c "git archive HEAD | tar -tf -"', 'bash -c "git archive HEAD > out.tar"', 'bash -c "git archive HEAD && git status"',
+  'bash -c "git archive HEAD" > out.tar', 'powershell -Command "git archive HEAD | tar -tf -"',
+  'powershell -Command "git archive HEAD > out.tar"', 'powershell -Command "git archive HEAD; git status"',
+  'powershell -Command "git archive HEAD" > out.tar', 'powershell -EncodedCommand Z2l0IGFyY2hpdmUgSEVBRA==',
+  'watch git archive HEAD', 'xargs git archive HEAD', 'sudo -u x git archive HEAD', 'timeout 5 git archive HEAD | tar -tf -',
+  '(git archive HEAD)', 'echo "$(git archive HEAD)"',
+];
+const archivePowerShellRefused = ['$out = git archive HEAD', '$out=git archive HEAD', '$out += git archive HEAD', '$out+=git archive HEAD'];
+for (const agent of ['Explore', 'code-reviewer', 'consistency-reviewer', 'implementer', 'general-purpose']) {
+  add(true, agent, archiveAllowed);
+  add(false, agent, archiveRefused);
+  add(true, agent, archiveAllowed, { tool: 'PowerShell' });
+  add(false, agent, archiveRefused, { tool: 'PowerShell' });
+  add(false, agent, archivePowerShellRefused, { tool: 'PowerShell' });
+}
+
 // A command without git or gh is never judged.
 add(true, 'Explore', ['npm run typecheck', 'echo git push', 'grep -rn "git commit" devtools', 'ls # git push']);
 
@@ -173,6 +215,9 @@ for (const agent of [null, 'lead']) {
     `${AS_APP} gh pr create --base master --head fix-scrum --title x --body-file - <<'PR'\n<!-- agent -->\ngit push\nPR`, `${AS_APP} gh pr edit 7 --add-label x`, `${AS_APP} gh pr comment 7 --body x`,
     `${AS_APP} gh pr merge 7 --squash --match-head-commit abc && git pull --ff-only`, `${AS_APP} gh issue create --title x`, `${AS_APP} gh issue close 3 --comment $'<!-- agent -->\\nSuperseded.'`,
     `${AS_APP} gh label create x --force`, `${AS_APP} gh api -X DELETE repos/o/r/git/refs/heads/x`, `${AS_APP} whoami`, `node "${slashed(WRAPPER)}" gh pr merge 7`]);
+  // The main session keeps its existing archive behaviour, including output and pipelines.
+  main_(true, ['git archive HEAD', 'git archive --format=zip HEAD', 'git archive HEAD | tar -tf -', 'git archive HEAD > out.tar', 'git archive HEAD && git status']);
+  main_(true, ['git archive HEAD', 'git archive HEAD | tar -tf -', 'git archive HEAD > out.tar', 'git archive HEAD; git status'], { tool: 'PowerShell' });
   main_(false, ['git commit -m x', 'git commit -am x', "git commit -F - <<'M'\nFix\nM", 'git merge origin/master', 'git push', 'git push --force origin master', `git -C "${slashed(tree)}" push origin fix-scrum`,
     'git -c user.name=x commit -m x', `cd "${slashed(tree)}" && git commit -m x`, 'git add -A && git commit -m x', 'bash -c "git push origin fix-scrum"', 'timeout 60 git push', 'git commit -m "unclosed',
     'gh pr create --base master', 'gh pr edit 7 --add-label x', 'gh pr comment 7 --body "<!-- agent --> x"', 'gh pr merge 7 --squash', 'gh -R o/r pr close 7', 'gh pr review 7 --approve', 'gh pr ready 7',

@@ -98,6 +98,13 @@ add(true, [`git -C ${OUT} archive HEAD`, `git -C ${OUT} archive -o "${here}/a.ta
   `git -C ${OUT} sparse-checkout list`, `git -C ${OUT} lfs ls-files`, `git -C ${OUT} bundle verify x`, 'gh repo deploy-key list -R someone/other', 'gh repo autolink list -R someone/other']);
 add(false, [`git -C ${OUT} archive -o a.tar HEAD`, `git archive --output=${OUT}/a.tar HEAD`, `git -C ${OUT} fsck --lost-found`, `git -C ${OUT} submodule update`, `git -C ${OUT} bisect start`, `git -C ${OUT} bisect terms`,
   `git -C ${OUT} sparse-checkout set a`, `git -C ${OUT} lfs pull`, 'gh repo deploy-key add k -R someone/other']);
+// Archive pathspecs after `--` are not output options, even when they look like one. Output and redirection paths
+// still have to stay inside the project (or the temporary folders).
+add(true, [`git -C ${OUT} archive HEAD -- -o`, `git -C ${OUT} archive --format tar -- -o`,
+  'git archive HEAD -- --output=x', `git archive HEAD > ${here}/a.tar`]);
+add(false, [`git -C ${OUT} archive --output=a.tar HEAD`, `git archive HEAD > ${OUT}/a.tar`, `git archive HEAD 2> ${OUT}/err.txt`]);
+add(true, [`git -C ${OUT} archive HEAD`, `git -C ${OUT} archive HEAD -- -o`, `git archive HEAD > ${here}/a.tar`], PS);
+add(false, [`git -C ${OUT} archive -o a.tar HEAD`, `git archive --output=${OUT}/a.tar HEAD`, `git archive HEAD > ${OUT}/a.tar`], PS);
 // Grouped flags, and a bare `cd`, which goes home.
 add(false, [`cp -rt ${OUT} a`, `cp -at ${OUT} a b`, `cp -rt${OUT} a`, `install -d ${OUT}/x`, 'cd; rm x', 'cd && touch a']);
 add(true, ['cp -rt . a b', `cp -rt . ${OUT}/a`, 'install -d build/x', `install -m 644 ${OUT}/a .`, `cd && cd "${here}" && rm x`]);
