@@ -35,6 +35,11 @@ const COMMENT = "gh pr comment 7 --body-file - <<'REVIEW'\n<!-- agent -->\n## co
 const REVIEW = `${AS_APP} ${COMMENT}`;
 const cases = [];
 const add = (allowed, agent, commands, extra = {}) => { for (const command of commands) cases.push({ allowed, agent, command, ...extra }); };
+const branchValueReads = ['git branch --format HEAD', 'git branch --format -avv', 'git branch --format -avd', 'git branch --format=-l',
+  'git branch --format -avv -l fix-scrum', 'git branch --contains', 'git branch --merged'];
+const branchValueWrites = ['git branch --format -al new-one', 'git branch --format -l new-one',
+  'git branch --contains -l new-one', 'git branch --no-contains -l new-one', 'git branch --merged -l new-one', 'git branch --no-merged -l new-one',
+  'git branch --points-at -l new-one', 'git branch --sort -l new-one'];
 
 // A command without git or gh is never judged.
 add(true, 'Explore', ['npm run typecheck', 'echo git push', 'grep -rn "git commit" devtools', 'ls # git push']);
@@ -51,6 +56,8 @@ for (const agent of ['Explore', 'code-reviewer', 'implementer']) {
     'gh pr create --base master', 'gh pr edit 7 --add-label x', 'gh pr merge 7 --squash', 'gh pr close 7', 'gh pr review 7 --approve', 'gh pr checkout 7',
     'gh issue create --title x', 'gh issue comment 3 --body "<!-- agent --> x"', 'gh label create x --force', 'gh api -X DELETE repos/o/r/git/refs/heads/x',
     'gh api repos/o/r/issues -f title=x', 'gh api -XPATCH repos/o/r/pulls/7', 'gh api graphql -f query=x', 'gh repo edit --visibility public']);
+  add(true, agent, branchValueReads);
+  add(false, agent, branchValueWrites);
   // However the command is dressed up.
   add(false, agent, ['cd . && git rebase x', 'echo ok; gh pr merge 7', 'true || git tag v1', 'ls\ngit tag v1', 'echo "$(git tag v1)"', 'echo `git tag v1`',
     '(git tag v1)', 'bash -c "git tag v1"', 'GIT_DIR=.git git tag v1', 'env git tag v1', '/usr/bin/git tag v1', 'git.exe tag v1', 'timeout 10 git tag v1',
@@ -62,6 +69,8 @@ for (const agent of ['Explore', 'code-reviewer', 'implementer']) {
   add(false, agent, ['git status; if ($?) { git tag v1 }', '& "C:\\Program Files\\Git\\cmd\\git.exe" tag v1', '$out = gh pr merge 7', 'powershell -Command "git tag v1"'], { tool: 'PowerShell' });
   add(true, agent, ['git branch -avv', 'git branch -al fix-scrum'], { tool: 'PowerShell' });
   add(false, agent, ['git branch -avd fix-scrum', 'git branch -dD fix-scrum', 'git branch -avf fix-scrum'], { tool: 'PowerShell' });
+  add(true, agent, branchValueReads, { tool: 'PowerShell' });
+  add(false, agent, branchValueWrites, { tool: 'PowerShell' });
 }
 
 // A lead-only script writes to GitHub itself: only a dry run is a subagent's.

@@ -78,9 +78,23 @@ export function reads(sub, args) {
   if (READS.has(sub)) return true;
   if (sub === 'fetch') return words.every((w) => !w.includes(':'));
   if (sub === 'branch') {
-    const branchArgs = args.flatMap((a) => /^-([arvl]{2,})$/.test(a) ? [...a.slice(1)].map((flag) => `-${flag}`) : [a]);
-    return onlyFlags(/^(-a|-r|-v|-vv|-l|--all|--remotes|--list|--verbose|--show-current|--no-color|--color(=.*)?|--(no-)?contains|--(no-)?merged|--points-at|--sort(=.*)?|--format(=.*)?)$/, branchArgs)
-      && listing(['--contains', '--no-contains', '--merged', '--no-merged', '--points-at', '--sort', '--format'], branchArgs);
+    // These options consume a separate value, even when it starts with '-'. `--color` only takes an attached value.
+    const valued = new Set(['--contains', '--no-contains', '--merged', '--no-merged', '--points-at', '--sort', '--format']);
+    const options = [];
+    const branchPositionals = [];
+    for (let n = 0; n < args.length; n++) {
+      const arg = args[n];
+      if (valued.has(arg)) {
+        options.push(arg);
+        if (n + 1 < args.length) n++; // The value is neither an option nor a positional.
+      } else if (arg.startsWith('-')) {
+        const combined = /^-([arvl]{2,})$/.exec(arg);
+        if (combined) options.push(...[...combined[1]].map((flag) => `-${flag}`));
+        else options.push(arg);
+      } else branchPositionals.push(arg);
+    }
+    return onlyFlags(/^(-a|-r|-v|-vv|-l|--all|--remotes|--list|--verbose|--show-current|--no-color|--color(=.*)?|--(no-)?contains|--(no-)?merged|--points-at|--sort(=.*)?|--format(=.*)?)$/, options)
+      && (options.includes('-l') || options.includes('--list') || branchPositionals.length === 0);
   }
   if (sub === 'tag') return onlyFlags(/^(-l|-n\d*|--list|--contains|--merged|--points-at|--sort(=.*)?|--format(=.*)?)$/)
     && listing(['--contains', '--merged', '--points-at', '--sort', '--format']);
