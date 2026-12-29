@@ -1,10 +1,10 @@
 // Feeds sample hook inputs to the installed git guard, in a throwaway repository, and checks what it blocks: most in its
 // adapter (hooks.mjs), the rest to .claude/hooks/guard-git.mjs run as a process, for the wiring. Then tries the installed
 // .claude/agent-gh.mjs there, without the app's files and with made-up ones.
-import { spawn, execFileSync } from 'node:child_process';
+import { spawn, execFileSync, spawnSync } from 'node:child_process';
 import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { delimiter, join } from 'node:path';
+import { delimiter, dirname, join } from 'node:path';
 import { fixture } from './fixture.mjs';
 import { inProcess } from './hooks.mjs';
 
@@ -50,9 +50,12 @@ const archiveAllowed = [
   'git archive HEAD', 'git archive --format=tar HEAD', 'git archive --format tar HEAD', 'git archive HEAD -- README.md',
   'git archive --list', 'git archive -l', 'git archive --list --format=tar', `git -C "${slashed(main)}" archive HEAD`, 'git -C -o archive HEAD',
   'git archive HEAD -- -o', 'git archive HEAD -- --output=x', 'git archive HEAD -- --format=zip', 'git archive HEAD -- -l',
+  'git archive HEAD -- "$OPTS"', 'git archive HEAD -- $OPTS', 'git archive HEAD -- "*.md"',
+  "git archive HEAD '$OPTS'", "git archive HEAD '*.md'", "git archive HEAD '@OPTS'",
   'git archive --format tar -- -o', 'git archive -l -- -o', "git archive HEAD -- 'a>b'", 'git archive HEAD -- "a;b"',
-  'env git archive HEAD', 'env -C . git archive HEAD', 'env -C -o git archive HEAD', 'env -S "git archive HEAD"', 'env --split-string="git archive HEAD"',
-  'bash -c "git archive HEAD"', 'sh -c "git archive HEAD"', 'powershell -Command "git archive HEAD"', 'pwsh -Command "git archive HEAD"',
+  'env git archive HEAD', 'env -C . git archive HEAD', 'env -C -o git archive HEAD', 'env -S "git archive HEAD"', "env -S 'git archive HEAD'", 'env --split-string="git archive HEAD"',
+  'bash -c "git archive HEAD"', 'sh -c "git archive HEAD"', "bash -c 'git archive HEAD -- \"$OPTS\"'",
+  'powershell -Command "git archive HEAD"', 'pwsh -Command "git archive HEAD"', "powershell -Command 'git archive HEAD -- \"$OPTS\"'",
   'timeout 5 git archive HEAD', 'nice -n 5 git archive HEAD', 'command git archive HEAD',
 ];
 const archiveRefused = [
@@ -62,6 +65,8 @@ const archiveRefused = [
   'git archive --remote origin HEAD', 'git archive --remote=origin HEAD', 'git archive --exec cmd HEAD', 'git archive --exec=cmd HEAD',
   'git archive --prefix=x/ HEAD', 'git archive --prefix x/ HEAD', 'git archive --add-file=x HEAD', 'git archive --add-file x HEAD',
   'git archive --worktree-attributes HEAD', 'git archive --unknown HEAD', 'git archive -ll HEAD', 'git archive --list=yes HEAD',
+  'git archive HEAD "$OPTS"', 'git archive HEAD $OPTS', 'git archive HEAD @OPTS', 'git archive HEAD "${OPTS[@]}"',
+  'git archive HEAD "*.md"', 'git -C "$DIR" archive HEAD',
   'git archive HEAD | tar -x -C extracted', 'git archive HEAD | tar -tf -', 'tar -tf - | git archive HEAD',
   'git archive HEAD > out.tar', 'git archive HEAD >> out.tar', 'git archive HEAD 2> err.txt', 'git archive HEAD 2>&1',
   'git archive HEAD < input.txt', 'git archive HEAD &> out.tar', 'git archive HEAD 2>$null', 'git archive HEAD *>$null',
@@ -69,6 +74,14 @@ const archiveRefused = [
   'git archive HEAD &&', 'git archive HEAD |', 'git archive HEAD;',
   'git archive --format -o HEAD', 'git archive --format -l HEAD', 'git archive --format --output HEAD', 'git archive --format tar -o HEAD',
   'env git archive HEAD > out.tar', 'env -S "git archive HEAD | tar -tf -"', 'env -Sgit archive HEAD', 'env -S git archive HEAD',
+  'env $OPTS git archive HEAD', 'env -C "$DIR" git archive HEAD', 'timeout $OPTS git archive HEAD',
+  "env -S 'git archive \\_--output=/tmp/x HEAD'", "env -S 'git archive ${F} HEAD'", 'env -S "git archive ${F} HEAD"',
+  "env -S 'git archive HEAD -- ${F}'", "env -S '$COMMAND' HEAD", "env -S 'git' $COMMAND",
+  "bash -c 'git archive \"$1\" HEAD'", "bash -c 'git archive \"$0\" HEAD'", "bash -c 'git archive \"$@\" HEAD'",
+  "bash -c 'git archive \"$F\" HEAD'", "bash -c 'git archive \"$1\" HEAD' dummy --output=/tmp/x",
+  "bash -c \"git archive '$OPTS' HEAD\"", "bash -c \"git archive HEAD -- '$OPTS'\"", "bash -c \"git archive \\\"$OPTS\\\" HEAD\"",
+  'bash -c "$SCRIPT"', 'powershell -Command "$SCRIPT"', 'pwsh -Command "$SCRIPT"', "powershell -Command \"git archive '$OPTS' HEAD\"",
+  'git $SUBCOMMAND HEAD', 'env "$COMMAND"', 'env $COMMAND HEAD',
   "env -S \"bash\" <<'X'\ngit archive HEAD\nX",
   'bash -c "git archive HEAD | tar -tf -"', 'bash -c "git archive HEAD > out.tar"', 'bash -c "git archive HEAD && git status"',
   'bash -c "git archive HEAD" > out.tar', 'powershell -Command "git archive HEAD | tar -tf -"',
@@ -77,7 +90,15 @@ const archiveRefused = [
   'watch git archive HEAD', 'xargs git archive HEAD', 'sudo -u x git archive HEAD', 'timeout 5 git archive HEAD | tar -tf -',
   '(git archive HEAD)', 'echo "$(git archive HEAD)"',
 ];
-const archivePowerShellRefused = ['$out = git archive HEAD', '$out=git archive HEAD', '$out += git archive HEAD', '$out+=git archive HEAD'];
+const archivePowerShellRefused = [
+  '$out = git archive HEAD', '$out=git archive HEAD', '$out += git archive HEAD', '$out+=git archive HEAD',
+  '$out= git archive HEAD', '$out =git archive HEAD', '$out+= git archive HEAD',
+  '[string]$out = git archive HEAD', '[string]$out=git archive HEAD', '[string]$out =git archive HEAD', '[string]$out+= git archive HEAD',
+  '${out} = git archive HEAD', '${out}=git archive HEAD', '${out} =git archive HEAD', '[string]${out} = git archive HEAD',
+  '$out[0] = git archive HEAD', '$out[0]=git archive HEAD', '[string]$out[0] += git archive HEAD',
+  '${out}[0] = git archive HEAD', '[string]${out}[0]=git archive HEAD', '$out [0] = git archive HEAD', '${out} [0]=git archive HEAD', '$out .foo = git archive HEAD',
+  '$$ = git archive HEAD', '[string] $out = git archive HEAD',
+];
 for (const agent of ['Explore', 'code-reviewer', 'consistency-reviewer', 'implementer', 'general-purpose']) {
   add(true, agent, archiveAllowed);
   add(false, agent, archiveRefused);
@@ -216,8 +237,10 @@ for (const agent of [null, 'lead']) {
     `${AS_APP} gh pr merge 7 --squash --match-head-commit abc && git pull --ff-only`, `${AS_APP} gh issue create --title x`, `${AS_APP} gh issue close 3 --comment $'<!-- agent -->\\nSuperseded.'`,
     `${AS_APP} gh label create x --force`, `${AS_APP} gh api -X DELETE repos/o/r/git/refs/heads/x`, `${AS_APP} whoami`, `node "${slashed(WRAPPER)}" gh pr merge 7`]);
   // The main session keeps its existing archive behaviour, including output and pipelines.
-  main_(true, ['git archive HEAD', 'git archive --format=zip HEAD', 'git archive HEAD | tar -tf -', 'git archive HEAD > out.tar', 'git archive HEAD && git status']);
-  main_(true, ['git archive HEAD', 'git archive HEAD | tar -tf -', 'git archive HEAD > out.tar', 'git archive HEAD; git status'], { tool: 'PowerShell' });
+  main_(true, ['git archive HEAD', 'git archive --format=zip HEAD', 'git archive HEAD | tar -tf -', 'git archive HEAD > out.tar', 'git archive HEAD && git status',
+    'git archive HEAD "$OPTS"', 'git archive HEAD $OPTS', "env -S 'git archive ${F} HEAD'", "bash -c 'git archive \"$1\" HEAD' dummy --output=/tmp/x"]);
+  main_(true, ['git archive HEAD', 'git archive HEAD | tar -tf -', 'git archive HEAD > out.tar', 'git archive HEAD; git status',
+    'git archive HEAD "$OPTS"', '$out= git archive HEAD', '[string]$out = git archive HEAD', '${out}[0]=git archive HEAD'], { tool: 'PowerShell' });
   main_(false, ['git commit -m x', 'git commit -am x', "git commit -F - <<'M'\nFix\nM", 'git merge origin/master', 'git push', 'git push --force origin master', `git -C "${slashed(tree)}" push origin fix-scrum`,
     'git -c user.name=x commit -m x', `cd "${slashed(tree)}" && git commit -m x`, 'git add -A && git commit -m x', 'bash -c "git push origin fix-scrum"', 'timeout 60 git push', 'git commit -m "unclosed',
     'gh pr create --base master', 'gh pr edit 7 --add-label x', 'gh pr comment 7 --body "<!-- agent --> x"', 'gh pr merge 7 --squash', 'gh -R o/r pr close 7', 'gh pr review 7 --approve', 'gh pr ready 7',
@@ -287,6 +310,62 @@ const judged = Promise.all(Array.from({ length: 6 }, async () => {
     if (code !== (c.allowed ? 0 : 2)) fail(`${c.agent ?? 'main session'} should be ${c.allowed ? 'allowed' : 'blocked'}: ${JSON.stringify(c.command)} (exit ${code}) ${error.trim()}`);
   }
 }));
+
+// Real shells prove that these are not merely theoretical option strings. Each probe writes only into the throwaway
+// repository; the installed guard must refuse the same command before an agent runs it.
+const realShell = process.platform === 'win32'
+  ? join(dirname(execFileSync('git', ['--exec-path']).toString().trim()), '../../bin/bash.exe')
+  : '/bin/sh';
+const nestedShell = process.platform === 'win32' ? 'bash' : 'sh';
+if (!existsSync(realShell)) console.log('(shell not found: real archive argv checks were skipped)');
+else {
+  const archiveArgv = async (label, command, output, env = {}) => {
+    const file = join(main, output);
+    rmSync(file, { force: true });
+    try {
+      const done = spawnSync(realShell, ['-c', command], { cwd: main, env: { ...process.env, ...env }, encoding: 'utf8' });
+      if (done.status !== 0 || !existsSync(file)) {
+        fail(`real ${label} probe should produce ${output}: status ${done.status} ${done.error?.message ?? ''} ${done.stderr ?? ''}`);
+      }
+      const result = await judge({ agent: 'Explore', command, cwd: main });
+      if (result.code !== 2) fail(`the installed guard should refuse real ${label} argv: ${command} (${result.code} ${result.error})`);
+    } finally { rmSync(file, { force: true }); }
+  };
+  const envVersion = spawnSync(realShell, ['-c', 'env --version'], { cwd: main, encoding: 'utf8' });
+  const gnuEnv = (envVersion.stdout ?? '').includes('GNU');
+  if (!gnuEnv) console.log('(GNU env not found: env -S argv checks were skipped)');
+  const backslash = String.fromCharCode(92);
+  const probes = [
+    ...(gnuEnv ? [
+      ['env -S single-quoted expansion', "env -S 'git archive ${F} HEAD'", 'archive-env-expansion.tar', { F: '--output=archive-env-expansion.tar' }],
+      ['env -S double-quoted expansion', 'env -S "git archive ${F} HEAD"', 'archive-env-double.tar', { F: '--output=archive-env-double.tar' }],
+      ['env -S escape', `env -S 'git archive ${backslash}_--output=archive-env-escape.tar HEAD'`, 'archive-env-escape.tar'],
+    ] : []),
+    ['nested $1', `${nestedShell} -c 'git archive "$1" HEAD' dummy --output=archive-nested-1.tar`, 'archive-nested-1.tar'],
+    ['nested $0', `${nestedShell} -c 'git archive "$0" HEAD' --output=archive-nested-0.tar`, 'archive-nested-0.tar'],
+    ['nested $@', `${nestedShell} -c 'git archive "$@" HEAD' HEAD --output=archive-nested-at.tar`, 'archive-nested-at.tar'],
+    ['nested $F', `${nestedShell} -c 'git archive "$F" HEAD'`, 'archive-nested-f.tar', { F: '--output=archive-nested-f.tar' }],
+    ['nested outer expansion', `${nestedShell} -c "git archive '$OPTS' HEAD"`, 'archive-nested-outer.tar', { OPTS: '--output=archive-nested-outer.tar' }],
+  ];
+  for (const [label, command, output, env] of probes) await archiveArgv(label, command, output, env);
+}
+
+// PowerShell captures these archive outputs instead of writing them to stdout. Use one real process for the assignment
+// variants; the installed-guard matrix above checks each command individually.
+if (process.platform === 'win32') {
+  const assignments = [
+    '$out= git archive HEAD', '$out2 =git archive HEAD', '$out3+= git archive HEAD',
+    '[string]$out4 = git archive HEAD', '[string]$out5=git archive HEAD', '[string]$out6 =git archive HEAD', '[string]$out7+= git archive HEAD',
+    '${out8} = git archive HEAD', '${out9}=git archive HEAD', '${out10} =git archive HEAD', '[string]${out11} = git archive HEAD',
+    '$out12 = @(0); $out12[0] = git archive HEAD', '$out13 = @(0); $out13[0]=git archive HEAD',
+    '${out14} = @(0); ${out14}[0] = git archive HEAD',
+    "[string[]]$out15 = @(''); [string]$out15[0] += git archive HEAD",
+    "[string[]]${out16} = @(''); [string]${out16}[0]=git archive HEAD",
+  ];
+  const done = spawnSync('powershell.exe', ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', `$ErrorActionPreference = 'Stop'; ${assignments.join('; ')}`],
+    { cwd: main, encoding: 'utf8' });
+  if (done.status !== 0 || done.stdout) fail(`real PowerShell assignments should capture archive output: status ${done.status} ${done.error?.message ?? ''} ${done.stderr ?? ''}`);
+}
 
 // The wrapper itself: what it refuses, the user's account without the app's files, the bot's name with them.
 const own = join(root, 'wrapper-main');

@@ -351,12 +351,17 @@ for (const role of ['code-reviewer', 'consistency-reviewer']) {
 // check-git holds the exhaustive option matrix; these Vibe cases cover each role, wrapper and process path without
 // repeating every option in another adapter.
 const archiveReads = [
-  'git archive HEAD', 'git archive --format tar HEAD', 'git archive HEAD -- -o',
-  'env git archive HEAD', 'bash -c "git archive HEAD"', 'powershell -Command "git archive HEAD"',
+  'git archive HEAD', 'git archive --format tar HEAD', 'git archive HEAD -- -o', "git archive HEAD '$OPTS'",
+  'env git archive HEAD', 'bash -c "git archive HEAD"', "bash -c 'git archive HEAD -- \"$OPTS\"'", 'powershell -Command "git archive HEAD"',
+  "powershell -Command 'git archive HEAD -- \"$OPTS\"'",
 ];
 const archiveRefusals = [
   'git archive HEAD | tar -tf -', 'git archive HEAD > out.tar', 'git archive HEAD && git status', 'git archive --format=zip HEAD',
   'git archive -o out.tar HEAD', 'git archive --format -o HEAD', 'env -S "git archive HEAD | tar -tf -"',
+  'git archive HEAD "$OPTS"', 'git archive HEAD $OPTS', 'git archive HEAD @OPTS', 'git archive HEAD "${OPTS[@]}"', 'git archive HEAD "*.md"',
+  "env -S 'git archive \\_--output=/tmp/x HEAD'", "env -S 'git archive ${F} HEAD'", 'env -S "git archive ${F} HEAD"',
+  "bash -c 'git archive \"$1\" HEAD' dummy --output=/tmp/x", "bash -c 'git archive \"$0\" HEAD'", "bash -c 'git archive \"$@\" HEAD'", "bash -c 'git archive \"$F\" HEAD'",
+  "bash -c \"git archive '$OPTS' HEAD\"", 'bash -c "$SCRIPT"', 'powershell -Command "$SCRIPT"', "powershell -Command \"git archive '$OPTS' HEAD\"",
   'bash -c "git archive HEAD > out.tar"', 'powershell -Command "git archive HEAD; git status"',
 ];
 for (const [role, who] of archiveRoles) {
@@ -378,7 +383,11 @@ for (const [role, who] of archiveRoles) {
       const said = await call('file_system.bash', { command }, who, { dir: roles, shell: '', names: ['guard-git', 'guard-project'] });
       check(said === null, `${role} may read archive stdout under PowerShell with ${command}: ${said}`);
     }
-    for (const command of ['git archive HEAD | tar -tf -', 'git archive HEAD > out.tar', 'git archive --format=zip HEAD', '$out=git archive HEAD']) {
+    for (const command of [
+      'git archive HEAD | tar -tf -', 'git archive HEAD > out.tar', 'git archive --format=zip HEAD', '$out=git archive HEAD',
+      '$out= git archive HEAD', '$out =git archive HEAD', '$out+= git archive HEAD', '[string]$out = git archive HEAD', '${out} = git archive HEAD',
+      '$out[0] = git archive HEAD', '$out [0] = git archive HEAD', '[string]$out[0] += git archive HEAD', '${out}[0] = git archive HEAD', '$$ = git archive HEAD',
+    ]) {
       const said = await call('file_system.bash', { command }, who, { dir: roles, shell: '', names: ['guard-git', 'guard-project'] });
       check(said !== null, `${role} must refuse archive output, pipeline or chain under PowerShell: ${command}`);
     }

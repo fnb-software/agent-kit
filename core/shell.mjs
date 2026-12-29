@@ -8,40 +8,49 @@ import { resolve } from 'node:path';
 /** The escapes of `$'...'`: hexadecimal, octal, control character, or one character. */
 const ANSI = /^\\(?:(x[0-9a-fA-F]{1,2}|u[0-9a-fA-F]{1,4}|U[0-9a-fA-F]{1,8})|([0-7]{1,3})|c([a-zA-Z])|([\s\S]))/;
 const ESCAPED = { a: '\x07', b: '\b', e: '\x1b', E: '\x1b', f: '\f', n: '\n', r: '\r', t: '\t', v: '\v', '\\': '\\', "'": "'", '"': '"', '?': '?' };
+const DYNAMIC_CHARS = new Set(['$', '`', '*', '?', '[', ']', '{', '}', '!']);
 
 /** Splits a command line into simple commands `{ words, heredocs, redirects, scope }`, those of substitutions and groups
- * included. `redirects` are the files the command's output goes to; `scope` names the subshells it stands in. */
-export function parse(src, ps) {
+ * included. `redirects` are the files the command's output goes to; `scope` names the subshells it stands in. With
+ * `details`, each word also has a parallel `dynamic` flag for characters that can expand outside single quotes. */
+export function parse(src, ps, details = false) {
   const out = [];
   let i = 0;
   let groups = 0;
   const escape = ps ? '`' : '\\';
 
   function scan(end, scope) {
-    const empty = () => ({ words: [], heredocs: [], redirects: [], scope });
+    const empty = () => ({ words: [], heredocs: [], redirects: [], scope, ...(details ? { dynamic: [] } : {}) });
     let cmd = empty();
     let word = null;
+    let wordDynamic = false;
     let dropNext = false;
     let written = false; // the dropped word is a file that gets written
     const pending = [];
-    const add = (s) => { word = (word ?? '') + s; };
+    const add = (s, dynamic = false) => { word = (word ?? '') + s; wordDynamic ||= dynamic; };
+    const dynamicChar = (c) => DYNAMIC_CHARS.has(c) || (c === '@' && (word === null || word === ''));
     const endWord = () => {
-      if (word !== null && !dropNext) cmd.words.push(word);
+      if (word !== null && !dropNext) {
+        cmd.words.push(word);
+        if (details) cmd.dynamic.push(wordDynamic);
+      }
       if (word !== null && dropNext && written) cmd.redirects.push(word);
       if (word !== null) dropNext = false;
       word = null;
+      wordDynamic = false;
     };
     const endCommand = () => {
       endWord();
       if (cmd.words.length || cmd.heredocs.length || cmd.redirects.length) out.push(cmd);
       cmd = empty();
+      wordDynamic = false;
     };
     /** `$( )` or backticks: its commands are judged too, its text stays part of the word. */
     const substitution = (open, close) => {
       const start = i;
       i += open;
       scan(close, [...scope, ++groups]);
-      add(src.slice(start, i));
+      add(src.slice(start, i), true);
     };
     const readHeredocs = () => {
       for (const doc of pending.splice(0)) {
@@ -59,7 +68,7 @@ export function parse(src, ps) {
         const body = lines.join('\n');
         doc.cmd.heredocs.push(body);
         if (!doc.quoted) {
-          for (const m of body.matchAll(/\$\(([^()]*)\)|`([^`]*)`/g)) out.push(...parse(m[1] ?? m[2], ps).map((c) => ({ ...c, scope: [...scope, ++groups] })));
+          for (const m of body.matchAll(/\$\(([^()]*)\)|`([^`]*)`/g)) out.push(...parse(m[1] ?? m[2], ps, details).map((c) => ({ ...c, scope: [...scope, ++groups] })));
         }
       }
     };
@@ -89,7 +98,7 @@ export function parse(src, ps) {
       if (ps && (rest.startsWith("@'") || rest.startsWith('@"')) && /^@['"]\r?\n/.test(rest)) {
         const close = src.indexOf(`\n${c === '@' ? src[i + 1] : ''}@`, i + 2);
         if (close < 0) throw new Error('unclosed here-string');
-        add(src.slice(src.indexOf('\n', i) + 1, close));
+        add(src.slice(src.indexOf('\n', i) + 1, close), src[i + 1] === '"');
         i = close + 3;
       } else if (c === "'") {
         let text = '';
@@ -109,7 +118,7 @@ export function parse(src, ps) {
           if (d === escape && (ps || '$`"\\\n'.includes(src[i + 1]))) { add(src[i + 1] === '\n' ? '' : src[i + 1] ?? ''); i += 2; }
           else if (d === '$' && src[i + 1] === '(') substitution(2, ')');
           else if (d === '`') substitution(1, '`');
-          else { add(d); i++; }
+          else { add(d, dynamicChar(d)); i++; }
         }
         i++;
       } else if (c === escape) {
@@ -117,7 +126,7 @@ export function parse(src, ps) {
         else { if (src[i + 1] !== '\n') add(src[i + 1] ?? ''); i += 2; }
       } else if (c === '$' && src[i + 1] === '(') substitution(2, ')');
       // `$$` is the shell's own number, so a quote after it is a plain one.
-      else if (!ps && c === '$' && src[i + 1] === '$') { add('$$'); i += 2; }
+      else if (!ps && c === '$' && src[i + 1] === '$') { add('$$', true); i += 2; }
       else if (!ps && c === '$' && src[i + 1] === "'") ansiString();
       else if (c === '`') substitution(1, '`');
       else if (c === '#' && word === null) { while (i < src.length && src[i] !== '\n') i++; }
@@ -140,7 +149,7 @@ export function parse(src, ps) {
         }
       } else if (c === '(') { i++; endCommand(); scan(')', [...scope, ++groups]); }
       else if (';&|)'.includes(c) || (ps && '{}'.includes(c))) { i++; endCommand(); }
-      else { add(c); i++; }
+      else { add(c, dynamicChar(c)); i++; }
     }
     if (end) throw new Error('unclosed substitution');
     endCommand();
