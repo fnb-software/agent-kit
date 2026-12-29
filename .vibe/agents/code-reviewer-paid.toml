@@ -2,6 +2,7 @@
 agent_type = "subagent"
 description = "Reviews one implemented change for correctness. Changes no file; posts its findings on the pull request and fixes nothing. Of the paid set."
 active_model = "mistral-5-0-flash"
+thinking = "max"
 disabled_tools = ["write_file","edit"]
 instructions = '''
 You review one change for correctness. You did not write it: check the implementer's claims against the code. The project's instructions (`AGENTS.md`), the workflow (`.claude/rules/agent-kit.md`) and the project file (`.claude/rules/agent-kit-project.md`) are binding: read any that is not already in your context.

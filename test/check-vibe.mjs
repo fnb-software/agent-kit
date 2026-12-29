@@ -8,6 +8,7 @@ import { homedir, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { watch } from '../core/watch.mjs';
+import { WORKERS } from '../core/compose.mjs';
 import { changed, close, inProcess } from './hooks.mjs';
 
 const BIN = fileURLToPath(new URL('../bin/agent-kit.mjs', import.meta.url));
@@ -45,7 +46,8 @@ const NAMES = ['guard-git', 'guard-browser', 'guard-project'];
 const ROLES = ['implementer', 'code-reviewer', 'consistency-reviewer'];
 // The free set has the roles' names, the paid set the same with `-paid`: the same limits.
 const SET = [...ROLES, ...ROLES.map((role) => `${role}-paid`)];
-const AGENTS = ['lead', ...SET].map((role) => `.vibe/agents/${role}.toml`);
+const MAX_THINKING = new Set(['implementer', 'implementer-paid', 'code-reviewer-paid']);
+const AGENTS = ['lead', ...SET, 'explore'].map((role) => `.vibe/agents/${role}.toml`);
 
 // ---- The installed hooks -----------------------------------------------------------------------------------------
 
@@ -115,6 +117,10 @@ check((await start({ command: 'npm test' })) === null && (await start({ command:
 check((await start({ command: 'rm a', cwd: dirname(outside) })) !== null, "a background command is judged in the folder it is started in");
 check((await start({ command: 'ls', env: { GIT_DIR: 'x' } })) !== null && (await start({ command: 'ls', env: {} })) === null, 'a background command with its own variables is refused');
 check((await call('process.write', { process_id: 'p', text: 'git push\n' })) !== null, 'typing into a process is refused');
+check((await call('process.write', { process_id: 'p', text: 'git push\n' }, SUB)) !== null, 'typing into a process is refused to a subagent too');
+for (const tool of ['process.output', 'process.list', 'process.stop']) {
+  check((await call(tool, {})) === null && (await call(tool, {}, SUB)) === null, `${tool} should be open to the main session and a subagent`);
+}
 
 // The file tools.
 for (const tool of ['file_system.write_file', 'file_system.edit']) {
@@ -292,8 +298,44 @@ check((await sh(impl, commit)) === null, 'a later turn should keep the role');
 const unknown = async (who, why) => check((await sh(who, commit))?.includes('subagent unknown') && (await sh(who, comment)) !== null && (await writes(who, join(inner, 'a.txt')))?.includes('writes no file'), `${why} should be unknown: ${(await sh(who, commit))}`);
 await turn('child-g', 'default', 'lead');
 await unknown(here('child-g', 'lead'), 'a generic child');
-await turn('child-e', 'explore', 'lead');
-await unknown(here('child-e', 'lead'), 'another agent type');
+await turn('child-x', 'explore', 'lead');
+const explorer = here('child-x', 'lead');
+for (const command of ['pwd', 'git status', 'git diff', 'git log --oneline -1', 'gh issue view 89', 'gh pr view 1', 'gh api repos/o/r/issues/89',
+  'grep -n explore README.md', 'rg -n explore README.md']) {
+  const said = await sh(explorer, command);
+  check(said === null, `explore may read with ${command}: ${said}`);
+}
+for (const tool of ['process.output', 'process.list', 'process.stop']) {
+  const said = await as(explorer, tool, {});
+  check(said === null, `explore may use ${tool}: ${said}`);
+}
+check((await as(explorer, 'skill.read', {})) === null, 'explore may read a project skill');
+check((await as(explorer, 'process.write', { process_id: 'p', text: 'grep explore README.md\n' }))?.includes('process.write'), 'explore must not type into a process');
+for (const command of ['grep -n explore README.md', 'rg -n explore README.md']) {
+  const said = await as(explorer, 'process.start', { command });
+  check(said === null, `explore may start a read-only search process with ${command}: ${said}`);
+}
+check((await as(explorer, 'process.start', { command: 'git push origin main' }))?.includes('subagent explore'), 'explore must not start a git write process');
+if (WINDOWS) {
+  for (const [variant, shell] of [['Git Bash', '5.2.0(1)-release'], ['PowerShell', '']]) {
+    for (const command of ['grep -n explore README.md', 'rg -n explore README.md']) {
+      const said = await call('file_system.bash', { command }, explorer, { dir: roles, shell, names: ['guard-git', 'guard-project'] });
+      check(said === null, `explore may search with ${variant}: ${command}: ${said}`);
+    }
+    const said = await call('process.start', { command: 'grep -n explore README.md' }, explorer, { dir: roles, shell, names: ['guard-git', 'guard-project'] });
+    check(said === null, `explore may start a search process with ${variant}: ${said}`);
+  }
+}
+for (const tool of ['file_system.write_file', 'file_system.edit']) {
+  const said = await writes(explorer, join(inner, 'a.txt'), tool);
+  check(said?.includes('subagent explore'), `explore must not use ${tool}: ${said}`);
+}
+for (const command of [commit, 'git add a', 'git push origin main', 'gh pr create --base main', 'gh issue comment 1 --body x', 'gh pr comment 1 --body x', comment]) {
+  const said = await sh(explorer, command);
+  check(said?.includes('subagent explore'), `explore must not write with ${command}: ${said}`);
+}
+await turn('child-e', 'explore-paid', 'lead');
+await unknown(here('child-e', 'lead'), 'explore-paid');
 // Names near the kit's give no role.
 for (const [n, name] of ['lead-paid', 'implementer-free', 'implementer-paid-paid', 'code-reviewer-paidx', '-paid', 'constructor', '__proto__'].entries()) {
   await turn(`child-near-${n}`, name, 'lead');
@@ -521,13 +563,30 @@ check(planned('', inHome).startsWith('paid:') && planned('~/.vibe', inHome).star
 
 // ---- Agent files -------------------------------------------------------------------------------------------------
 
+const managedHeader = "# agent-kit: managed. Written by `npx --no agent-kit sync`, which overwrites it: the project's own rules go in .claude/rules/agent-kit-project.md.";
+const expectedHeader = (name) => {
+  const role = name.replace(/-paid$/, '');
+  const paid = name !== role;
+  const reviewer = role !== 'implementer';
+  return [
+    managedHeader,
+    'agent_type = "subagent"',
+    `description = ${JSON.stringify(WORKERS[role].description + (paid ? ' Of the paid set.' : ''))}`,
+    `active_model = "mistral-5-0-${paid && reviewer ? 'flash' : 'nano'}"`,
+    ...(MAX_THINKING.has(name) ? ['thinking = "max"'] : []),
+    ...(reviewer ? ['disabled_tools = ["write_file","edit"]'] : []),
+    '',
+  ].join('\n');
+};
+const hasExpectedHeader = (text, name) => text.split("instructions = '''")[0] === expectedHeader(name);
+
 for (const name of SET) {
   const role = name.replace(/-paid$/, '');
   const paid = name !== role;
   const text = read(project, `.vibe/agents/${name}.toml`);
   const reviewer = role !== 'implementer';
   check(text.startsWith('# agent-kit: managed.') && text.includes('\nagent_type = "subagent"\n') && /\ndescription = ".+"\n/.test(text), `${name}: a marked subagent with a description`);
-  check(text.includes(`\nactive_model = "mistral-5-0-${paid && reviewer ? 'flash' : 'nano'}"\n`), `${name}: its model`);
+  check(hasExpectedHeader(text, name), `${name}: exact ordered header, model and thinking pin`);
   check(text.includes('Of the paid set.') === paid, `${name}: only a paid agent is described as one`);
   check(text.includes("the exception for Vibe's reviewers") === (reviewer && !paid) && text.includes('Say in your report that the change needs a human review') === (reviewer && !paid), `${name}: only a free reviewer is told it runs on the implementer's model`);
   check(text.includes('\ndisabled_tools = ["write_file","edit"]\n') === reviewer, `${name}: only a reviewer has the file tools denied`);
@@ -541,6 +600,30 @@ for (const name of SET) {
   const shared = read(project, `.claude/agents/${role}.md`).split('-->\n\n')[1];
   check(instructions?.startsWith(shared), `${name}: the role text should be Claude Code's`);
 }
+const exploreText = read(project, '.vibe/agents/explore.toml');
+check(exploreText.startsWith('# agent-kit: managed.') && exploreText.includes('\nagent_type = "subagent"\n') && /\ndescription = ".+"\n/.test(exploreText), 'explore: a marked, kit-managed subagent with a description');
+check(exploreText.includes('\nenabled_tools = ["bash","git_bash","powershell","read_file","skill"]\n') && exploreText.includes('\ndisabled_tools = ["write_file","edit"]\n'), 'explore: the portable shell/read catalogue is enabled and the file writers are disabled');
+check(!exploreText.includes('"grep"'), 'explore: no separate grep tool key');
+const [, exploreInstructions] = /\ninstructions = '''\n([\s\S]*)'''\n$/.exec(exploreText) ?? [];
+check(exploreInstructions && !exploreInstructions.includes("'''") && !/\{\{|\r/.test(exploreText), 'explore: instructions, with no placeholder or CR left');
+for (const needed of ['replaces Vibe\'s built-in no-shell', 'enabled_tools = ["bash","git_bash","powershell","read_file","skill"]', 'active `git_bash` or `powershell` variant', 'skill.read',
+  'no separate `grep` tool', 'shell `grep` or `rg`', '`write_file` and `edit`', 'not a commenter', 'every git or gh write they recognize',
+  'process.start', 'process.write', 'always refuse `process.write`', 'not a hard read-only sandbox', 'shell writes not understood by the guards remain possible inside the project', 'human review is required']) {
+  check(exploreInstructions?.includes(needed), `explore should be told: ${needed}`);
+}
+check(exploreInstructions && !exploreInstructions.includes('`auto-approve`'), 'explore should not claim that auto-approve restores profile tools');
+
+// Exact-header regressions: these malformed profiles must not pass the comparison above.
+const unapproved = read(project, '.vibe/agents/consistency-reviewer-paid.toml');
+const unspaced = unapproved.replace("instructions = '''", `thinking="max"\ninstructions = '''`);
+check(unspaced !== unapproved && !hasExpectedHeader(unspaced, 'consistency-reviewer-paid'), 'exact header rejects unspaced thinking on an unapproved profile');
+
+const approved = read(project, '.vibe/agents/implementer.toml');
+const reversed = approved.replace('active_model = "mistral-5-0-nano"\nthinking = "max"', 'thinking = "max"\nactive_model = "mistral-5-0-nano"');
+check(reversed !== approved && !hasExpectedHeader(reversed, 'implementer'), 'exact header rejects thinking before active_model');
+
+const duplicate = approved.replace('thinking = "max"\n', 'thinking = "max"\nactive_model = "mistral-5-0-flash"\n');
+check(duplicate !== approved && !hasExpectedHeader(duplicate, 'implementer'), 'exact header rejects a duplicate different active_model');
 const lead = read(project, '.vibe/agents/lead.toml');
 check(lead.startsWith('# agent-kit: managed.') && lead.includes('\nagent_type = "agent"\n') && /\ndescription = ".+"\n/.test(lead)
   && !/^active_model/m.test(lead.split("instructions = '''")[0]), 'the lead: a marked agent with a description and no model of its own');
@@ -550,9 +633,12 @@ const [, led] = /\ninstructions = '''\n([\s\S]*)'''\n$/.exec(lead) ?? [];
 check(led && !led.includes("'''") && !/\{\{|\r/.test(lead), 'the lead: instructions, with no placeholder or CR left');
 for (const needed of ['git commit --dry-run', '.agent-kit-guard-check', 'git worktree add', 'node .claude/agent-kit/adapters/vibe/worktree-files.mjs .claude/worktrees/<short-name>', 'node .claude/agent-kit/adapters/vibe/watch.mjs <repo> <since> <seen>',
   'node .claude/agent-kit/adapters/vibe/plan.mjs', 'Take the paid set only on an answer that starts with `paid`', 'take the free set and warn the user', 'every change they review: it needs a human review, never merge one without the user\'s `merge`',
-  'A paid reviewer\'s verdict does not count for a change that a session on `mistral-5-0-flash` wrote any of', 'call `wait`', 'config_name', 'agents.send_message', 'needs a human review', 'vibe --agent lead', 'vibe --version', '.claude/ .vibe/']) {
+  'A paid reviewer\'s verdict does not count for a change that a session on `mistral-5-0-flash` wrote any of', 'call `wait`', 'config_name', 'agents.send_message', 'needs a human review', 'vibe --agent lead', 'vibe --version', '.claude/ .vibe/',
+  'kit-managed exploring agent is `explore`', 'enabled_tools = ["bash","git_bash","powershell","read_file","skill"]', 'disabled_tools = ["write_file","edit"]', 'skill.read',
+  'shell `grep` or `rg`', 'every git or gh write they recognize', 'human review is required']) {
   check(led?.includes(needed), `the Vibe lead should be told: ${needed}`);
 }
+check(!led?.includes('under `auto-approve` Vibe may bypass profile lists'), 'the Vibe lead should not claim that auto-approve overrides the explore profile');
 for (const claude of ['SendMessage', 'run_in_background', 'initialPrompt', 'isolation:', 'claude --version', 'Monitor', 'requiredMinimumVersion', 'In Claude Code\n', 'until ME=']) {
   check(!led?.includes(claude), `the Vibe lead should have nothing of Claude Code's alone: ${claude}`);
 }
@@ -566,6 +652,122 @@ for (const needed of ['these two and no others', 'Make call 2 whatever call 1 an
 check(led?.split('git commit --dry-run').length === 2 && led.includes('ask_user_question'), 'the trial is told once, and the question tool is named as refused');
 // The same text as Claude Code's lead where no tool words it for itself.
 const theirLead = read(project, '.claude/agents/lead.md');
+const readmeText = readFileSync(fileURLToPath(new URL('../README.md', import.meta.url)), 'utf8');
+for (const needed of ['enabled_tools = ["bash","git_bash","powershell","read_file","skill"]', 'skill.read', 'no separate `grep` tool', 'shell `grep` or `rg`',
+  'process.write', 'every git or gh write they recognize', 'the older built-in `explore` started without shell']) {
+  check(readmeText.includes(needed), `README should document the explore capability: ${needed}`);
+}
+check(!readmeText.includes('`bash`, `read_file` and `grep`') && !readmeText.includes('under `auto-approve` Vibe may bypass profile lists'),
+  'README should not retain the separate-grep or auto-approve claims');
+const wholeSection = (text, heading) => text?.split(`\n${heading}\n`)[1]?.split('\n## ')[0];
+const sharedSections = {
+  '## The next task': [
+    'Batch capacity is 6 slots',
+    '🔴 blocking and 🟠 major issues cost 2',
+    '🟡 minor issues cost 1',
+    'unlabelled or direct work counts as 2 conservatively',
+    'The cap is a soft planning target, not a hard six-slot ceiling',
+    'Every task started or reserved consumes its weighted slot in the aggregate batch total',
+    'including merged, closed and waiting tasks',
+    'completion alone does not release slots',
+    'handover and resume preserve the aggregate used/reserved weight and task states',
+    'Only explicit user-requested compaction resets the total to zero',
+    'no fixed extra-task allowance',
+    'below 50% context usage, work may exceed six slots when context allows',
+    'Check actual current and maximum context tokens on resume and before every new task',
+    'use current/maximum context only when the tool exposes them',
+    'never assume a resumed session starts at 0%',
+    'Use the current band after any jump',
+    'At or above 50% but below 80%',
+    "offer the tool's own compaction command when available",
+    "wait for the user's choice before any new work",
+    'If the user explicitly continues, the wait is lifted',
+    'with a fresh context check before each start',
+    'new work may continue below 80%',
+    'including beyond six slots when context allows',
+    'At or above 80%, start nothing new and hand over',
+    'If usage or maximum is unknown when the cap is reached, stop rather than guess',
+    "Never invoke compaction without the user's explicit request",
+    'When no new task may start under these rules after any required user choice, finish what is running, then do the session handover',
+  ],
+  '## Handover': [
+    'When no new task may start after applying the rule above and any required user choice',
+    'no task remains',
+    'context usage is at or above 80%',
+    'usage or maximum context is unknown at the cap',
+    'the user has chosen handover',
+    'merged, closed (including closed unmerged), waiting for the user or blocked on them',
+    'the aggregate used/reserved slot weight',
+    "each task's weight and state",
+    'On resume, restore the recorded aggregate used/reserved weight',
+    'only explicit user-requested compaction resets the total to zero',
+  ],
+  '## Several changes at once': [
+    'same aggregate weighted-slot and context-percentage rule above',
+    "reserving every side-by-side task's full weight before any spawn",
+    'checking the aggregate usage on resume and before each new task or loop',
+    'no per-loop or per-task extra allowance',
+    'below 50%, or at or above 50% but below 80% after the user explicitly continues',
+    'loops may exceed six slots in total when context allows',
+    'with a fresh context check before each start',
+    'At or above 50% but below 80% without that explicit continuation',
+    "wait for the user's compaction/handover choice before any new loop",
+    'at or above 80%, start nothing new and hand over',
+  ],
+  '## Questions for the user': [
+    'In chat, send only the link and one line.',
+    'Go on with the work that does not depend on the answer.',
+  ],
+  '## Report': [
+    'first the open questions',
+    'then those merged',
+    'In this final report, when you ask a question or request a judgement',
+    'do not assume the user has read the review record',
+    "reviewers' comments",
+    'pull request description',
+    'enough stand-alone context for the user to decide without reading them',
+    'the decision or question',
+    'why it matters',
+    'your recommendation and its reason',
+    'material tradeoffs or alternatives',
+    'important unverified behavior or risks',
+    'and links',
+    'Keep the routine report brief',
+    'The one-line chat notification under "Questions for the user" is unchanged.',
+  ],
+};
+for (const [heading, clauses] of Object.entries(sharedSections)) {
+  const vibeSection = wholeSection(led, heading);
+  const claudeSection = wholeSection(theirLead, heading);
+  check(vibeSection && claudeSection && vibeSection === claudeSection
+    && clauses.every((clause) => vibeSection.includes(clause) && claudeSection.includes(clause)),
+  `the Vibe lead's complete ${heading} section should equal Claude Code's and contain every shared clause`);
+}
+for (const [name, text] of [['Vibe lead', led], ['README', readmeText]]) {
+  check(text?.includes('other than `vibe.compact_context`, which the lead may call')
+    && text?.includes('The explicit-request requirement for compaction is an instruction, not guard enforcement'),
+  `${name} should document the compaction exception and instruction-only requirement`);
+}
+check(!led?.includes('every web, MCP, connector or session tool:'), 'the Vibe lead should not refuse every session tool');
+check(!readmeText.includes("MCP and connector tools and Vibe's session tools."), 'README should not refuse every Vibe session tool');
+for (const needed of [
+  'current/maximum context reporting works on resume and before every new task',
+  '50% and 80% band transitions',
+  'unknown usage or maximum at the cap stops new work',
+  'explicit user-requested `vibe.compact_context` resets the aggregate slot count to zero',
+  'remain unverified until actually exercised',
+]) check(readmeText.includes(needed), `README should retain the live-verification item: ${needed}`);
+for (const [name, text] of [['Vibe', led], ['Claude', theirLead]]) {
+  check(typeof text === 'string' && !/\{\{/.test(text), `${name} lead should have no placeholder left`);
+  for (const old of ['A batch is about three pull requests', 'once this session has opened three', 'Run up to three loops side by side',
+    'A batch is about five pull requests', 'once this session has opened five', 'Run up to five loops side by side', '150k tokens',
+    'Before exceeding it', 'allow one extra task', 'one-extra-task', 'At 50%, offer', 'Hard-stop at 80%',
+    'the batch is full', 'A small change the user asks for directly after that limit', 'Finish what is running, then do the session handover.',
+    'in this lead session consume', 'Only explicit compaction resets the slot count to zero',
+    "At or above 50% but below 80%, wait for the user's compaction/handover choice"]) {
+    check(typeof text === 'string' && !text.includes(old), `${name} lead should not retain: ${old}`);
+  }
+}
 for (const heading of ['## Loop, for each change', '## Labels', '## New issues', '## Review record', '## Report']) {
   const section = (text) => text.split(`\n${heading}\n`)[1]?.split('\n## ')[0].split('\n').filter((l) => !/\*\*(Branch and delegate|Review)\.\*\*/.test(l)).join('\n');
   check(section(theirLead) && section(led) === section(theirLead), `the Vibe lead's ${heading} should be Claude Code's`);

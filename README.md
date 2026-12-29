@@ -1,6 +1,6 @@
 # agent-kit
 
-A shared agent workflow for projects, installed from git and synced into each one. Version 0.16.0 holds the four agent roles (`lead`, `implementer`, `code-reviewer`, `consistency-reviewer`), the rules they follow, the guard hooks, the GitHub App wrapper and a clean-up of leftover branches and folders, for Claude Code. A project may also run the workflow with [Mistral Vibe](#mistral-vibe).
+A shared agent workflow for projects, installed from git and synced into each one. Version 0.18.0 holds the four agent roles (`lead`, `implementer`, `code-reviewer`, `consistency-reviewer`), the rules they follow, the guard hooks, the GitHub App wrapper and a clean-up of leftover branches and folders, for Claude Code. A project may also run the workflow with [Mistral Vibe](#mistral-vibe).
 
 A change goes: the `lead` creates a branch and has `implementer` make it, opens the pull request, has one or two reviewers judge it, then merges it or leaves it for you. Run it with `claude --agent lead`. It needs `gh`, signed in to a GitHub repository.
 
@@ -85,7 +85,7 @@ With [Vibe](#mistral-vibe) listed, also:
 | --- | --- |
 | `.claude/agent-kit/adapters/vibe/` and `.claude/agent-kit/core/watch.mjs` | the kit: replaced on every run |
 | `.vibe/hooks/agent-kit-guard-git.mjs`, `agent-kit-guard-browser.mjs`, `agent-kit-guard-project.mjs`, `agent-kit-guard-role.mjs` | the kit: replaced on every run |
-| `.vibe/agents/{lead,implementer,code-reviewer,consistency-reviewer}.toml` and `{implementer,code-reviewer,consistency-reviewer}-paid.toml` | the kit: replaced on every run, unless the project wrote the file itself (it is then left and reported) |
+| `.vibe/agents/{lead,implementer,code-reviewer,consistency-reviewer,explore}.toml` and `{implementer,code-reviewer,consistency-reviewer}-paid.toml` | the kit: replaced on every run, unless the project wrote the file itself (it is then left and reported) |
 | the block between `# >>> agent-kit >>>` and `# <<< agent-kit <<<` in `.vibe/hooks.toml` | the kit: put right on every run and kept last; the rest of the file is the project's |
 
 Updates are explicit: nothing changes until you say so. When a session starts, the `lead` compares the project's version with the latest release tag of this repository and, when that one is newer, asks whether to update, showing what [`CHANGELOG.md`](CHANGELOG.md) says of the versions in between (a `lead` older than 0.11.0 does not). On a yes, the update goes through a pull request that you review; start a new lead session after merging it. By hand: install `#main` by default, including when the target version is untagged, or `#v<version>` for a tagged update when that tag exists; then run `npx --no agent-kit sync`, review the diff, commit.
@@ -154,7 +154,7 @@ When it cannot tell, it leaves: a branch whose pull requests or rules cannot be 
 
 ## What the guards do
 
-- **git and gh**: in every session, a `commit`, `merge`, `push` or `gh` write goes through `node .claude/agent-gh.mjs <git|gh> ...`. The guard knows subagents by these exact names: `implementer` may write on its branch, in its worktree, and comment on pull requests; `code-reviewer` and `consistency-reviewer` may only comment on pull requests. Any other subagent only reads (in Vibe, the three also exist [with `-paid`](#the-two-sets), with the same rights).
+- **git and gh**: in every session, a `commit`, `merge`, `push` or `gh` write goes through `node .claude/agent-gh.mjs <git|gh> ...`. The guard knows subagents by these exact names: `implementer` may write on its branch, in its worktree, and comment on pull requests; `code-reviewer` and `consistency-reviewer` may only comment on pull requests. Any other subagent only reads (in Vibe, the three also exist [with `-paid`](#the-two-sets), with the same rights, and the kit-managed `explore` is limited to reads by the guards, with no comment right).
 - **own project**: in every session, the main one and the lead included, nothing outside the project changes (below).
 - **browsers**: Microsoft Edge is never launched; Chrome, Chromium and Brave only with their own `--user-data-dir` and `--disable-sync`.
 
@@ -164,7 +164,7 @@ They read the command text to catch mistakes and are not a sandbox. What gets pa
 
 ## Mistral Vibe
 
-The guards, the `lead` and its three subagents, `implementer`, `code-reviewer` and `consistency-reviewer`, in [a free set and a paid one](#the-two-sets): the same workflow as in Claude Code, as an alternative to it, with one lead at a time. It was written from the source of Vibe 3.2.9; another release may behave differently. **The lead has not been run as a whole loop** ([what is not verified](#not-verified-live)).
+The guards, the `lead`, its three workflow subagents (`implementer`, `code-reviewer` and `consistency-reviewer`) in [a free set and a paid one](#the-two-sets), and the kit-managed `explore`: the same workflow as in Claude Code, as an alternative to it, with one lead at a time. It was written from the source of Vibe 3.2.9; another release may behave differently. **The lead has not been run as a whole loop** ([what is not verified](#not-verified-live)).
 
 To have them, add `"tools": ["vibe"]` to `.claude/agent-kit.json`, run `npx --no agent-kit sync` and commit `.vibe/` and `.claude/`. Then start Vibe **in the project's root folder** and trust that folder. Check with `/hooks` that the four `agent-kit-guard-*` hooks are listed. To run the loop, start a session with the lead; Vibe has no first prompt of its own for an agent, so give it one (any will do):
 
@@ -193,56 +193,65 @@ Its text is the Claude Code lead's, with Vibe's own ways for what differs:
 - Nothing starts a resumed session by itself: `vibe --agent lead --continue`, then a message.
 - It runs on the model you have selected in Vibe. At its start it picks [a set of subagents](#the-two-sets) from your plan. With the free set, every change needs your review: the Vibe lead merges it only on your `merge`.
 
-**What holds it.** A hook, not its agent file (what an agent file denies, Vibe denies its subagents too). A main session that runs the `lead` agent gets what Claude Code's lead has: the shell and background processes, reading, its session notes, and starting the agents `implementer`, `code-reviewer`, `consistency-reviewer`, the same three with `-paid`, and `explore`. It is refused `write_file` and `edit`, any other agent, the web, asking you through Vibe's question tool, MCP and connector tools and Vibe's session tools. As in Claude Code, a shell command of its own that writes a file in the project is not refused. A main session that no role record names gets the same limits, as it may be the lead. Any agent named `lead` gets them, one of your own included. Other main sessions and the subagents are unchanged.
+**What holds it.** A hook, not its agent file (what an agent file denies, Vibe denies its subagents too). A main session that runs the `lead` agent gets what Claude Code's lead has: the shell and background processes, reading, its session notes, and starting the agents `implementer`, `code-reviewer`, `consistency-reviewer`, the same three with `-paid`, and the kit-managed `explore`. It is refused `write_file` and `edit`, any other agent, the web, asking you through Vibe's question tool, MCP and connector tools and Vibe's session tools other than `vibe.compact_context`, which the lead may call. The explicit-request requirement for compaction is an instruction, not guard enforcement. As in Claude Code, a shell command of its own that writes a file in the project is not refused. A main session that no role record names gets the same limits, as it may be the lead. Any agent named `lead` gets them, one of your own included. Other main sessions and the subagents are unchanged.
 
 ### The subagents
 
-Their texts are the ones of the Claude Code agents. The guards refuse the reviewers' `write_file` and `edit` calls and their git writes, but not a shell command of theirs that writes a file in the project. Their agent files also set `disabled_tools` for `write_file` and `edit`: by the source of Vibe 3.2.9 that denies the calls, though the tools stay listed and the guard answers first.
+The implementer and reviewers' texts are the ones of the Claude Code agents. The guards refuse the reviewers' `write_file` and `edit` calls and their git writes, but not a shell command of theirs that writes a file in the project. Their agent files also set `disabled_tools` for `write_file` and `edit`: by the source of Vibe 3.2.9 that denies the calls, though the tools stay listed and the guard answers first.
+
+`explore` is different: `sync` writes `.vibe/agents/explore.toml`, replacing Vibe 3.2.9's built-in no-shell profile. Its portable catalogue is `enabled_tools = ["bash","git_bash","powershell","read_file","skill"]` and `disabled_tools = ["write_file","edit"]`; on Windows the active `git_bash` or `powershell` variant matters, and project skills remain readable through `skill.read`. There is no separate `grep` tool: searches go through shell `grep` or `rg`. It can research the local repository and read-only GitHub state with shell `git` and `gh` commands. `write_file` and `edit` are disabled in the profile as a second barrier and are refused by the guards. Explore is recognized as the exploration role, has no write role and is not a commenter: the guards refuse every git or gh write they recognize, including pull-request comments. The shell/process catalogue also includes `process.start`, `process.output`, `process.write`, `process.list` and `process.stop`: the guards judge `process.start` like a shell command, allow `process.output`, `process.list` and `process.stop`, and always refuse `process.write`. **This is not a hard read-only sandbox.** Profile `enabled_tools`/`disabled_tools`, allowlists and denylists are not a sandbox. The command classifier and text-reading shell guards are not a sandbox either: shell writes not understood by the guards remain possible inside the project, as for reviewers. Never write; human review is required.
 
 ### The two sets
 
-Vibe picks no model when it spawns an agent, so `sync` writes each subagent twice, with its model in its file:
+Vibe picks no model when it spawns an agent, so `sync` writes each of the three workflow subagents twice, with its model in its file (`explore` is not part of either set):
 
 | Set | `implementer` | `code-reviewer`, `consistency-reviewer` | Review by you |
 | --- | --- | --- | --- |
 | free: the names above | `mistral-5-0-nano` | `mistral-5-0-nano` | every change |
 | paid: the names with `-paid` | `mistral-5-0-nano` | `mistral-5-0-flash` | by [the same rule as in Claude Code](#the-shared-rules-and-the-project-file) |
 
+`implementer`, `implementer-paid` and `code-reviewer-paid` also pin `thinking = "max"`. `code-reviewer`, `consistency-reviewer` and `consistency-reviewer-paid` have no thinking key. Vibe 3.2.9 validates the requested level against the model's offered `thinking_levels`: an unavailable level produces a warning and the model's own level applies. Higher thinking may increase latency and token cost; live `max` support and behavior are unverified.
+
 At its start the lead runs `node .claude/agent-kit/adapters/vibe/plan.mjs` and takes the paid set only when it answers `paid`; otherwise it takes the free one, warns you and says why. That it follows this is an instruction, not a barrier: a hook lets it start either set.
 
 The script reads one file, `whoami_cache.json` in Vibe's home (`VIBE_HOME`, or `~/.vibe`), where Vibe 3.2.9 keeps what Mistral last said of your account. It is **an internal file of Vibe**, which another release may change. That folder also holds your credentials: the script reads no other file there and prints only `paid` or `free` with a reason of its own, nothing from the file. It answers `free` when the file is missing, unreadable or of another shape, when it has no entry of the last six hours (as long as Vibe goes by one), or when the entries disagree (one is kept for each credential). `paid` does not show that your account is served both models: with one that cannot be spawned, the lead is told to take the free set.
 
-A reviewer on the implementer's model is an exception the shared rules make for the free set only, as a trial, while the account's plan serves no second model: every change they review needs a human review, and the review record says when a reviewer ran on the writer's model. On a plan that serves a second model, their verdicts do not count as the required review. A paid reviewer has no exception: its verdict does not count for a change that a session on `mistral-5-0-flash` wrote, such as one you made with Vibe's main session on that model. The subagents' models are fixed. With a model your account does not serve, Vibe either refuses to spawn the agent or spawns one that fails on its first turn.
+A reviewer on the implementer's model is an exception the shared rules make for the free set only, as a trial, while the account's plan serves no second model: every change they review needs a human review, and the review record says when a reviewer ran on the writer's model. On a plan that serves a second model, their verdicts do not count as the required review. A paid reviewer has no exception: its verdict does not count for a change that a session on `mistral-5-0-flash` wrote, such as one you made with Vibe's main session on that model. The three workflow subagents' models are fixed. With a model your account does not serve, Vibe either refuses to spawn the agent or spawns one that fails on its first turn.
 
 Vibe gives a subagent no worktree of its own: whoever spawns the implementer (the lead) creates one (`git worktree add`) and names its absolute path in the brief. The guards refuse the implementer's writes in the main working tree, by the file tools and by the shell commands they can read. A script, an interpreter, a build tool or a package manager run in the wrong folder writes there all the same, as does a path the guards cannot read (a variable, a substitution).
 
 ### What the guards do there
 
-- The three guards judge `bash`, the background processes (`process.start`) and, for the own-project guard, `write_file` and `edit`, as they do for Claude Code.
+- The three guards judge `bash`, `process.start` like a shell command and, for the own-project guard, `write_file` and `edit`, as they do for Claude Code. The process catalogue also includes `process.output`, `process.write`, `process.list` and `process.stop`: the guards allow output, list and stop, and always refuse write for every caller.
 - Refused to everyone: typing into a running process; starting, writing to, archiving, restoring, renaming, pinning or marking as seen a session, or moving this one to another folder; Vibe's own pull request automation; any other tool of Vibe's that the guards do not know.
 - The experimental runtime is refused: a project cannot turn it off, so set `experimental_target_runtime = false` (your own `~/.vibe/config.toml`) or `VIBE_EXPERIMENTAL_TARGET_RUNTIME=false`.
-- A subagent gets the shell, the file tools and a short list of others; no MCP or connector tool.
-- Each of the three subagents, of either set, has the rights of the Claude Code agent of its name without `-paid`. Any other subagent is unknown: with git and `gh` it only reads, and it writes no file with the file tools. A spawn without an agent type, a forked session and a rewound session are all unknown.
+- At the hook level, a subagent may call the shell, background processes, the file tools and a short list of others; no MCP or connector tool. Each agent profile can narrow that surface, as `explore` does.
+- Each of the three workflow subagents, of either set, has the rights of the Claude Code agent of its name without `-paid`. The kit-managed `explore` is recognized too, but is limited to reads by the guards with git and `gh`, writes no file with the file tools and has no comment right. Any other subagent is unknown with the same read-only limits. A spawn without an agent type, `explore-paid`, a forked session and a rewound session are all unknown.
 
 ### How a role is known
 
-Vibe names the agent of a session to a hook that runs before each turn (`pre_agent`), not to the one that judges a tool call. The fourth hook, `agent-kit-guard-role`, records it by session in `~/.agent-kit/vibe-sessions/`, outside every project; the guards read it there. No agent may write to `~/.agent-kit/` with the file tools or with a shell command the guards read. A record that is missing, unreadable or does not fit gives a subagent no role, and a main session the lead's limits. The first record of a subagent stands: a later input for it changes nothing. A shell command that runs the role hook or its module is refused too. The files are small and are not removed by the kit.
+Vibe names the agent of a session to a hook that runs before each turn (`pre_agent`), not to the one that judges a tool call. The fourth hook, `agent-kit-guard-role`, records it by session in `~/.agent-kit/vibe-sessions/`, outside every project; the guards read it there. No agent may write to `~/.agent-kit/` with the file tools or with a shell command the guards read. A record that is missing, unreadable or does not fit gives a subagent no role, and a main session the lead's limits. The first record of a subagent stands: a later input for it changes nothing. A shell command that runs the role hook or its module is refused too. The kit's `explore` name maps to its read-only exploration role; `explore-paid` and other names do not. The files are small and are not removed by the kit.
 
 What gets past, beside what the guards' own files list: MCP, connector and client tools in a main session other than the lead's; an untrusted folder or a subfolder, and the two ways above to an unguarded lead; a hook of your own or of a plugin that runs after these and rewrites the input; an edit of `.vibe/` or of the guards' code; a script, or another command the guards do not read, that writes a role record or changes a file in the main tree; the role hook run in a way they do not read (a pattern or a variable for its name, its code piped to `node`, a copy of it), which can still record a role for a session that has no record yet; an agent file of one of these names that you or a plugin define elsewhere, which gets that role's rights.
 
 ### Not verified live
 
-The lead has only been run live headless and in part, never as a whole loop. What passed: a guard refuses its two trial calls, and the role hook records the session's agent as `lead`; its file writes and other agents are refused; `explore` and `implementer` start; `vibe --agent lead` answers `Agent 'lead' not found` in an untrusted folder and in a subfolder; the watch starts and `wait` returns; with a `hooks.toml` that could not be read, the lead stopped in three runs of three. To check on a first interactive run, in a throwaway project:
+The lead has only been run live headless and in part, never as a whole loop. What passed: a guard refuses its two trial calls, and the role hook records the session's agent as `lead`; its file writes and other agents are refused; `implementer` starts; the older built-in `explore` started without shell; `vibe --agent lead` answers `Agent 'lead' not found` in an untrusted folder and in a subfolder; the watch starts and `wait` returns; with a `hooks.toml` that could not be read, the lead stopped in three runs of three. The kit-managed `explore` replacement has not been probed live. On a first interactive run in a throwaway project, check the following; context reporting, threshold transitions, unknown-at-cap behavior and explicit compaction remain unverified until actually exercised:
 
+- the kit-managed `explore` runs a harmless `pwd` and a read-only `gh` command, while `write_file` and `edit` are refused;
 - the lead copies the local files into a new worktree, and the command is not held up by an approval;
 - the whole loop: reading the state, the branch and worktree, the implementer's writes and commits there, the pull request, the reviewers and the merge;
 - the watch reads a comment of yours, `wait` returns on your typing, on the watch ending and on a subagent's result, and the loop goes on;
 - the guards see a subagent by its `config_name`, and a follow-up reaches the same one;
 - the approval prompts of an interactive session;
 - a resumed session keeps the lead and its limits, and no turn leaves the main session without a record (a compaction, a resume);
+- current/maximum context reporting works on resume and before every new task, including 50% and 80% band transitions and a jump past 50%;
+- unknown usage or maximum at the cap stops new work rather than guessing;
+- an explicit user-requested `vibe.compact_context` resets the aggregate slot count to zero and is followed by a fresh context check; no compaction is invoked without that request;
 - the lead runs the plan script without being held up by an approval, takes the set it answers, and warns on the free one;
 - Vibe has refreshed `whoami_cache.json` by the time the lead reads it, so that a paid plan is not read as free;
 - `mistral-5-0-flash` and `mistral-5-0-nano` are the names your account is served: each paid agent spawns, on its model, and a lead on `mistral-5-0-flash` does not change them;
+- each of `implementer`, `implementer-paid` and `code-reviewer-paid` actually runs at `max`, or reports the model fallback when `max` is unavailable;
 - `mistral-5-0-nano` and `mistral-5-0-flash` follow instructions of this length.
 
 Removing `"vibe"` from `tools` and running `sync` removes the hooks and the kit's agents.

@@ -16,8 +16,12 @@ import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
-/** The agents that have a role, and which: those of the free set and of the paid one (agents.mjs) have the same limits. */
-export const ROLE_OF = Object.fromEntries(['implementer', 'code-reviewer', 'consistency-reviewer'].flatMap((role) => [[role, role], [`${role}-paid`, role]]));
+/** The agents that have a role, and which: those of the free set and of the paid one (agents.mjs) have the same limits.
+ * `explore` is the kit's read-only exploration role; `explore-paid` and every other name remain unknown. */
+export const ROLE_OF = {
+  ...Object.fromEntries(['implementer', 'code-reviewer', 'consistency-reviewer'].flatMap((role) => [[role, role], [`${role}-paid`, role]])),
+  explore: 'explore',
+};
 /** The folder the own-project guard seals. */
 export const SEALED = join(homedir(), '.agent-kit');
 const RECORDS = join(SEALED, 'vibe-sessions');
