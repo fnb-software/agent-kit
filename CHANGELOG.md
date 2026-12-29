@@ -4,6 +4,15 @@ For a project deciding whether to update: what changes for it and what it has to
 
 To take any update: install `#main` by default, or `#v<version>` for a tagged update when that tag exists; then run `npx --no agent-kit sync`, review the diff and commit what it wrote. A `lead` session started before keeps the old instructions.
 
+## 0.18.0
+
+- With Vibe: `sync` replaces the built-in no-shell `explore` profile with a kit-managed read-only shell/`git`/`gh` research profile; skill reads remain available and `write_file`/`edit` stay disabled. This deliberately loosens the no-shell restriction, but is not a sandbox: shell writes the guards do not recognize remain possible. Live verification remains queued in #89.
+- With Vibe: `implementer`, `implementer-paid` and `code-reviewer-paid` pin `thinking = "max"`; no other profile receives that pin. Check live `max` support, fallback and latency/token cost before relying on it.
+- **Rules loosened narrowly:** read-only combined `git branch` flags are accepted, and option values no longer let branch creation bypass the guard.
+- The two-reviewer rule now explicitly names the synced kit code and guards under `.claude/agent-kit/` and its config in `.claude/agent-kit.json`.
+- A lead final report that asks a question or requests judgement now gives stand-alone decision context, including recommendation, tradeoffs, risks and links, without requiring the user to read the review record.
+- **Update:** install `#main` by default, or `#v0.18.0` once tagged; run `npx --no agent-kit sync`, review and commit the diff, and start a fresh `lead` session.
+
 ## 0.17.0
 
 - The lead now has a shared soft batch/context limit for Claude Code and Vibe: 🔴 blocking and 🟠 major work costs 2 slots, 🟡 minor work costs 1, and unlabelled or direct work costs 2. Completion alone does not release slots; handover and resume preserve the aggregate used/reserved weight and task states, and only explicit user-requested compaction resets the total to zero. There is no fixed six-slot or one-extra hard cap. Check actual context on resume and before every new task. At or above 50% but below 80%, offer compaction/handover and wait for your choice; at or above 80%, or when usage is unknown at the cap, start no new work. **Update and run `npx --no agent-kit sync`, then review the diff and commit what it wrote.** Live context reporting and compaction remain unverified; never compact without your explicit request.
