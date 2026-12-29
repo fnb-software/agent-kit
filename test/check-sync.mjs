@@ -27,6 +27,12 @@ const run = (...args) => spawnSync(process.execPath, [BIN, ...args], { encoding:
 const read = (dir, path) => readFileSync(join(dir, path), 'utf8');
 const snapshot = (dir) => Object.fromEntries(readdirSync(dir, { recursive: true })
   .filter((f) => statSync(join(dir, f)).isFile()).sort().map((f) => [f.replaceAll('\\', '/'), read(dir, f)]));
+// Include directories and raw bytes: a refused sync must not even create a folder or change a line ending.
+const snapshotTree = (dir) => Object.fromEntries(readdirSync(dir, { recursive: true }).sort().map((file) => {
+  const path = join(dir, file);
+  return [file, statSync(path).isDirectory() ? 'directory' : readFileSync(path)];
+}));
+const mentionsPath = (output, path) => output.includes(path) || output.includes(join(...path.split('/')));
 /** The hook answers a process has given, by `guard, event, tool, status`. */
 const spawned = new Set();
 /** An installed hook's answer: from the adapter it loads and, the first time for each guard, event, tool and answer, from
@@ -199,6 +205,10 @@ for (const [guard, refused] of [['guard-git.mjs', 'git push'], ['guard-browser.m
 // The agents, the shared rules and the project file.
 const ROLES = ['lead', 'implementer', 'code-reviewer', 'consistency-reviewer'];
 const managedFiles = ['.claude/rules/agent-kit.md', ...ROLES.map((r) => `.claude/agents/${r}.md`)];
+const ENTRY_PATHS = [
+  '.claude/hooks/guard-git.mjs', '.claude/hooks/guard-browser.mjs', '.claude/hooks/guard-project.mjs',
+  '.claude/agent-gh.mjs', '.claude/agent-cleanup.mjs',
+];
 const projectFile = '.claude/rules/agent-kit-project.md';
 for (const role of ROLES) {
   const text = read(fresh, `.claude/agents/${role}.md`);
@@ -304,6 +314,126 @@ const lead = read(fresh, '.claude/agents/lead.md').replace(/edited\n$/, '');
 writeFileSync(join(fresh, projectFile), 'ours\n');
 const resync = run('sync', fresh);
 check(resync.status === 0 && read(fresh, '.claude/agents/lead.md') === lead && read(fresh, projectFile) === 'ours\n' && !resync.stdout.includes('not filled in'), `sync should restore a managed file and keep the project file: ${resync.stdout}${resync.stderr}`);
+
+// The five Claude entry points are protected before any other part of the target is written.
+const ownFiles = {
+  'AGENTS.md': 'project\n',
+  '.claude/settings.json': '{"permissions":{"allow":["Bash(ls:*)"]}}\n',
+  '.claude/agent-kit.json': '{"githubApp":null,"leadOnlyScripts":[]}\n',
+  '.claude/rules/agent-kit-project.md': 'project file\n',
+  '.claude/hooks/mine.mjs': 'mine\n',
+  '.claude/agent-kit/old.txt': 'old\n',
+};
+for (const path of ENTRY_PATHS) {
+  const dir = folder(`collision-${path.split('/').at(-1).replace('.mjs', '')}`, {
+    ...ownFiles, [path]: `project-owned ${path}\n`,
+  });
+  const before = snapshotTree(dir);
+  const refused = run('sync', dir);
+  check(refused.status === 1 && refused.stdout === '' && mentionsPath(refused.stderr, path)
+    && refused.stderr.includes('--overwrite') && JSON.stringify(snapshotTree(dir)) === JSON.stringify(before),
+  `${path}: an unmarked entry should refuse before any write: ${refused.stdout}${refused.stderr}`);
+}
+
+// Several collisions are reported together, and --overwrite replaces and names exactly those files.
+const collisions = folder('collisions', {
+  ...Object.fromEntries(ENTRY_PATHS.map((path, n) => [path, `project-owned ${n}\n`])), ...ownFiles,
+});
+const beforeCollisions = snapshotTree(collisions);
+const refusedCollisions = run('sync', collisions);
+check(refusedCollisions.status === 1 && refusedCollisions.stdout === ''
+  && ENTRY_PATHS.every((path) => mentionsPath(refusedCollisions.stderr, path)) && refusedCollisions.stderr.includes('--overwrite')
+  && JSON.stringify(snapshotTree(collisions)) === JSON.stringify(beforeCollisions),
+`all entry collisions should be named together without a write: ${refusedCollisions.stdout}${refusedCollisions.stderr}`);
+const overwritten = run('sync', collisions, '--overwrite');
+check(overwritten.status === 0 && ENTRY_PATHS.every((path) => mentionsPath(overwritten.stdout, path) && read(collisions, path) === read(fresh, path))
+  && (overwritten.stdout.match(/Overwrote/g) ?? []).length === ENTRY_PATHS.length,
+  `sync --overwrite should replace and name every collision: ${overwritten.stdout}${overwritten.stderr}`);
+const keptFiles = ['AGENTS.md', '.claude/agent-kit.json', '.claude/rules/agent-kit-project.md', '.claude/hooks/mine.mjs'];
+check(keptFiles.every((path) => read(collisions, path) === ownFiles[path])
+  && JSON.parse(read(collisions, '.claude/settings.json')).permissions.allow[0] === 'Bash(ls:*)'
+  && !existsSync(join(collisions, '.claude/agent-kit/old.txt')),
+  'overwrite should keep unrelated project files and the managed-folder replacement policy');
+const afterOverwrite = snapshotTree(collisions);
+const normalAgain = run('sync', collisions);
+check(normalAgain.status === 0 && JSON.stringify(snapshotTree(collisions)) === JSON.stringify(afterOverwrite) && !normalAgain.stdout.includes('Overwrote'),
+  `a normal sync of the replaced entries should be idempotent: ${normalAgain.stdout}${normalAgain.stderr}`);
+const flaggedAgain = run('sync', collisions, '--overwrite');
+check(flaggedAgain.status === 0 && JSON.stringify(snapshotTree(collisions)) === JSON.stringify(afterOverwrite) && !flaggedAgain.stdout.includes('Overwrote'),
+  `a repeated --overwrite should be idempotent once the entries are managed: ${flaggedAgain.stdout}${flaggedAgain.stderr}`);
+
+// Edited managed entries and CRLF line ends remain kit-owned and are put right with or without the flag.
+for (const overwrite of [false, true]) {
+  const managedEntries = folder(`managed-entries-${overwrite ? 'overwrite' : 'normal'}`);
+  const args = ['sync', managedEntries, ...(overwrite ? ['--overwrite'] : [])];
+  check(run(...args).status === 0, `sync should create the managed entry baseline (${overwrite ? 'with' : 'without'} --overwrite)`);
+  for (const path of ENTRY_PATHS) {
+    const current = read(managedEntries, path);
+    writeFileSync(join(managedEntries, path), `${current.replaceAll('\n', '\r\n')}\r\n// local edit\r\n`);
+  }
+  const upgradedEntries = run(...args);
+  check(upgradedEntries.status === 0 && ENTRY_PATHS.every((path) => read(managedEntries, path) === read(fresh, path))
+    && !upgradedEntries.stdout.includes('Overwrote'),
+  `edited managed entries with CRLF should update normally (${overwrite ? 'with' : 'without'} --overwrite): ${upgradedEntries.stdout}${upgradedEntries.stderr}`);
+  const afterManagedUpgrade = snapshotTree(managedEntries);
+  check(run(...args).status === 0 && JSON.stringify(snapshotTree(managedEntries)) === JSON.stringify(afterManagedUpgrade),
+    `managed entry upgrades should remain idempotent (${overwrite ? 'with' : 'without'} --overwrite)`);
+}
+
+// Exact entry blobs from tag v0.18.0, embedded because CI checkouts need not include tags.
+const V018_ENTRIES = {
+  ".claude/hooks/guard-git.mjs": "// Written by `npx --no agent-kit sync`, which overwrites it: change the kit, not this file.\n// A guard that cannot load blocks (exit 2).\nawait import('../agent-kit/adapters/claude/guard-git.mjs').catch((error) => {\n  process.stderr.write(`Blocked: guard-git.mjs could not load (${error.message}). Run \\`npm install\\`, then \\`npx --no agent-kit sync\\`, in your own terminal.\\n`);\n  process.exit(2);\n});\n",
+  ".claude/hooks/guard-browser.mjs": "// Written by `npx --no agent-kit sync`, which overwrites it: change the kit, not this file.\n// A guard that cannot load blocks (exit 2).\nawait import('../agent-kit/adapters/claude/guard-browser.mjs').catch((error) => {\n  process.stderr.write(`Blocked: guard-browser.mjs could not load (${error.message}). Run \\`npm install\\`, then \\`npx --no agent-kit sync\\`, in your own terminal.\\n`);\n  process.exit(2);\n});\n",
+  ".claude/hooks/guard-project.mjs": "// Written by `npx --no agent-kit sync`, which overwrites it: change the kit, not this file.\n// A guard that cannot load blocks (exit 2).\nawait import('../agent-kit/adapters/claude/guard-project.mjs').catch((error) => {\n  process.stderr.write(`Blocked: guard-project.mjs could not load (${error.message}). Run \\`npm install\\`, then \\`npx --no agent-kit sync\\`, in your own terminal.\\n`);\n  process.exit(2);\n});\n",
+  ".claude/agent-gh.mjs": "// Written by `npx --no agent-kit sync`, which overwrites it: change the kit, not this file.\nimport './agent-kit/core/agent-gh.mjs';\n",
+  ".claude/agent-cleanup.mjs": "// Written by `npx --no agent-kit sync`, which overwrites it: change the kit, not this file.\nimport './agent-kit/core/agent-cleanup.mjs';\n",
+};
+
+// Historical v0.18 entries remain managed in plain, BOM, CRLF, and BOM+CRLF forms.
+for (const [variant, bom, crlf] of [
+  ['plain', false, false],
+  ['bom', true, false],
+  ['crlf', false, true],
+  ['bom-crlf', true, true],
+]) {
+  const dir = folder(`v018-${variant}`, Object.fromEntries(ENTRY_PATHS.map((path) => {
+    const historical = V018_ENTRIES[path];
+    const text = `${bom ? '\uFEFF' : ''}${crlf ? historical.replaceAll('\n', '\r\n') : historical}`;
+    return [path, text];
+  })));
+  const done = run('sync', dir);
+  check(done.status === 0 && ENTRY_PATHS.every((path) => read(dir, path) === read(fresh, path))
+    && !done.stdout.includes('Overwrote') && !done.stderr.includes('Overwrote'),
+  `historical v0.18 entries (${variant}) should update without --overwrite: ${done.stdout}${done.stderr}`);
+}
+
+// A marker quoted after project text is not ownership, even with the explicit recovery option available.
+const quotedEntryPath = '.claude/agent-gh.mjs';
+const quotedEntry = folder('quoted-entry', {
+  [quotedEntryPath]: `// project file\n${read(fresh, quotedEntryPath).split('\n')[0]}\n`,
+});
+const beforeQuoted = snapshotTree(quotedEntry);
+const quotedRefusal = run('sync', quotedEntry);
+check(quotedRefusal.status === 1 && mentionsPath(quotedRefusal.stderr, quotedEntryPath) && JSON.stringify(snapshotTree(quotedEntry)) === JSON.stringify(beforeQuoted),
+  `a marker quoted later should not make an entry managed: ${quotedRefusal.stdout}${quotedRefusal.stderr}`);
+const quotedOverwrite = run('sync', quotedEntry, '--overwrite');
+check(quotedOverwrite.status === 0 && mentionsPath(quotedOverwrite.stdout, quotedEntryPath) && read(quotedEntry, quotedEntryPath) === read(fresh, quotedEntryPath),
+  `--overwrite should deliberately replace a quoted-marker collision: ${quotedOverwrite.stdout}${quotedOverwrite.stderr}`);
+
+// A Vibe-opted-in target is untouched too when a Claude entry collision refuses the sync.
+const vibeCollision = folder('vibe-collision', {
+  '.claude/agent-kit.json': '{"githubApp":null,"leadOnlyScripts":[],"tools":["vibe"]}\n',
+  '.claude/hooks/guard-git.mjs': 'project-owned\n',
+  '.vibe/hooks.toml': '# project hooks\n',
+  '.vibe/hooks/mine.mjs': 'mine\n',
+  '.vibe/agents/mine.toml': 'mine = true\n',
+});
+const beforeVibe = snapshotTree(vibeCollision);
+const vibeRefused = run('sync', vibeCollision);
+check(vibeRefused.status === 1 && mentionsPath(vibeRefused.stderr, '.claude/hooks/guard-git.mjs')
+  && JSON.stringify(snapshotTree(vibeCollision)) === JSON.stringify(beforeVibe)
+  && !existsSync(join(vibeCollision, '.vibe/hooks/agent-kit-guard-git.mjs')),
+  `a Claude collision should prevent all Vibe writes: ${vibeRefused.stdout}${vibeRefused.stderr}`);
 
 // A project's own agents and rules are left, and said.
 const mine = '---\nname: implementer\ndescription: mine\n---\nmine\n';
@@ -420,6 +550,15 @@ check(atHome.status === 1 && !existsSync(join(home, '.claude')), 'the home folde
 const recased = spawnSync(process.execPath, [BIN, 'sync', home.toUpperCase()], { encoding: 'utf8', env: { ...process.env, HOME: home, USERPROFILE: home } });
 check(recased.status === 1 && !existsSync(join(home, '.claude')), `the home folder should be refused in any case: ${recased.stdout}${recased.stderr}`);
 check(run().status === 1 && run('sync', '--help').status === 1, 'a wrong usage should be refused');
+const emptyTarget = folder('empty-target', {
+  '.claude/hooks/guard-git.mjs': 'project-owned\n',
+  'keep.txt': 'keep\n',
+});
+const beforeEmptyTarget = snapshotTree(emptyTarget);
+const emptyTargetResult = spawnSync(process.execPath, [BIN, 'sync', '', '--overwrite'], { cwd: emptyTarget, encoding: 'utf8' });
+check(emptyTargetResult.status === 1 && emptyTargetResult.stdout === '' && emptyTargetResult.stderr.includes('usage:')
+  && JSON.stringify(snapshotTree(emptyTarget)) === JSON.stringify(beforeEmptyTarget),
+  `an empty target with --overwrite should be refused without changing the cwd: ${emptyTargetResult.stdout}${emptyTargetResult.stderr}`);
 const off = folder('off', { '.claude/settings.json': '{"disableAllHooks":true}' });
 check(run('sync', off).status === 1, 'sync should say that hooks are disabled');
 for (const [name, content, said] of [['off-local', '{"disableAllHooks":true}', 'disableAllHooks'], ['bad-local', '{', 'cannot be read']]) {
