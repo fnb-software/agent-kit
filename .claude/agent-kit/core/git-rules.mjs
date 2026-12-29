@@ -73,12 +73,15 @@ export const positionals = (args, valued = []) => args.filter((a, n) => !a.start
 /** Whether a git command only reads. */
 export function reads(sub, args) {
   const words = positionals(args);
-  const listing = (values) => args.some((a) => a === '-l' || a === '--list') || positionals(args, values).length === 0;
-  const onlyFlags = (allowed) => args.every((a) => !a.startsWith('-') || allowed.test(a));
+  const listing = (values, input = args) => input.some((a) => a === '-l' || a === '--list') || positionals(input, values).length === 0;
+  const onlyFlags = (allowed, input = args) => input.every((a) => !a.startsWith('-') || allowed.test(a));
   if (READS.has(sub)) return true;
   if (sub === 'fetch') return words.every((w) => !w.includes(':'));
-  if (sub === 'branch') return onlyFlags(/^(-a|-r|-v|-vv|-l|--all|--remotes|--list|--verbose|--show-current|--no-color|--color(=.*)?|--(no-)?contains|--(no-)?merged|--points-at|--sort(=.*)?|--format(=.*)?)$/)
-    && listing(['--contains', '--no-contains', '--merged', '--no-merged', '--points-at', '--sort', '--format']);
+  if (sub === 'branch') {
+    const branchArgs = args.flatMap((a) => /^-([arvl]{2,})$/.test(a) ? [...a.slice(1)].map((flag) => `-${flag}`) : [a]);
+    return onlyFlags(/^(-a|-r|-v|-vv|-l|--all|--remotes|--list|--verbose|--show-current|--no-color|--color(=.*)?|--(no-)?contains|--(no-)?merged|--points-at|--sort(=.*)?|--format(=.*)?)$/, branchArgs)
+      && listing(['--contains', '--no-contains', '--merged', '--no-merged', '--points-at', '--sort', '--format'], branchArgs);
+  }
   if (sub === 'tag') return onlyFlags(/^(-l|-n\d*|--list|--contains|--merged|--points-at|--sort(=.*)?|--format(=.*)?)$/)
     && listing(['--contains', '--merged', '--points-at', '--sort', '--format']);
   if (sub === 'remote') return words.length === 0 || words[0] === 'show' || words[0] === 'get-url';

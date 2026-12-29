@@ -42,11 +42,11 @@ add(true, 'Explore', ['npm run typecheck', 'echo git push', 'grep -rn "git commi
 // Reading is open to every subagent.
 for (const agent of ['Explore', 'code-reviewer', 'implementer']) {
   add(true, agent, ['git status -sb', 'git diff origin/master...fix-scrum | head', 'git log --oneline -5 && git rev-parse HEAD', 'git -C . show HEAD:AGENTS.md',
-    'git fetch', 'git fetch origin master', 'git branch -a', 'git branch -vv', 'git branch --contains HEAD', 'git remote -v', 'git config --get user.name', 'git worktree list',
+    'git fetch', 'git fetch origin master', 'git branch -a', 'git branch -vv', 'git branch -avv', 'git branch -al fix-scrum', 'git branch --contains HEAD', 'git remote -v', 'git config --get user.name', 'git worktree list',
     'git stash list', 'git cherry origin/master HEAD', 'git show-branch', 'git notes', 'git notes list', 'git notes show HEAD', 'git notes --ref x show', 'git --version', 'gh pr view 7 --json comments', 'gh pr diff 7', 'gh pr list --label x', 'gh issue view 3', 'gh api repos/{owner}/{repo}/pulls/7',
     'gh api -X GET search/issues -f q=x', 'gh api --paginate "repos/{owner}/{repo}/issues/comments?since=x" --jq ".[] | .body"', 'gh auth status']);
   add(false, agent, ['git push --force origin fix-scrum', 'git push origin master', 'git reset --hard origin/master', 'git rebase master', 'git branch new-one',
-    'git branch -D fix-scrum', 'git switch -c new-one', 'git checkout -b new-one', 'git tag v1', 'git stash', 'git stash pop', 'git config user.name x', 'git clean -fd',
+    'git branch -D fix-scrum', 'git branch -avd fix-scrum', 'git branch -dD fix-scrum', 'git branch -avf fix-scrum', 'git switch -c new-one', 'git checkout -b new-one', 'git tag v1', 'git stash', 'git stash pop', 'git config user.name x', 'git clean -fd',
     'git fetch origin master:fix-scrum', 'git pull', 'git cherry-pick HEAD', 'git update-ref refs/heads/x HEAD', 'git remote add x y', 'git worktree add ../x',
     'gh pr create --base master', 'gh pr edit 7 --add-label x', 'gh pr merge 7 --squash', 'gh pr close 7', 'gh pr review 7 --approve', 'gh pr checkout 7',
     'gh issue create --title x', 'gh issue comment 3 --body "<!-- agent --> x"', 'gh label create x --force', 'gh api -X DELETE repos/o/r/git/refs/heads/x',
@@ -60,6 +60,8 @@ for (const agent of ['Explore', 'code-reviewer', 'implementer']) {
     'env -S "git tag v1"', 'timeout -s KILL 10 git tag v1', 'nice -n 5 git tag v1', 'ls | xargs -I {} git tag {}', 'stdbuf -o L git tag v1', 'watch git tag v1',
     'watch -n 5 "git tag v1"', "sudo -u x bash -c 'git tag v1'"]);
   add(false, agent, ['git status; if ($?) { git tag v1 }', '& "C:\\Program Files\\Git\\cmd\\git.exe" tag v1', '$out = gh pr merge 7', 'powershell -Command "git tag v1"'], { tool: 'PowerShell' });
+  add(true, agent, ['git branch -avv', 'git branch -al fix-scrum'], { tool: 'PowerShell' });
+  add(false, agent, ['git branch -avd fix-scrum', 'git branch -dD fix-scrum', 'git branch -avf fix-scrum'], { tool: 'PowerShell' });
 }
 
 // A lead-only script writes to GitHub itself: only a dry run is a subagent's.
