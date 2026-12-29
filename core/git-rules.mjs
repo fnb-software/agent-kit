@@ -73,12 +73,31 @@ export const positionals = (args, valued = []) => args.filter((a, n) => !a.start
 /** Whether a git command only reads. */
 export function reads(sub, args) {
   const words = positionals(args);
-  const listing = (values) => args.some((a) => a === '-l' || a === '--list') || positionals(args, values).length === 0;
-  const onlyFlags = (allowed) => args.every((a) => !a.startsWith('-') || allowed.test(a));
+  const listing = (values, input = args) => input.some((a) => a === '-l' || a === '--list') || positionals(input, values).length === 0;
+  const onlyFlags = (allowed, input = args) => input.every((a) => !a.startsWith('-') || allowed.test(a));
   if (READS.has(sub)) return true;
   if (sub === 'fetch') return words.every((w) => !w.includes(':'));
-  if (sub === 'branch') return onlyFlags(/^(-a|-r|-v|-vv|-l|--all|--remotes|--list|--verbose|--show-current|--no-color|--color(=.*)?|--(no-)?contains|--(no-)?merged|--points-at|--sort(=.*)?|--format(=.*)?)$/)
-    && listing(['--contains', '--no-contains', '--merged', '--no-merged', '--points-at', '--sort', '--format']);
+  if (sub === 'branch') {
+    // These options consume a separate value, even when it starts with '-'. Filters also force list mode;
+    // `--color` only takes an attached value.
+    const filters = new Set(['--contains', '--no-contains', '--merged', '--no-merged', '--points-at']);
+    const valued = new Set([...filters, '--sort', '--format']);
+    const options = [];
+    const branchPositionals = [];
+    for (let n = 0; n < args.length; n++) {
+      const arg = args[n];
+      if (valued.has(arg)) {
+        options.push(arg);
+        if (n + 1 < args.length) n++; // The value is neither an option nor a positional.
+      } else if (arg.startsWith('-')) {
+        const combined = /^-([arvl]{2,})$/.exec(arg);
+        if (combined) options.push(...[...combined[1]].map((flag) => `-${flag}`));
+        else options.push(arg);
+      } else branchPositionals.push(arg);
+    }
+    return onlyFlags(/^(-a|-r|-v|-vv|-l|--all|--remotes|--list|--verbose|--show-current|--no-color|--color(=.*)?|--(no-)?contains|--(no-)?merged|--points-at|--sort(=.*)?|--format(=.*)?)$/, options)
+      && (options.includes('-l') || options.includes('--list') || options.some((option) => filters.has(option)) || branchPositionals.length === 0);
+  }
   if (sub === 'tag') return onlyFlags(/^(-l|-n\d*|--list|--contains|--merged|--points-at|--sort(=.*)?|--format(=.*)?)$/)
     && listing(['--contains', '--merged', '--points-at', '--sort', '--format']);
   if (sub === 'remote') return words.length === 0 || words[0] === 'show' || words[0] === 'get-url';
