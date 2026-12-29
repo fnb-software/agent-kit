@@ -380,6 +380,33 @@ for (const overwrite of [false, true]) {
     `managed entry upgrades should remain idempotent (${overwrite ? 'with' : 'without'} --overwrite)`);
 }
 
+// Exact entry blobs from tag v0.18.0, embedded because CI checkouts need not include tags.
+const V018_ENTRIES = {
+  ".claude/hooks/guard-git.mjs": "// Written by `npx --no agent-kit sync`, which overwrites it: change the kit, not this file.\n// A guard that cannot load blocks (exit 2).\nawait import('../agent-kit/adapters/claude/guard-git.mjs').catch((error) => {\n  process.stderr.write(`Blocked: guard-git.mjs could not load (${error.message}). Run \\`npm install\\`, then \\`npx --no agent-kit sync\\`, in your own terminal.\\n`);\n  process.exit(2);\n});\n",
+  ".claude/hooks/guard-browser.mjs": "// Written by `npx --no agent-kit sync`, which overwrites it: change the kit, not this file.\n// A guard that cannot load blocks (exit 2).\nawait import('../agent-kit/adapters/claude/guard-browser.mjs').catch((error) => {\n  process.stderr.write(`Blocked: guard-browser.mjs could not load (${error.message}). Run \\`npm install\\`, then \\`npx --no agent-kit sync\\`, in your own terminal.\\n`);\n  process.exit(2);\n});\n",
+  ".claude/hooks/guard-project.mjs": "// Written by `npx --no agent-kit sync`, which overwrites it: change the kit, not this file.\n// A guard that cannot load blocks (exit 2).\nawait import('../agent-kit/adapters/claude/guard-project.mjs').catch((error) => {\n  process.stderr.write(`Blocked: guard-project.mjs could not load (${error.message}). Run \\`npm install\\`, then \\`npx --no agent-kit sync\\`, in your own terminal.\\n`);\n  process.exit(2);\n});\n",
+  ".claude/agent-gh.mjs": "// Written by `npx --no agent-kit sync`, which overwrites it: change the kit, not this file.\nimport './agent-kit/core/agent-gh.mjs';\n",
+  ".claude/agent-cleanup.mjs": "// Written by `npx --no agent-kit sync`, which overwrites it: change the kit, not this file.\nimport './agent-kit/core/agent-cleanup.mjs';\n",
+};
+
+// Historical v0.18 entries remain managed in plain, BOM, CRLF, and BOM+CRLF forms.
+for (const [variant, bom, crlf] of [
+  ['plain', false, false],
+  ['bom', true, false],
+  ['crlf', false, true],
+  ['bom-crlf', true, true],
+]) {
+  const dir = folder(`v018-${variant}`, Object.fromEntries(ENTRY_PATHS.map((path) => {
+    const historical = V018_ENTRIES[path];
+    const text = `${bom ? '\uFEFF' : ''}${crlf ? historical.replaceAll('\n', '\r\n') : historical}`;
+    return [path, text];
+  })));
+  const done = run('sync', dir);
+  check(done.status === 0 && ENTRY_PATHS.every((path) => read(dir, path) === read(fresh, path))
+    && !done.stdout.includes('Overwrote') && !done.stderr.includes('Overwrote'),
+  `historical v0.18 entries (${variant}) should update without --overwrite: ${done.stdout}${done.stderr}`);
+}
+
 // A marker quoted after project text is not ownership, even with the explicit recovery option available.
 const quotedEntryPath = '.claude/agent-gh.mjs';
 const quotedEntry = folder('quoted-entry', {
@@ -523,6 +550,15 @@ check(atHome.status === 1 && !existsSync(join(home, '.claude')), 'the home folde
 const recased = spawnSync(process.execPath, [BIN, 'sync', home.toUpperCase()], { encoding: 'utf8', env: { ...process.env, HOME: home, USERPROFILE: home } });
 check(recased.status === 1 && !existsSync(join(home, '.claude')), `the home folder should be refused in any case: ${recased.stdout}${recased.stderr}`);
 check(run().status === 1 && run('sync', '--help').status === 1, 'a wrong usage should be refused');
+const emptyTarget = folder('empty-target', {
+  '.claude/hooks/guard-git.mjs': 'project-owned\n',
+  'keep.txt': 'keep\n',
+});
+const beforeEmptyTarget = snapshotTree(emptyTarget);
+const emptyTargetResult = spawnSync(process.execPath, [BIN, 'sync', '', '--overwrite'], { cwd: emptyTarget, encoding: 'utf8' });
+check(emptyTargetResult.status === 1 && emptyTargetResult.stdout === '' && emptyTargetResult.stderr.includes('usage:')
+  && JSON.stringify(snapshotTree(emptyTarget)) === JSON.stringify(beforeEmptyTarget),
+  `an empty target with --overwrite should be refused without changing the cwd: ${emptyTargetResult.stdout}${emptyTargetResult.stderr}`);
 const off = folder('off', { '.claude/settings.json': '{"disableAllHooks":true}' });
 check(run('sync', off).status === 1, 'sync should say that hooks are disabled');
 for (const [name, content, said] of [['off-local', '{"disableAllHooks":true}', 'disableAllHooks'], ['bad-local', '{', 'cannot be read']]) {

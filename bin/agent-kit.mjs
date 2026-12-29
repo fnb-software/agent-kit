@@ -4,7 +4,7 @@ import { sync } from '../adapters/claude/sync.mjs';
 
 const [command, dir = '.', ...more] = process.argv.slice(2);
 const overwrite = more.length === 1 && more[0] === '--overwrite';
-if (command !== 'sync' || (more.length > 0 && !overwrite) || dir.startsWith('-')) {
+if (command !== 'sync' || dir === '' || (more.length > 0 && !overwrite) || dir.startsWith('-')) {
   process.stderr.write('usage: npx --no agent-kit sync [project folder, default the current one]\n'
     + '       npx --no agent-kit sync <project folder> --overwrite\n');
   process.exit(1);
