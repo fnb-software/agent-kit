@@ -622,10 +622,14 @@ const sharedSections = {
     "wait for the user's compaction/handover choice before any new loop",
     'at or above 80%, start nothing new and hand over',
   ],
+  '## Questions for the user': [
+    'In chat, send only the link and one line.',
+    'Go on with the work that does not depend on the answer.',
+  ],
   '## Report': [
     'first the open questions',
     'then those merged',
-    'When you ask a question or request a judgement',
+    'In this final report, when you ask a question or request a judgement',
     'do not assume the user has read the review record',
     "reviewers' comments",
     'pull request description',
@@ -637,6 +641,7 @@ const sharedSections = {
     'important unverified behavior or risks',
     'and links',
     'Keep the routine report brief',
+    'The one-line chat notification under "Questions for the user" is unchanged.',
   ],
 };
 for (const [heading, clauses] of Object.entries(sharedSections)) {
