@@ -96,7 +96,7 @@ add(true, [`find ${OUT} -exec cp {} . \\;`, `find ${OUT} -exec grep x {} +`, 'fi
 // Reading elsewhere.
 add(true, [`git -C ${OUT} archive HEAD`, `git -C ${OUT} archive -o "${here}/a.tar" HEAD`, `git -C ${OUT} fsck`, `git -C ${OUT} verify-commit HEAD`, `git -C ${OUT} submodule`, `git -C ${OUT} bisect log`,
   `git -C ${OUT} sparse-checkout list`, `git -C ${OUT} lfs ls-files`, `git -C ${OUT} bundle verify x`, 'gh repo deploy-key list -R someone/other', 'gh repo autolink list -R someone/other']);
-add(false, [`git -C ${OUT} archive -o a.tar HEAD`, `git archive --output=${OUT}/a.tar HEAD`, `git -C ${OUT} fsck --lost-found`, `git -C ${OUT} submodule update`, `git -C ${OUT} bisect start`,
+add(false, [`git -C ${OUT} archive -o a.tar HEAD`, `git archive --output=${OUT}/a.tar HEAD`, `git -C ${OUT} fsck --lost-found`, `git -C ${OUT} submodule update`, `git -C ${OUT} bisect start`, `git -C ${OUT} bisect terms`,
   `git -C ${OUT} sparse-checkout set a`, `git -C ${OUT} lfs pull`, 'gh repo deploy-key add k -R someone/other']);
 // Grouped flags, and a bare `cd`, which goes home.
 add(false, [`cp -rt ${OUT} a`, `cp -at ${OUT} a b`, `cp -rt${OUT} a`, `install -d ${OUT}/x`, 'cd; rm x', 'cd && touch a']);
