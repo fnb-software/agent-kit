@@ -7,7 +7,7 @@ To take any update: install `#main` by default, or `#v<version>` for a tagged up
 ## 0.18.0
 
 - With Vibe: `sync` replaces the built-in no-shell `explore` profile with a kit-managed read-only shell/`git`/`gh` research profile; skill reads remain available and `write_file`/`edit` stay disabled. This deliberately loosens the no-shell restriction, but is not a sandbox: shell writes the guards do not recognize remain possible. Live verification remains queued in #89.
-- With Vibe: `implementer`, `implementer-paid` and `code-reviewer-paid` pin `thinking = "max"`; the other profiles are unchanged. Check live `max` support, fallback and latency/token cost before relying on it.
+- With Vibe: `implementer`, `implementer-paid` and `code-reviewer-paid` pin `thinking = "max"`; no other profile receives that pin. Check live `max` support, fallback and latency/token cost before relying on it.
 - **Rules loosened narrowly:** read-only combined `git branch` flags are accepted, and option values no longer let branch creation bypass the guard.
 - The two-reviewer rule now explicitly names the synced kit code and guards under `.claude/agent-kit/` and its config in `.claude/agent-kit.json`.
 - A lead final report that asks a question or requests judgement now gives stand-alone decision context, including recommendation, tradeoffs, risks and links, without requiring the user to read the review record.
