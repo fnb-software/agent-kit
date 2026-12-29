@@ -142,7 +142,7 @@ node .claude/agent-cleanup.mjs
 
 With `--dry-run` it only lists. It acts on this repository and its `origin` only, when run from one of its folders, and removes only what loses nothing:
 
-- folders under `.claude/worktrees/` that git no longer registers and that hold only folders and dangling links whose missing targets are inside that same folder; each link is unlinked, never followed;
+- folders under `.claude/worktrees/` that git no longer registers and that hold nothing but folders and, on Windows only, dangling links whose missing target would be inside that same folder (as `git worktree remove` can leave with npm workspaces); a link is removed itself, never followed, and on other systems a folder that holds a link is left;
 - `worktree-agent-*` branches with no commit missing from the base (the current branch, here or as `origin` last had it);
 - branches of **merged** pull requests of this repository that still point at the merged head, locally and on GitHub, unless they may be long-lived: GitHub protects them or has rules on them, they have been the base of a pull request (in any state), or more than one pull request was merged from them.
 

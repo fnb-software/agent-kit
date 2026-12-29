@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
-import { basename, dirname, join, relative } from 'node:path';
+import { dirname, join } from 'node:path';
 import { cleanup, LIMIT } from '../core/cleanup.mjs';
 import { fixture } from './fixture.mjs';
 
@@ -95,29 +95,6 @@ function clean({ dir, lists }, options = {}) {
   return said.join('\n');
 }
 const removedLine = (said, what, verb = 'removed') => said.split('\n').some((l) => l.startsWith(`${verb}: ${what}`));
-/** existsSync follows a link and is false for a dangling one; lstat does not. */
-const present = (path) => { try { lstatSync(path); return true; } catch { return false; } };
-
-/** Replace a candidate immediately before its atomic quarantine rename, deterministically. */
-function withRenameRace(match, replace, action) {
-  const original = fs.renameSync;
-  let destination = null;
-  fs.renameSync = (from, to, ...args) => {
-    if (match(from)) {
-      destination = to;
-      replace(from);
-    }
-    return original(from, to, ...args);
-  };
-  syncBuiltinESMExports();
-  try {
-    const said = action();
-    return { said, destination };
-  } finally {
-    fs.renameSync = original;
-    syncBuiltinESMExports();
-  }
-}
 
 const ALL = ['closed', 'done', 'forked', 'in-use', 'main', 'merged-in-use', 'moved', 'open', 'under', 'unmerged', 'unrelated-empty', 'worktree-agent-empty',
   'worktree-agent-held', 'worktree-agent-live', 'worktree-agent-open', 'worktree-agent-used'];
@@ -152,79 +129,64 @@ check(existsSync(join(main.trees, 'work', 'note.txt')) && said.includes('it is n
 for (const folder of ['one', 'agent-live', 'two']) check(existsSync(join(main.trees, folder, '.git')), `the registered worktree ${folder} should stay: ${said}`);
 check(clean(main).includes('0 removed'), 'a second run should find nothing more');
 
-// ---- Folders with links -------------------------------------------------------------------------------------------
-const linkScene = scene('links');
-const makeLinkAt = (path, target) => {
-  mkdirSync(dirname(path), { recursive: true });
-  // A Windows junction takes an absolute target; a POSIX link also checks relative-target resolution.
-  symlinkSync(WINDOWS ? target : relative(dirname(path), target), path, WINDOWS ? 'junction' : 'dir');
-  return path;
+// ---- Folders with links --------------------------------------------------------------------------------------------
+// Only the folders matter: a repository without a commit will do, and GitHub is not asked.
+const linked = join(root, 'linked');
+spawnSync('git', ['init', '-q', linked]);
+const leftover = (...parts) => join(linked, '.claude', 'worktrees', ...parts);
+const link = (at, target) => { mkdirSync(dirname(at), { recursive: true }); symlinkSync(target, at, WINDOWS ? 'junction' : 'dir'); return at; };
+/** existsSync follows a link and is false for a dangling one; lstat does not. */
+const present = (path) => { try { lstatSync(path); return true; } catch { return false; } };
+const tidy = (dryRun) => {
+  const lines = [];
+  cleanup({ root: linked, cwd: linked, dryRun, repo: null, noRepo: 'not asked', say: (line) => lines.push(line) });
+  return lines.join('\n');
 };
-const makeLink = (folder, target, name = 'workspace') => makeLinkAt(join(linkScene.trees, folder, 'node_modules', name), target);
-const removable = join(linkScene.trees, 'removable');
-const removableLink = makeLink('removable', join(removable, 'workspaces', 'missing'));
-mkdirSync(join(removable, 'empty', 'deeper'), { recursive: true });
-const outsideMissing = join(root, 'outside-missing');
-const unsafe = join(linkScene.trees, 'unsafe');
-const safeButKept = makeLink('unsafe', join(unsafe, 'missing'));
-const outsideLink = makeLink('unsafe', outsideMissing, 'outside');
-const existing = join(linkScene.trees, 'existing');
-const existingTarget = join(existing, 'target');
-mkdirSync(existingTarget, { recursive: true });
-const existingLink = makeLink('existing', existingTarget);
-const through = join(linkScene.trees, 'through-link');
-const outsideDirectory = join(root, 'outside-directory');
-mkdirSync(outsideDirectory, { recursive: true });
-writeFileSync(join(outsideDirectory, 'keep.txt'), 'keep\n');
-const ancestor = makeLinkAt(join(through, 'path-link'), outsideDirectory);
-const throughLink = makeLink('through-link', join(through, 'path-link', 'missing'));
-const topLink = makeLinkAt(join(linkScene.trees, 'top-link'), join(linkScene.trees, 'missing-top-target'));
+const elsewhereKept = join(root, 'kept-elsewhere');
+mkdirSync(elsewhereKept);
+writeFileSync(join(elsewhereKept, 'keep.txt'), 'keep\n');
+mkdirSync(leftover('dangling', 'empty', 'deeper'), { recursive: true });
+mkdirSync(leftover('live', 'packages'), { recursive: true });
+const links = {
+  dangling: link(leftover('dangling', 'node_modules', 'ws'), leftover('dangling', 'packages', 'ws')),
+  live: link(leftover('live', 'node_modules', 'ws'), leftover('live', 'packages')),
+  outside: link(leftover('outside', 'node_modules', 'ws'), join(root, 'never-made')),
+  beside: link(leftover('beside', 'node_modules', 'ws'), leftover('beside', 'packages', 'ws')),
+  through: link(leftover('through', 'node_modules', 'ws'), leftover('through', 'out', 'missing')),
+  out: link(leftover('through', 'out'), elsewhereKept),
+  swapped: link(leftover('swapped', 'node_modules', 'swapped-ws'), leftover('swapped', 'missing')),
+};
+writeFileSync(leftover('beside', 'note.txt'), 'keep me\n');
+const allLinks = () => Object.values(links).every(present);
+const goes = 'only folders and dangling links into itself, and git does not register it';
 
-const linkDry = clean(linkScene, { dryRun: true, push: () => { throw new Error('a dry run pushed'); } });
-check(removedLine(linkDry, `folder ${removable}`, 'would remove') && present(removableLink) && present(safeButKept) && present(outsideLink)
-  && present(existingLink) && present(throughLink) && present(topLink), `a dry run should list the removable folder and change no link: ${linkDry}`);
-const linkSaid = clean(linkScene);
-check(!present(removable) && linkSaid.includes(`removed: folder ${removable}: only folders and safe dangling links, and git does not register it`),
-  `a nested qualifying link and its empty folders should go with the actual eligibility reason: ${linkSaid}`);
-check(present(safeButKept) && present(outsideLink) && linkSaid.includes(`link ${outsideLink}`) && linkSaid.includes('outside the leftover folder'),
-  `an outside target should keep the whole folder, including its qualifying link, and be reported: ${linkSaid}`);
-check(present(existingLink) && present(existingTarget) && linkSaid.includes(`link ${existingLink}`) && linkSaid.includes('exists'),
-  `a link with an existing target should stay and be reported: ${linkSaid}`);
-check(present(ancestor) && present(throughLink) && existsSync(join(outsideDirectory, 'keep.txt')) && linkSaid.includes(`link ${throughLink}`)
-  && linkSaid.includes('goes through a link'), `a target path through a link should stay without touching its target: ${linkSaid}`);
-check(present(topLink) && linkSaid.includes(`folder ${topLink}: a link`), `a top-level dangling link should stay: ${linkSaid}`);
-
-// ---- Races at quarantine --------------------------------------------------------------------------------
-const raceLink = scene('race-link');
-const raceLinkRoot = join(raceLink.trees, 'race');
-const raceLinkPath = join(raceLinkRoot, 'node_modules', 'ws');
-makeLinkAt(raceLinkPath, join(raceLinkRoot, 'workspaces', 'missing'));
-const raceLinkOutside = join(root, 'race-link-outside');
-mkdirSync(raceLinkOutside, { recursive: true });
-writeFileSync(join(raceLinkOutside, 'keep.txt'), 'keep\n');
-const linkRace = withRenameRace((from) => basename(from) === 'ws', (from) => {
-  fs.unlinkSync(from);
-  fs.writeFileSync(from, 'replacement\n');
-}, () => clean(raceLink));
-check(linkRace.destination && present(linkRace.destination) && fs.readFileSync(linkRace.destination, 'utf8') === 'replacement\n'
-  && fs.readFileSync(join(raceLinkOutside, 'keep.txt'), 'utf8') === 'keep\n' && linkRace.said.includes('manual review'),
-`a regular-file replacement must be quarantined, not unlinked, and the outside folder must stay: ${linkRace.said}`);
-
-const raceDirectory = scene('race-directory');
-const raceDirectoryRoot = join(raceDirectory.trees, 'race');
-const raceNested = join(raceDirectoryRoot, 'nested');
-mkdirSync(raceNested, { recursive: true });
-const raceDirectoryOutside = join(root, 'race-directory-outside');
-mkdirSync(join(raceDirectoryOutside, 'empty'), { recursive: true });
-writeFileSync(join(raceDirectoryOutside, 'keep.txt'), 'keep\n');
-const directoryRace = withRenameRace((from) => basename(from) === 'nested', (from) => {
-  fs.rmdirSync(from);
-  symlinkSync(WINDOWS ? raceDirectoryOutside : relative(dirname(from), raceDirectoryOutside), from, WINDOWS ? 'junction' : 'dir');
-}, () => clean(raceDirectory));
-check(directoryRace.destination && present(directoryRace.destination) && lstatSync(directoryRace.destination).isSymbolicLink()
-  && existsSync(join(raceDirectoryOutside, 'empty')) && fs.readFileSync(join(raceDirectoryOutside, 'keep.txt'), 'utf8') === 'keep\n'
-  && directoryRace.said.includes('manual review'),
-`a directory replaced by a symlink must not be traversed or have its outside target removed: ${directoryRace.said}`);
+const linkDry = tidy(true);
+check(allLinks() && existsSync(leftover('dangling', 'empty', 'deeper')), `a dry run should remove no link and no folder: ${linkDry}`);
+if (WINDOWS) {
+  check(linkDry.includes(`would remove: folder ${leftover('dangling')}: ${goes}`), `a dry run should list a folder with a dangling link into itself: ${linkDry}`);
+  // A file takes a link's place just before its removal: rmdir must refuse it.
+  const rmdir = fs.rmdirSync;
+  let swaps = 0;
+  fs.rmdirSync = (path, ...rest) => {
+    if (path === links.swapped && !swaps++) { rmdir(path); writeFileSync(path, 'a file\n'); }
+    return rmdir(path, ...rest);
+  };
+  syncBuiltinESMExports();
+  let linkSaid;
+  try { linkSaid = tidy(false); } finally { fs.rmdirSync = rmdir; syncBuiltinESMExports(); }
+  check(!present(leftover('dangling')) && linkSaid.includes(`removed: folder ${leftover('dangling')}: ${goes}`), `a dangling link into the folder should go, and the folder: ${linkSaid}`);
+  for (const [name, why] of [['live', 'has a target that exists'], ['outside', 'has its target outside']]) {
+    check(present(links[name]) && linkSaid.includes(`link ${links[name]} ${why}`), `the folder ${name} should stay, with why: ${linkSaid}`);
+  }
+  check(present(links.beside) && existsSync(leftover('beside', 'note.txt')) && linkSaid.includes(`left: folder ${leftover('beside')}`), `a file beside a link should keep both: ${linkSaid}`);
+  check(present(links.through) && present(links.out) && existsSync(join(elsewhereKept, 'keep.txt')) && linkSaid.includes(`link ${links.out} has its target outside`),
+    `a target reached through a link leading out should keep the folder: ${linkSaid}`);
+  check(swaps === 1 && existsSync(links.swapped) && lstatSync(links.swapped).isFile() && linkSaid.includes(`left: folder ${leftover('swapped')}: it could not be removed`),
+    `a file in a link's place should not be deleted: ${linkSaid}`);
+} else {
+  const linkSaid = tidy(false);
+  check(allLinks() && linkSaid.includes(`link ${links.dangling} is only removed on Windows`), `outside Windows a folder with a link should stay, with why: ${linkSaid}`);
+}
 
 // ---- What is not read is not deleted ------------------------------------------------------------------------------
 const unread = scene('unread');
