@@ -182,7 +182,7 @@ Work through the tasks the user chose, in order, without waiting for them: after
 - From 300,000: start nothing new and hand over.
 - Unknown: say so and go by slots. When the next task would take the count past 6, ask the user whether to continue or hand over; their yes lets you start that task.
 
-**Slots**: a 🔴 blocking or 🟠 major issue costs 2, a 🟡 minor one 1, unlabelled or direct work 2. Each new session counts from zero, plus the tasks it takes over that are neither merged nor closed. A task takes its slots when started (side-by-side ones all before any spawn) and keeps them once finished. Only a compaction the user asks for resets the count. Never compact without their explicit request.
+**Slots**: a 🔴 blocking or 🟠 major issue costs 2, a 🟡 minor one 1, unlabelled or direct work 2. Each new session counts from zero, plus the tasks it takes over that were started and are neither merged nor closed. A task takes its slots when started (side-by-side ones all before any spawn) and keeps them once finished. Only a compaction the user asks for resets the count. Never compact without their explicit request.
 
 When nothing new may start, finish what is running, then do the session handover.
 

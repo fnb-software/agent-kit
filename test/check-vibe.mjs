@@ -584,7 +584,9 @@ const session = (home, { id = newSession(), agent = 'lead', parent = null, direc
 };
 const delta = (...changes) => ({ type: 'projection_delta', payload: { delta: changes } });
 const size = (id, totalTokens) => delta({ op: 'replace', state: { session: { id, title: 'SECRET', contextUsage: totalTokens === null ? null : { totalTokens } } } });
-const compaction = delta({ op: 'append_entry', entry: { type: 'checkpoint', checkpointKind: 'compaction', message: 'SECRET' } });
+/** A completed compaction as Vibe 3.2.9 records it: its entry, and the all-zero reading set with it. */
+const compacted = (id) => delta({ op: 'append_entry', entry: { type: 'checkpoint', kind: 'compaction', generationStatus: 'completed', message: 'SECRET' } },
+  { op: 'replace', state: { session: { id, contextUsage: { inputTokens: 0, outputTokens: 0, totalTokens: 0, cachedInputTokens: 0 } } } });
 const NEXT = '0000000000000008';
 const asked = async (home, run) => {
   const env = { VIBE_HOME: join(root, home) };
@@ -604,9 +606,10 @@ const journalOf = (make) => (id) => ({ [NEXT]: make(id) });
 await answers('the last reading', '250 tokens', { journal: journalOf((id) => [size(id, 200), size(id, 250)]) }, true);
 await answers('a half-written last line', '200 tokens', { journal: journalOf((id) => [size(id, 200), '{"type":"projection_delta","payload":{"SECRET']) });
 await answers("another session's reading in it", '200 tokens', { journal: journalOf((id) => [size(id, 200), size('child-x', 999)]) });
-await answers('a compaction', /^unknown \(compacted/, { journal: journalOf((id) => [size(id, 200), compaction]) });
-await answers('the old size after a compaction', /^unknown \(compacted/, { journal: journalOf((id) => [size(id, 200), compaction, size(id, 200)]) });
-await answers('an answer after a compaction', '30 tokens', { journal: journalOf((id) => [size(id, 200), compaction, size(id, 30)]) });
+await answers('a compaction', /^unknown \(the journal gives no size/, { journal: journalOf((id) => [size(id, 200), compacted(id)]) });
+await answers('an answer after a compaction', '30 tokens', { journal: journalOf((id) => [size(id, 200), compacted(id), size(id, 30)]) });
+await answers('a size marked unmeasured', /^unknown \(the journal gives no size/, { journal: journalOf((id) => [size(id, 200),
+  delta({ op: 'replace', state: { session: { id, contextUsage: { totalTokens: 200 }, contextUnmeasured: true } } })]) });
 for (const none of [null, 0, '200']) await answers(`a size of ${JSON.stringify(none)}`, /^unknown \(the journal gives no size/, { journal: journalOf((id) => [size(id, 200), size(id, none)]) });
 await answers('an earlier generation\'s journal alone', /^unknown \(no reading/, { journal: (id) => ({ '0000000000000006': [size(id, 200)], [NEXT]: [] }) });
 await answers('no journal', /^unknown \(no reading/, {});

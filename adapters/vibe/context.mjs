@@ -50,7 +50,8 @@ function leads(sessions) {
 
 /**
  * The context's size by the journal of the current generation: its records give the session's `contextUsage` as it goes.
- * A reading from before a compaction does not count.
+ * A completed compaction leaves an all-zero reading there, in the change that records it, so no size from before it is
+ * the last; one marked `contextUnmeasured` no longer measures the context.
  */
 function measured({ id, folder }) {
   const { generation } = json(join(folder, 'CURRENT'));
@@ -58,7 +59,6 @@ function measured({ id, folder }) {
   const journals = entries(join(folder, 'journal'))
     .filter((name) => /^\d+\.jsonl$/.test(name) && parseInt(name, 10) > Number(generation)).sort();
   let tokens = null;
-  let stale = null; // what was read last before a compaction
   let why = 'no reading in the journal yet';
   for (const name of journals) {
     for (const line of readFileSync(join(folder, 'journal', name), 'utf8').split('\n')) {
@@ -67,18 +67,11 @@ function measured({ id, folder }) {
       try { record = JSON.parse(line); } catch { continue; }
       if (record?.type !== 'projection_delta' || !Array.isArray(record.payload?.delta)) continue;
       for (const change of record.payload.delta) {
-        const entry = change?.entry;
-        if (entry?.type === 'checkpoint' && (entry.checkpointKind ?? entry.checkpoint_kind) === 'compaction') {
-          stale = tokens ?? stale;
-          tokens = null;
-          why = 'compacted, with no answer since';
-        }
         const session = change?.state?.session;
         if (session?.id !== id) continue;
         const size = session.contextUsage?.totalTokens;
-        if (Number.isSafeInteger(size) && size > 0) {
-          if (size !== stale) [tokens, stale] = [size, null];
-        } else {
+        if (!session.contextUnmeasured && Number.isSafeInteger(size) && size > 0) tokens = size;
+        else {
           tokens = null;
           why = 'the journal gives no size now';
         }
