@@ -110,9 +110,22 @@ for (const [who, extra] of [['a subagent', SUB], ['a caller with no parent field
     check((await bash(command, extra)) !== null, `${who} should be refused: ${command}`);
   }
 }
+check((await bash('git archive HEAD', SUB)) === null, 'a subagent may run a literal Git Bash archive read');
+check((await bash('git archive HEAD > out.tar', SUB)) !== null, 'a subagent archive redirection should be refused');
+if (WINDOWS) check((await bash('git archive HEAD', SUB, { shell: '' })) !== null, 'PowerShell should not inherit the archive read exception');
+const rawCRArchiveRefusals = [
+  // Raw CR when evaluated, not printable backslash-r text.
+  'git archive HEAD --\routput=x', 'git archive HEAD --\rformat=zip HEAD', 'git archive HEAD --\rremote=origin HEAD',
+];
+for (const command of rawCRArchiveRefusals) {
+  check((await bash(command, SUB)) !== null, `a subagent raw-CR archive form should be refused: ${JSON.stringify(command)}`);
+}
 
 // Background processes.
 const start = (args, extra) => call('process.start', args, extra);
+for (const command of rawCRArchiveRefusals) {
+  check((await start({ command }, SUB)) !== null, `a background raw-CR archive form should be refused: ${JSON.stringify(command)}`);
+}
 check((await start({ command: 'npm test' })) === null && (await start({ command: 'git push' })) !== null && (await start({ command: 'msedge' })) !== null, 'a background command is judged as any command');
 check((await start({ command: 'rm a', cwd: dirname(outside) })) !== null, "a background command is judged in the folder it is started in");
 check((await start({ command: 'ls', env: { GIT_DIR: 'x' } })) !== null && (await start({ command: 'ls', env: {} })) === null, 'a background command with its own variables is refused');
