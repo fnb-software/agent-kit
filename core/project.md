@@ -37,3 +37,5 @@ Anything more that needs a human, beyond the workflow's list. What counts as doc
 ## Lead
 
 Pull request reports to run at start, after opening a pull request, after it is merged or handed over (scripts that write to GitHub also go in `leadOnlyScripts` in `{{config}}`). Changes that must be queued rather than run side by side, such as those rewriting the same generated file.
+
+For each such report script, record the signature contract: every invocation receives `AGENT_KIT_SESSION_ID` and the complete `AGENT_KIT_SIGNATURE` line. The trusted script must preserve line one and line two and append the supplied signature after a blank line as the final Markdown line. This is an instruction-only contract, not guard enforcement; the lead does not read the script's posts. Migrate each script to read the two values and append the signature itself.

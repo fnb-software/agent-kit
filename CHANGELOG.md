@@ -4,6 +4,14 @@ For a project deciding whether to update: what changes for it and what it has to
 
 To take any update: install `#main` by default, or `#v<version>` for a tagged update when that tag exists; then run `npx --no agent-kit sync`, review the diff and commit what it wrote. A `lead` session started before keeps the old instructions.
 
+## 0.20.0
+
+- **#123:** Every new agent-written GitHub comment and issue/PR description ends, after a blank line, with the signature line ``**Agent:** model `<model-or-unknown>`; effort `<effort-or-unknown>`; session `<session-id-or-unknown>` ``, using actual values or independent `unknown`. Line one and the existing line-two heading/foreign marker stay unchanged. There is no retroactive signing or bulk migration; description edits preserve earlier attribution and append the current editor, while reviewer verdicts and formal review records remain append-only.
+- **#123:** The lead generates a fresh opaque `ak_` ID (22 base64url characters, 128 bits) per process, including `--continue`/`--resume`; compaction keeps it. Standalone briefs carry `Signature session: <id>`, and report invocations receive `AGENT_KIT_SESSION_ID` and `AGENT_KIT_SIGNATURE`. Lost propagation means session `unknown` and a local report. Never use platform session IDs, role records, paths or transcripts, or cursor/outbox state; on Vibe put the assignments in the command string because nonempty `process.start` environment is refused.
+- **#123:** Signatures use actual model/effort metadata only, with independent `unknown` and privacy sanitization to non-private single-line canonical labels. Pins/aliases and absent thinking keys are not proof; deterministic scripts default to `unknown` rather than borrowing the lead's metadata, transcripts are not scraped, and an unknown signature does not prove different-model review.
+- **#123 / report-script action:** migrate each trusted `leadOnlyScripts` script to read `AGENT_KIT_SESSION_ID` and `AGENT_KIT_SIGNATURE` and append the supplied signature itself after a blank line as the final line. This is an instruction-only contract, not technical enforcement; the lead does not read the script's posts. No commit trailers, guard enforcement, config key or `agent-gh.mjs` rewrite was added.
+- **Update:** install `#main` by default, or `#v0.20.0` once tagged; run `npx --no agent-kit sync`, review the diff and commit what it wrote, and start a fresh `lead` session.
+
 ## 0.19.0
 
 - **#92:** the lead-session clean-up deletes more leftover worktree folders. On Windows it also removes unregistered folders holding only subfolders and dangling links/junctions whose missing targets are inside that folder. Links are never followed; a folder with a file or any other link stays. Use `--dry-run` to preview the deletion.

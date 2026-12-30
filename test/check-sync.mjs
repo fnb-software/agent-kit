@@ -281,6 +281,74 @@ check(leadText.includes('The automatic offer above remains tag-based'), 'the lea
 const readmeText = readFileSync(join(KIT, 'README.md'), 'utf8');
 const agentsText = readFileSync(join(KIT, 'AGENTS.md'), 'utf8');
 check(readmeText.includes(`npm install -D ${repository}#main`) && agentsText.includes('`#main` by default for setup and manual updates'), 'README.md and AGENTS.md should consistently authorize #main setup');
+
+// Agent signatures are instructions, not a guard or wrapper enforcement mechanism. Check the exact public format and
+// the propagation, metadata, edit and report-script contracts in both the source and the generated instructions.
+const SIGNATURE_TEMPLATE = '**Agent:** model `<model-or-unknown>`; effort `<effort-or-unknown>`; session `<session-id-or-unknown>`';
+const generatedSignatureId = spawnSync(process.execPath, ['--input-type=module', '-e',
+  "import { randomBytes } from 'node:crypto'; console.log('ak_' + randomBytes(16).toString('base64url'))"],
+  { encoding: 'utf8' });
+check(generatedSignatureId.status === 0 && generatedSignatureId.stderr === ''
+  && /^ak_[A-Za-z0-9_-]{22}$/.test(generatedSignatureId.stdout.trim()),
+  `the signature ID command should print ak_ plus 22 base64url characters: ${generatedSignatureId.stdout}${generatedSignatureId.stderr}`);
+for (const [name, text] of [['workflow', workflow], ['lead', leadText], ['README', readmeText]]) {
+  check(text.includes(SIGNATURE_TEMPLATE), `${name} should contain the exact final signature template`);
+}
+for (const rule of [
+  'Every NEW agent-written GitHub comment',
+  'main session acting as the lead without one',
+  'Each unavailable field is independently `unknown`',
+  'Signature session: <id>',
+  'AGENT_KIT_SESSION_ID',
+  'AGENT_KIT_SIGNATURE',
+  'A subagent never mints a replacement',
+  'use session `unknown` and make a local report',
+  'Profile model/thinking pins and aliases are requests, not proof of effective fallback',
+  'no thinking key does not mean off',
+  'older supported Claude Code versions may lack hook model metadata',
+  'deterministic scripts default model and effort to `unknown`',
+  "rather than inheriting the lead's values",
+  'Do not scrape transcripts',
+  'provider ARNs, account/deployment names, paths, control characters, backticks, HTML and @mentions become `unknown`',
+  'An `unknown` signature is not evidence that different-model review passed',
+  'There is no retroactive signing or bulk migration',
+  "Description edits preserve earlier attribution and append the current editor's signature",
+  'Same-run edits may update only their own line if verified metadata changed',
+  "An unsigned legacy description gets the current editor's signature",
+  'Reviewer verdicts and formal review records are append-only',
+  'Arbitrary project `leadOnlyScripts` are trusted to append the supplied signature themselves',
+  'Migrate scripts to that contract',
+]) check(workflow.includes(rule), `the shared signature rules should say ${JSON.stringify(rule)}`);
+for (const rule of ['Signature session: <id>', 'AGENT_KIT_SESSION_ID', 'AGENT_KIT_SIGNATURE', 'per-command assignments', 'local report',
+  'fresh signature session ID', '--continue', '--resume', 'compaction keeps it', 'unsigned draft', 'verified model or unknown', 'never a profile pin or alias', 'deterministic script']) {
+  check(leadText.includes(rule), `the lead should propagate and preserve signatures: ${rule}`);
+}
+for (const role of ['code-reviewer', 'consistency-reviewer']) {
+  const text = read(fresh, `.claude/agents/${role}.md`);
+  const layout = text.split('```markdown\n<!-- agent -->\n')[1]?.split('\n```')[0] ?? '';
+  const body = `<!-- agent -->\n${layout}`;
+  check(layout.endsWith(SIGNATURE_TEMPLATE) && layout.includes(`\n\n${SIGNATURE_TEMPLATE}`)
+    && body.split('\n')[0] === '<!-- agent -->' && body.split('\n')[1].startsWith('## ')
+    && body.split('\n').at(-1) === SIGNATURE_TEMPLATE,
+  `${role}: the report layout should keep its marker and heading and end with one exact signature`);
+  check(text.includes('append-only') && text.includes('never edit an old one'), `${role}: old verdicts must remain append-only`);
+}
+const implementerText = read(fresh, '.claude/agents/implementer.md');
+check(implementerText.includes(SIGNATURE_TEMPLATE) && implementerText.includes('unsigned draft')
+  && implementerText.includes('A subagent never mints a replacement'), 'the implementer should sign only its findings comment and leave the PR draft unsigned');
+const projectText = read(fresh, projectFile);
+check(projectText.includes('AGENT_KIT_SESSION_ID') && projectText.includes('AGENT_KIT_SIGNATURE')
+  && projectText.includes('trusted script must preserve line one and line two') && projectText.includes('instruction-only contract'),
+  'the project-file template should document the trusted report-script signature contract');
+for (const rule of ['process.start', 'nonempty `env`', 'command` string', 'provider ARNs', 'cursor/outbox state', 'deterministic script that cannot verify',
+  'no retroactive signing or bulk migration', 'Action for projects with such scripts']) {
+  check(readmeText.includes(rule), `README should document the signature limitation or action: ${rule}`);
+}
+const changelogText = readFileSync(join(KIT, 'CHANGELOG.md'), 'utf8');
+for (const rule of [`## ${version}`, 'fresh opaque `ak_` ID', 'no retroactive signing or bulk migration',
+  'actual model/effort metadata only', 'report-script action', 'AGENT_KIT_SESSION_ID', 'AGENT_KIT_SIGNATURE']) {
+  check(changelogText.includes(rule), `CHANGELOG should cover the signature change: ${rule}`);
+}
 check(leadText.includes('`git show origin/<base>:.claude/agent-kit/version.json`'), "the lead should read the project's kit version from the fetched base");
 check((await hook(fresh, 'guard-git.mjs', listTags)).status === 0, "the installed git guard should let the lead's version check run");
 // The notes it shows with an update: read from the same repository at the offered tag, past both guards, as information only.

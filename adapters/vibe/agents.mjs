@@ -55,6 +55,9 @@ Then, **whenever you have nothing left to do but wait** (for an agent, for a lon
 
 When the watch has ended, read what it printed with \`process.output\`, act on it, then start it again with \`<since>\` the last comment time printed and \`<seen>\` the highest issue number printed, each unchanged if none was; if it ended without printing a comment or an issue, start it again with the same ones, after reading why. Keep one watch only: \`process.list\` shows what runs. If background processes are not offered, tell the user that you cannot watch, and ask them to tell you when they have commented.`,
 };
+const VIBE_SIGNATURE = "- **Signature metadata**: profile model and thinking pins, aliases and the selected model are requests, not proof of effective values or fallback; no thinking key does not mean off. Use only verified effective metadata for model and effort, otherwise `unknown`; never read role records, journals or transcripts to obtain it. Older supported Claude Code versions may lack hook model metadata.\n"
+  + "- **Signature environment**: `process.start` with a nonempty `env` is guard-refused. For a report script, put `AGENT_KIT_SESSION_ID=<id> AGENT_KIT_SIGNATURE='<complete signature line>'` directly in the `command` string with normal shell quoting, not in `env`; do not change that guard.\n";
+
 const LEAD = `## In Mistral Vibe
 
 - These instructions come on top of Vibe's own. \`.claude/rules/\` is not loaded: once the guards are checked ("On start") and before its step 1, read in full \`{{workflow}}\` and \`{{project}}\`, and \`AGENTS.md\` if it is not in your context.
@@ -66,7 +69,7 @@ const LEAD = `## In Mistral Vibe
 - **Free set**: its implementer and reviewers run on \`${NANO}\`. Only the implementer has \`thinking = "max"\`; both reviewers have no thinking key. So the exception for Vibe's reviewers in \`{{workflow}}\` applies to every change they review: it needs a human review, never merge one without the user's \`merge\`, and its record says that the reviewers ran on the writer's model. Where the account's plan serves a second model in Vibe, their verdicts do not count as the required review: say so on the pull request, which is then to be reviewed by the paid reviewers or in Claude Code.
 - **Paid set**: \`implementer-paid\` runs on \`${NANO}\` with \`thinking = "max"\`, \`code-reviewer-paid\` runs on \`${FLASH}\` with \`thinking = "max"\`, and \`consistency-reviewer-paid\` runs on \`${FLASH}\` with no thinking key. The exception is not theirs, and "When a human must review" applies as written. A paid reviewer's verdict does not count for a change that a session on \`${FLASH}\` wrote any of, and that change is then reviewed in Claude Code instead: name in each brief the model that wrote the change. The plan's record does not prove that a model is served: if a paid agent cannot be spawned or fails on its first turn, say why and take the free set, with its rules and warning.
 - **Thinking levels**: Vibe 3.2.9 validates a requested level against the model's offered \`thinking_levels\`; an unavailable level produces a warning and the model's own level applies. Higher thinking may increase latency and token cost. No live run has established that \`max\` is offered by \`${NANO}\` or \`${FLASH}\`, or how these pins behave.
-`;
+${VIBE_SIGNATURE}`;
 
 const IMPLEMENTER = `## In Mistral Vibe
 

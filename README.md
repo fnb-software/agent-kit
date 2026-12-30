@@ -1,6 +1,6 @@
 # agent-kit
 
-A shared agent workflow for projects, installed from git and synced into each one. Version 0.19.0 holds the four agent roles (`lead`, `implementer`, `code-reviewer`, `consistency-reviewer`), the rules they follow, the guard hooks, the GitHub App wrapper and a clean-up of leftover branches and folders, for Claude Code. A project may also run the workflow with [Mistral Vibe](#mistral-vibe).
+A shared agent workflow for projects, installed from git and synced into each one. Version 0.20.0 holds the four agent roles (`lead`, `implementer`, `code-reviewer`, `consistency-reviewer`), the rules they follow, the guard hooks, the GitHub App wrapper and a clean-up of leftover branches and folders, for Claude Code. A project may also run the workflow with [Mistral Vibe](#mistral-vibe).
 
 A change goes: the `lead` creates a branch and has `implementer` make it, opens the pull request, has one or two reviewers judge it, then merges it or leaves it for you. Run it with `claude --agent lead`. It needs `gh`, signed in to a GitHub repository.
 
@@ -111,6 +111,40 @@ A rules or agent file without the kit's `agent-kit: managed` comment where the k
 Claude Code loads `.claude/rules/*.md` in every session and in the kit's agents (its built-in Explore and Plan agents do not get them, only the hooks), beside `AGENTS.md` or `CLAUDE.md`, so nothing has to be added to those. A rules section of theirs that repeats the workflow can be removed.
 
 The roles and rules are the same in every project. What differs goes in the project file, under the headings `sync` creates it with: the product, commands and checks, the full check, what a change must bring with it, what each reviewer looks for, what more needs a human, and the lead's pull request reports. It can add to the shared rules, not loosen them. One thing they leave to it: the full check may be a CI run, which the `lead` then reads instead of running the command itself. Only where the project file says so, naming the workflow and every job that has to pass, and only a run on the very commit the lead would have checked counts: a failed, missing or pending one does not. A job that failed, timed out or was cancelled, or was skipped because a job it `needs` did, goes back to the implementer, and a pending one is waited for. With no result to wait for (no run on that commit, or a job skipped for another reason or absent), and for a pull request that changes the workflow or what it takes its steps from in the repository, the `lead` runs the command itself. A later version may ask for a new heading: on an update, the `lead` tells you which ones your project file lacks (by hand, compare with `core/project.md` in the installed package).
+
+## Agent signatures on GitHub
+
+Every NEW agent-written GitHub comment and issue or pull request description gets a visible final signature line. Put it after a blank line as the final Markdown line, exactly:
+
+```markdown
+**Agent:** model `<model-or-unknown>`; effort `<effort-or-unknown>`; session `<session-id-or-unknown>`
+```
+
+Replace each placeholder with its verified value or `unknown`, retaining the backticks, punctuation and capitalization. Line one remains `<!-- agent -->`; line two remains the existing heading, or `<!-- agent-kit: filed from another project -->` for an issue filed from another project. A new item has one current signature; do not add a second one.
+
+`model` is the effective model, `effort` the Mistral Vibe thinking level or Claude Code effort setting, and `session` the opaque signature session ID. Each unavailable field is independently `unknown`; one missing value does not make the others unknown.
+
+### Signature session and propagation
+
+The lead, or the main session acting as the lead without one, generates a fresh ID for every lead process, including `--continue` and `--resume`; compaction within one process keeps it. Generate it with:
+
+```sh
+node --input-type=module -e "import { randomBytes } from 'node:crypto'; console.log('ak_' + randomBytes(16).toString('base64url'))"
+```
+
+The result is `ak_` plus 22 base64url characters (`^ak_[A-Za-z0-9_-]{22}$`, 128 bits). It is opaque: never substitute or publish a platform session ID, role record, path or transcript for a signature, and do not coordinate with or store the ID in cursor/outbox state.
+
+Propagate it in every standalone subagent brief as `Signature session: <id>`. On every report-script invocation supply `AGENT_KIT_SESSION_ID=<id>` and `AGENT_KIT_SIGNATURE='<complete final signature line>'`. Put these per-command assignments in the command string, not in a background-process environment option, and quote the complete signature line safely for the shell. In Vibe, `process.start` with a nonempty `env` is guard-refused; use the assignments in its `command` string instead, without changing the guard. A subagent never mints a replacement: if propagation is lost, use session `unknown` and make a local report. Internal generation, propagation, compaction and resume chatter stays local unless directly relevant to the item.
+
+### Actual metadata, privacy and edits
+
+Use actual metadata only. Profile model/thinking pins and aliases are requests, not proof of effective fallback; no thinking key does not mean off; older supported Claude Code versions may lack hook model metadata; deterministic scripts default model and effort to `unknown`. A deterministic script that cannot verify its own effective metadata uses `unknown` for model and effort rather than inheriting the lead's values. Do not scrape transcripts. Sanitize model and effort to non-private, single-line canonical labels: provider ARNs, account/deployment names, paths, control characters, backticks, HTML and @mentions become `unknown`. An invalid session value is `unknown` too. An `unknown` signature is not evidence that different-model review passed; the human-on-doubt review rules still apply.
+
+There is no retroactive signing or bulk migration. Description edits preserve earlier attribution and append the current editor's signature. Same-run edits may update only their own line if verified metadata changed; a different run appends. An unsigned legacy description gets the current editor's signature, not false historical attribution. Reviewer verdicts and formal review records are append-only: never edit old ones to add signatures. An implementer's proposed PR description is an unsigned draft for the lead, which appends its own signature when posting.
+
+### Trusted report scripts
+
+Arbitrary project `leadOnlyScripts` are trusted to append the supplied signature themselves. Each script must read `AGENT_KIT_SESSION_ID` and `AGENT_KIT_SIGNATURE`, preserve line one and line two, and append `AGENT_KIT_SIGNATURE` after a blank line as the final Markdown line. **Action for projects with such scripts:** migrate them to that contract. This is an instruction-only limitation, not technical enforcement; the kit does not add commit trailers, guard enforcement, a config key, an `agent-gh.mjs` rewrite or another enforcement mechanism. The lead continues not reading what these scripts post.
 
 ## `.claude/agent-kit.json`
 

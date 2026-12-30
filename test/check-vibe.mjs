@@ -96,6 +96,32 @@ const call = async (tool, args, extra, { dir = project, shell = '5.2.0(1)-releas
   return null;
 };
 const bash = (command, extra, how) => call('file_system.bash', { command }, extra, how);
+const SIGNATURE_ID = 'ak_abcdefghijklmnopqrstuv';
+const SIGNATURE = '**Agent:** model `unknown`; effort `unknown`; session `' + SIGNATURE_ID + '`';
+const SIGNATURE_TEMPLATE = '**Agent:** model `<model-or-unknown>`; effort `<effort-or-unknown>`; session `<session-id-or-unknown>`';
+const signedComment = `node .claude/agent-gh.mjs gh pr comment 1 --body-file - <<'REPORT'
+<!-- agent -->
+## Review
+
+A finding.
+
+${SIGNATURE}
+REPORT`;
+const signedPrCreate = `node .claude/agent-gh.mjs gh pr create --base main --head one --title x --body-file - <<'PR'
+<!-- agent -->
+## Signatures
+
+Details.
+
+${SIGNATURE}
+PR`;
+const signedClose = `node .claude/agent-gh.mjs gh issue close 3 --comment "$(cat <<'ISSUE'
+<!-- agent -->
+Done.
+
+${SIGNATURE}
+ISSUE
+)"`;
 const SUB = { parent_session_id: 'parent' };
 const outside = WINDOWS ? 'C:/agent-kit-outside/a' : '/agent-kit-outside/a';
 
@@ -129,6 +155,10 @@ for (const command of rawCRArchiveRefusals) {
 check((await start({ command: 'npm test' })) === null && (await start({ command: 'git push' })) !== null && (await start({ command: 'msedge' })) !== null, 'a background command is judged as any command');
 check((await start({ command: 'rm a', cwd: dirname(outside) })) !== null, "a background command is judged in the folder it is started in");
 check((await start({ command: 'ls', env: { GIT_DIR: 'x' } })) !== null && (await start({ command: 'ls', env: {} })) === null, 'a background command with its own variables is refused');
+check((await start({ command: 'node .claude/agent-gh.mjs whoami', env: { AGENT_KIT_SESSION_ID: SIGNATURE_ID, AGENT_KIT_SIGNATURE: SIGNATURE } })) !== null,
+  'signature variables must not loosen the nonempty process.start environment refusal');
+check((await bash(`AGENT_KIT_SESSION_ID=${SIGNATURE_ID} AGENT_KIT_SIGNATURE='${SIGNATURE}' node .claude/agent-gh.mjs whoami`)) === null,
+  'signature variables should work as per-command assignments in the command string');
 check((await call('process.write', { process_id: 'p', text: 'git push\n' })) !== null, 'typing into a process is refused');
 check((await call('process.write', { process_id: 'p', text: 'git push\n' }, SUB)) !== null, 'typing into a process is refused to a subagent too');
 for (const tool of ['process.output', 'process.list', 'process.stop']) {
@@ -252,6 +282,7 @@ check((await sh(impl, commit))?.includes('unknown') && (await writes(impl, join(
 await turn('child-i', 'implementer', 'lead');
 check((await sh(impl, commit)) === null, `an implementer may commit in its worktree: ${(await sh(impl, commit))}`);
 check((await sh(impl, comment)) === null, 'an implementer may comment');
+check((await sh(impl, signedComment)) === null, 'an implementer may post a signed comment through the quoted heredoc');
 check((await sh(impl, 'node .claude/agent-gh.mjs gh pr merge 1')) !== null && (await sh(impl, 'git push origin main')) !== null, 'an implementer may not merge or push to the base');
 check((await sh(impl, 'node .claude/agent-gh.mjs git commit -m x'))?.includes('main checkout'), 'an implementer may not commit in the main tree');
 for (const tool of ['file_system.write_file', 'file_system.edit']) {
@@ -277,6 +308,7 @@ for (const role of ['code-reviewer', 'consistency-reviewer']) {
   await turn(id, role, 'lead');
   const who = here(id, 'lead');
   check((await sh(who, comment)) === null, `${role} may comment: ${(await sh(who, comment))}`);
+  check((await sh(who, signedComment)) === null, `${role} may post a signed comment: ${(await sh(who, signedComment))}`);
   check((await sh(who, commit))?.includes(role) && (await sh(who, 'git add a')) !== null && (await sh(who, 'git diff')) === null, `${role} only reads with git`);
   for (const tool of ['file_system.write_file', 'file_system.edit']) {
     check((await writes(who, join(inner, 'a.txt'), tool))?.includes('writes no file') && (await writes(who, join(tmpdir(), 'x'), tool)) !== null, `${role}: the guard should refuse its ${tool}`);
@@ -295,6 +327,7 @@ for (const role of ['code-reviewer', 'consistency-reviewer']) {
   await turn(id, `${role}-paid`, 'lead');
   const who = here(id, 'lead');
   check((await sh(who, comment)) === null, `${role}-paid may comment: ${(await sh(who, comment))}`);
+  check((await sh(who, signedComment)) === null, `${role}-paid may post a signed comment: ${(await sh(who, signedComment))}`);
   for (const command of [commit, 'git add a', 'git switch -c x', 'node .claude/agent-gh.mjs git push origin x', 'node .claude/agent-gh.mjs gh pr merge 1']) {
     check((await sh(who, command))?.includes(`subagent ${role}:`), `${role}-paid should be refused as ${role}: ${command} ${await sh(who, command)}`);
   }
@@ -343,7 +376,7 @@ for (const tool of ['file_system.write_file', 'file_system.edit']) {
   const said = await writes(explorer, join(inner, 'a.txt'), tool);
   check(said?.includes('subagent explore'), `explore must not use ${tool}: ${said}`);
 }
-for (const command of [commit, 'git add a', 'git push origin main', 'gh pr create --base main', 'gh issue comment 1 --body x', 'gh pr comment 1 --body x', comment]) {
+for (const command of [commit, 'git add a', 'git push origin main', 'gh pr create --base main', 'gh issue comment 1 --body x', 'gh pr comment 1 --body x', comment, signedComment]) {
   const said = await sh(explorer, command);
   check(said?.includes('subagent explore'), `explore must not write with ${command}: ${said}`);
 }
@@ -480,7 +513,7 @@ check((await spawns(here('lead', null), undefined)) === null, 'another main sess
 const loop = ['git worktree add .claude/worktrees/three -b three', 'node .claude/agent-kit/adapters/vibe/watch.mjs o/r 1970-01-01T00:00:00Z 0',
   'node .claude/agent-kit/adapters/vibe/worktree-files.mjs .claude/worktrees/three',
   'node .claude/agent-kit/adapters/vibe/plan.mjs', 'node .claude/agent-kit/adapters/vibe/context.mjs',
-  'git fetch', `${gh} gh pr merge 1 --squash`, `${gh} git commit -m x`, 'node .claude/agent-cleanup.mjs'];
+  'git fetch', `${gh} gh pr merge 1 --squash`, `${gh} git commit -m x`, 'node .claude/agent-cleanup.mjs', signedPrCreate, signedClose];
 for (const command of loop) check((await sh(chief, command)) === null, `the lead's command should run: ${command} ${await sh(chief, command)}`);
 check((await as(chief, 'process.start', { command: loop[1] })) === null, 'the lead may start the watch');
 // What its instructions try first, to see that the guards run.
@@ -683,6 +716,7 @@ for (const name of SET) {
   // The same role text as Claude Code's agent.
   const shared = read(project, `.claude/agents/${role}.md`).split('-->\n\n')[1];
   check(instructions?.startsWith(shared), `${name}: the role text should be Claude Code's`);
+  check(instructions?.includes(SIGNATURE_TEMPLATE), `${name}: the shared signature format should survive Vibe composition`);
 }
 const exploreText = read(project, '.vibe/agents/explore.toml');
 check(exploreText.startsWith('# agent-kit: managed.') && exploreText.includes('\nagent_type = "subagent"\n') && /\ndescription = ".+"\n/.test(exploreText), 'explore: a marked, kit-managed subagent with a description');
@@ -690,6 +724,9 @@ check(exploreText.includes('\nenabled_tools = ["bash","git_bash","powershell","r
 check(!exploreText.includes('"grep"'), 'explore: no separate grep tool key');
 const [, exploreInstructions] = /\ninstructions = '''\n([\s\S]*)'''\n$/.exec(exploreText) ?? [];
 check(exploreInstructions && !exploreInstructions.includes("'''") && !/\{\{|\r/.test(exploreText), 'explore: instructions, with no placeholder or CR left');
+check(exploreInstructions?.includes('Signature session: <id>') && exploreInstructions.includes('never mint a replacement')
+  && exploreInstructions.includes('session `unknown`') && exploreInstructions.includes('report that locally'),
+  'explore should receive the propagation and lost-ID rule without gaining a write role');
 for (const needed of ['replaces Vibe\'s built-in no-shell', 'enabled_tools = ["bash","git_bash","powershell","read_file","skill"]', 'active `git_bash` or `powershell` variant', 'skill.read',
   'no separate `grep` tool', 'shell `grep` or `rg`', '`write_file` and `edit`', 'not a commenter', 'every git or gh write they recognize',
   'process.start', 'process.write', 'always refuse `process.write`', 'not a hard read-only sandbox', 'shell writes not understood by the guards remain possible inside the project', 'human review is required']) {
@@ -737,6 +774,10 @@ check(led?.split('git commit --dry-run').length === 2 && led.includes('ask_user_
 // The same text as Claude Code's lead where no tool words it for itself.
 const theirLead = read(project, '.claude/agents/lead.md');
 const readmeText = readFileSync(fileURLToPath(new URL('../README.md', import.meta.url)), 'utf8');
+check(led?.includes(SIGNATURE_TEMPLATE) && theirLead.includes(SIGNATURE_TEMPLATE),
+  'the Claude and Vibe leads should share the exact signature format');
+check(led?.includes('process.start') && led.includes('nonempty `env`') && led.includes('command` string'),
+  'the Vibe lead should document command-string signature assignments without loosening the environment guard');
 for (const needed of ['enabled_tools = ["bash","git_bash","powershell","read_file","skill"]', 'skill.read', 'no separate `grep` tool', 'shell `grep` or `rg`',
   'process.write', 'every git or gh write they recognize', 'the older built-in `explore` started without shell']) {
   check(readmeText.includes(needed), `README should document the explore capability: ${needed}`);

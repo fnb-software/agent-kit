@@ -258,7 +258,10 @@ const fileIssue = (args, { input = '', dir = appDir, extra = {} } = {}) => {
   return { ...done, seen: existsSync(seen) ? readFileSync(seen, 'utf8').trim().split('\n').map((l) => JSON.parse(l)) : [] };
 };
 const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
-const filed = fileIssue(['someone/other', '--title', 'A problem', '--body-file', '-'], { input: '<!-- agent -->\nThe details.\n' });
+const SIGNATURE_ID = 'ak_abcdefghijklmnopqrstuv';
+const SIGNATURE = '**Agent:** model `unknown`; effort `unknown`; session `' + SIGNATURE_ID + '`';
+const signedBody = ['<!-- agent -->', '## A problem', '', 'The details.', '', SIGNATURE].join('\n');
+const filed = fileIssue(['someone/other', '--title', 'A problem', '--body-file', '-'], { input: signedBody });
 const [installation, token, label, issue] = filed.seen;
 check(filed.status === 0 && filed.stdout.trim() === 'https://github.com/someone/other/issues/5' && filed.stderr === '', `file-issue should print the issue's address: ${filed.status} ${filed.stdout}${filed.stderr}`);
 check(installation?.api === 'https://api.github.com/repos/someone/other/installation', `file-issue should ask for the app's installation there: ${installation?.api}`);
@@ -266,8 +269,12 @@ check(JSON.stringify(token?.body) === '{"repositories":["other"],"permissions":{
 check(label?.gh === 'repos/someone/other/labels' && label.body.name === 'from-another-project' && label.token === 'target-token', `the label should be created there: ${JSON.stringify(label)}`);
 check(issue?.gh === 'repos/someone/other/issues' && issue.token === 'target-token' && issue.body.title === 'A problem' && JSON.stringify(issue.body.labels) === '["from-another-project"]', `the issue should be filed with the label: ${JSON.stringify(issue)}`);
 const text = issue?.body.body ?? '';
-check(text.startsWith('<!-- agent -->\n<!-- agent-kit: filed from another project -->\n') && text.includes('- From: owner/repo\n') && text.includes(`- agent-kit: ${version}\n`)
-  && text.endsWith('\nThe details.\n') && text.split('<!-- agent -->').length === 2, `the issue should say where it comes from: ${text}`);
+const lines = text.split('\n');
+check(lines[0] === '<!-- agent -->' && lines[1] === '<!-- agent-kit: filed from another project -->'
+  && text.includes('\n## A problem\n') && text.includes('- From: owner/repo\n') && text.includes(`- agent-kit: ${version}\n`)
+  && lines.at(-1) === SIGNATURE && text.endsWith(SIGNATURE) && text.match(/\*\*Agent:\*\*/g)?.length === 1
+  && text.split(SIGNATURE).length === 2 && text.split('<!-- agent -->').length === 2,
+  `the signed issue should preserve both markers and end with exactly one signature: ${text}`);
 check(!existsSync(join(appDir, 'cache.json')) && !`${filed.stdout}${filed.stderr}`.includes('target-token'), 'the token for another repository should be neither kept nor printed');
 const asUser = fileIssue(['someone/other', '--title', 't', '--body', 'b'], { dir: join(root, 'no-app'), extra: { NO_LABEL: '1' } });
 check(asUser.status === 0 && asUser.stderr.includes("user's own account") && asUser.stderr.includes('did not give it the label') && asUser.seen.length === 2 && asUser.seen[0].token === null,

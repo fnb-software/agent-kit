@@ -33,6 +33,33 @@ writeFileSync(join(tree, 'bad.md'), 'merge\n');
 const AS_APP = 'node .claude/agent-gh.mjs';
 const COMMENT = "gh pr comment 7 --body-file - <<'REVIEW'\n<!-- agent -->\n## code-reviewer\nRun `git push` then \"gh pr merge\"\nREVIEW";
 const REVIEW = `${AS_APP} ${COMMENT}`;
+const SIGNATURE_ID = 'ak_abcdefghijklmnopqrstuv';
+const SIGNATURE = '**Agent:** model `unknown`; effort `unknown`; session `' + SIGNATURE_ID + '`';
+const SIGNED_COMMENT = `gh pr comment 7 --body-file - <<'REVIEW'
+<!-- agent -->
+## code-reviewer
+
+A finding.
+
+${SIGNATURE}
+REVIEW`;
+const SIGNED_REVIEW = `${AS_APP} ${SIGNED_COMMENT}`;
+const SIGNED_WITHOUT_MARKER = `${AS_APP} gh pr comment 7 --body-file - <<'REVIEW'\n${SIGNATURE}\nREVIEW`;
+const SIGNED_PR_CREATE = `${AS_APP} gh pr create --base master --head fix-scrum --title x --body-file - <<'PR'
+<!-- agent -->
+## Add signatures
+
+Details.
+
+${SIGNATURE}
+PR`;
+const SIGNED_CLOSE = `${AS_APP} gh issue close 3 --comment "$(cat <<'ISSUE'
+<!-- agent -->
+Done.
+
+${SIGNATURE}
+ISSUE
+)"`;
 const cases = [];
 const add = (allowed, agent, commands, extra = {}) => { for (const command of commands) cases.push({ allowed, agent, command, ...extra }); };
 const branchValueReads = ['git branch --format HEAD', 'git branch --format -avv', 'git branch --format -avd', 'git branch --format=-l',
@@ -130,7 +157,7 @@ add(true, null, ['node .claude/agent-cleanup.mjs'], { cwd: main });
 add(false, 'Explore', [REVIEW, 'git add -A', 'git commit -m x', 'git push -u origin fix-scrum']);
 add(false, 'general-purpose', [REVIEW, 'git commit -m x']);
 for (const agent of ['code-reviewer', 'consistency-reviewer', 'implementer']) {
-  add(true, agent, [REVIEW, `${AS_APP} gh pr comment 7 --body "<!-- agent -->\nfine"`, `${AS_APP} gh pr comment 7 --body-file good.md`, `cd "${slashed(tree)}" && node "${slashed(WRAPPER)}" ${COMMENT}`]);
+  add(true, agent, [REVIEW, SIGNED_REVIEW, `${AS_APP} gh pr comment 7 --body "<!-- agent -->\nfine"`, `${AS_APP} gh pr comment 7 --body-file good.md`, `cd "${slashed(tree)}" && node "${slashed(WRAPPER)}" ${COMMENT}`]);
   add(false, agent, [`${AS_APP} gh pr comment 7 --body merge`, `${AS_APP} gh pr comment 7 --body-file - <<'X'\nmerge\nX`, `${AS_APP} gh pr comment 7 --body-file bad.md`, `${AS_APP} gh pr comment 7 --body-file none.md`,
     `echo merge | ${AS_APP} gh pr comment 7 --body-file -`, `${AS_APP} gh pr comment 7 --edit-last --body "<!-- agent -->"`, `${AS_APP} gh pr comment 7 -R o/r --body "<!-- agent -->"`, `${AS_APP} gh pr comment 7`, `${REVIEW}\ngh pr merge 7`]);
 }
@@ -168,12 +195,12 @@ add(false, 'implementer', ['git commit -m x', "git commit -F - <<'M'\nFix\nM", '
 add(false, 'implementer', ['git commit -m x', '& git push -u origin fix-scrum'], { tool: 'PowerShell' });
 add(false, 'implementer', [`cd "${slashed(tree)}" && git commit -m x`]);
 for (const agent of ['code-reviewer', 'consistency-reviewer', 'implementer']) {
-  add(false, agent, [COMMENT, 'gh pr comment 7 --body "<!-- agent -->\nfine"', 'gh pr comment 7 --body-file good.md', `${AS_APP} gh pr view 7 && ${COMMENT}`]);
+  add(false, agent, [COMMENT, SIGNED_WITHOUT_MARKER, 'gh pr comment 7 --body "<!-- agent -->\nfine"', 'gh pr comment 7 --body-file good.md', `${AS_APP} gh pr view 7 && ${COMMENT}`]);
 }
 
 // The same judgement through the wrapper that acts as the GitHub App, however it is called.
 for (const agent of ['code-reviewer', 'consistency-reviewer', 'implementer']) {
-  add(true, agent, [REVIEW, `${AS_APP} gh pr view 7`, `${AS_APP} whoami`, `cd "${slashed(tree)}" && node "${slashed(WRAPPER)}" gh pr comment 7 --body-file good.md`]);
+  add(true, agent, [REVIEW, SIGNED_REVIEW, `${AS_APP} gh pr view 7`, `${AS_APP} whoami`, `cd "${slashed(tree)}" && node "${slashed(WRAPPER)}" gh pr comment 7 --body-file good.md`]);
   add(false, agent, [`${AS_APP} gh pr comment 7 --body merge`, `${AS_APP} gh pr comment 7 --body-file bad.md`, `${AS_APP} gh pr merge 7 --squash`, `${AS_APP} gh pr create --base master`,
     `${AS_APP} gh pr edit 7 --add-label x`, `${AS_APP} gh label create x`, `${AS_APP} gh api -X DELETE repos/o/r/git/refs/heads/x`, `${AS_APP} git push origin master`,
     `${AS_APP} git push -f origin fix-scrum`, `${AS_APP} git reset --hard`, `${AS_APP} "$PROGRAM" pr merge 7`, `${AS_APP} bash -c "gh pr merge 7"`, `${REVIEW}\n${AS_APP} gh pr merge 7`,
@@ -213,6 +240,9 @@ for (const agent of [null, 'lead']) {
   main_(false, ['git commit -m x', '& git push origin fix-scrum', 'gh pr merge 7', 'powershell -Command "git push"'], { tool: 'PowerShell' });
   main_(true, [`${AS_APP} git commit -m @'\nFix\n'@`, 'git fetch; if ($?) { git pull --ff-only }'], { tool: 'PowerShell' });
 }
+
+// Signed PR descriptions and issue-close comments still go through the existing wrapper and quoted-command reader.
+add(true, null, [SIGNED_PR_CREATE, SIGNED_CLOSE], { cwd: main });
 
 // `$'...'`, where `\'` does not close the string: read as bash reads it, for the main session and subagents alike.
 const CLOSE = "gh issue close 3 --comment $'<!-- agent -->\\nIt\\'s done.'";

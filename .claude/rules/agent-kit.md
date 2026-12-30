@@ -21,6 +21,29 @@ The project's own part is its instructions (`AGENTS.md`, or what stands for it) 
 - Each reviewer posts its full report as its own comment on the pull request, a new one for each verdict, and those comments are never edited or deleted. Findings and what was done about them are recorded on the pull request, as are things not verified or not addressed, and why.
 - When several agents work at once, each has its own git worktree.
 
+## Agent signatures
+
+Every NEW agent-written GitHub comment and issue or pull request description gets a visible final signature line. Put it after a blank line as the final Markdown line, in exactly this form:
+
+```markdown
+**Agent:** model `<model-or-unknown>`; effort `<effort-or-unknown>`; session `<session-id-or-unknown>`
+```
+
+Replace each placeholder with its verified value or `unknown`, retaining the backticks, punctuation and capitalization. Keep line one `<!-- agent -->` and line two unchanged: the existing heading, or `<!-- agent-kit: filed from another project -->` on an issue filed from another project. Do not move or replace either line.
+
+- `model` is the effective model, `effort` the Mistral Vibe thinking level or Claude Code effort setting, and `session` the opaque signature session ID. Each unavailable field is independently `unknown`; do not let one unknown field make the others unknown.
+- The lead, or the main session acting as the lead without one, generates a fresh ID for every lead process, including `--continue` and `--resume`; compaction within one process keeps it. Generate it with:
+  ```bash
+  node --input-type=module -e "import { randomBytes } from 'node:crypto'; console.log('ak_' + randomBytes(16).toString('base64url'))"
+  ```
+  It is `ak_` plus 22 base64url characters (`^ak_[A-Za-z0-9_-]{22}$`, 128 bits). Use this opaque ID only for the signature: never substitute or publish a platform session ID, role record, path or transcript, and do not coordinate with or store it in cursor/outbox state.
+- Propagate it in every standalone subagent brief as `Signature session: <id>`, and to each report-script invocation as `AGENT_KIT_SESSION_ID=<id>` and `AGENT_KIT_SIGNATURE='<complete final signature line>'`. Put per-command assignments in the command string, not in a background-process environment option, and quote the complete signature line safely for the shell. A subagent never mints a replacement; if propagation is lost, use session `unknown` and make a local report.
+- Use actual metadata only. Profile model/thinking pins and aliases are requests, not proof of effective fallback; no thinking key does not mean off; older supported Claude Code versions may lack hook model metadata; deterministic scripts default model and effort to `unknown`. A deterministic script that cannot verify its own effective metadata uses `unknown` for model and effort rather than inheriting the lead's values. Do not scrape transcripts. Sanitize model and effort to non-private, single-line canonical labels: provider ARNs, account/deployment names, paths, control characters, backticks, HTML and @mentions become `unknown`. An invalid session value is `unknown` too.
+- An `unknown` signature is not evidence that different-model review passed; keep the human-on-doubt review rules.
+- There is no retroactive signing or bulk migration. Description edits preserve earlier attribution and append the current editor's signature. Same-run edits may update only their own line if verified metadata changed; a different run appends. An unsigned legacy description gets the current editor's signature, not false historical attribution. Reviewer verdicts and formal review records are append-only: never edit old ones to add signatures.
+- Arbitrary project `leadOnlyScripts` are trusted to append the supplied signature themselves. The lead continues not reading their posts. This is an instruction-only contract, not technical enforcement; each script must read the two environment values and append `AGENT_KIT_SIGNATURE` after a blank line as the final line. Migrate scripts to that contract; the kit does not enforce it.
+- Keep internal generation, propagation, compaction and resume chatter local unless it is directly relevant to the item. This change adds no commit trailers, guard enforcement, config key, `agent-gh.mjs` rewrite or other technical enforcement.
+
 ## Only this project
 
 Agents work in their own project only: the repository the session was started in, with its worktrees, temporary folders, and what Claude Code itself keeps about this project (such as its memory) and its plans. This holds for every session, the main one and the `lead` included.
