@@ -4,6 +4,14 @@ For a project deciding whether to update: what changes for it and what it has to
 
 To take any update: install `#main` by default, or `#v<version>` for a tagged update when that tag exists; then run `npx --no agent-kit sync`, review the diff and commit what it wrote. A `lead` session started before keeps the old instructions.
 
+## 0.19.0
+
+- **#92:** the lead-session clean-up deletes more leftover worktree folders. On Windows it also removes unregistered folders holding only subfolders and dangling links/junctions whose missing targets are inside that folder. Links are never followed; a folder with a file or any other link stays. Use `--dry-run` to preview the deletion.
+- **#115:** the lead checks recorded context tokens on resume and before each new task or side-by-side loop: below 200,000 it continues; from 200,000 it asks before each new task and waits for your yes; from 300,000 it starts nothing new and hands over. With no number, it asks when the next task would take the count past 6 slots. Read-only Claude Code/Vibe `context.mjs` scripts read session transcripts/journals and print only a token count or `unknown`, writing nothing. Slots are taken when a task starts and kept afterward; each new session starts its slot count at zero, plus the started tasks it takes over that are neither merged nor closed. Only a compaction you explicitly request resets the count.
+- **#4 / PR #119:** `sync` preflights five Claude entry-point paths before writing. Normal sync names every unmarked project-owned collision, exits 1 and writes nothing; deliberate `--overwrite` replaces and names them. Empty target arguments are rejected; managed BOM/CRLF files update normally. Projects with a collision must move, rename or delete their own file, or deliberately rerun with `--overwrite`.
+- **#19 / PR #126:** **Rules loosened narrowly:** subagents may run one sole direct, literal Git Bash `git archive` read of a local repository, writing built-in tar to stdout. The whitelist covers literal revisions, default/explicit tar format, list mode, one literal `-C <dir>`, and plain literal post-`--` pathspecs. Main-session behavior is unchanged; PowerShell, wrappers/nested shells, assignments, pipelines/chains/redirection, dynamic forms, output/remote/exec options, non-tar formats and raw carriage returns remain refused.
+- **Update:** install `#main` by default, or `#v0.19.0` once tagged; run `npx --no agent-kit sync`, review and commit the diff, and start a fresh `lead` session (an existing lead keeps old instructions).
+
 ## 0.18.0
 
 - With Vibe: `sync` replaces the built-in no-shell `explore` profile with a kit-managed read-only shell/`git`/`gh` research profile; skill reads remain available and `write_file`/`edit` stay disabled. This deliberately loosens the no-shell restriction, but is not a sandbox: shell writes the guards do not recognize remain possible. Live verification remains queued in #89.
