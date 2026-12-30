@@ -291,6 +291,46 @@ const generatedSignatureId = spawnSync(process.execPath, ['--input-type=module',
 check(generatedSignatureId.status === 0 && generatedSignatureId.stderr === ''
   && /^ak_[A-Za-z0-9_-]{22}$/.test(generatedSignatureId.stdout.trim()),
   `the signature ID command should print ak_ plus 22 base64url characters: ${generatedSignatureId.stdout}${generatedSignatureId.stderr}`);
+const SIGNATURE_ID = 'ak_abcdefghijklmnopqrstuv';
+const signatureLine = (model = 'unknown', effort = 'unknown', session = 'unknown') =>
+  '**Agent:** model `' + model + '`; effort `' + effort + '`; session `' + session + '`';
+// Executable reference for the lead-constructed report-script contract. Only the propagated session and the
+// script's own fields are inputs; the lead's different model/effort must never leak into the result.
+const scriptSignature = ({ lead, script }) => signatureLine(script.model, script.effort,
+  typeof lead.session === 'string' && /^ak_[A-Za-z0-9_-]{22}$/.test(lead.session) ? lead.session : 'unknown');
+const reportScript = join(root, 'report-script.cjs');
+writeFileSync(reportScript, `const fs = require('node:fs');
+const body = fs.readFileSync(0, 'utf8');
+process.stdout.write(body + String.fromCharCode(10, 10) + process.env.AGENT_KIT_SIGNATURE);
+`);
+const runReportContract = ({ lead, script }) => {
+  const signature = scriptSignature({ lead, script });
+  const done = spawnSync(process.execPath, [reportScript], {
+    input: '<!-- agent -->\n## Report\n\nBody', encoding: 'utf8',
+    env: { ...process.env, AGENT_KIT_SESSION_ID: lead.session ?? 'unknown', AGENT_KIT_SIGNATURE: signature },
+  });
+  return { signature, done };
+};
+const contractLead = { session: SIGNATURE_ID, model: 'lead-model', effort: 'lead-effort' };
+const partial = runReportContract({ lead: contractLead, script: { model: 'script-model' } });
+check(partial.done.status === 0 && partial.done.stdout.split('\n').at(-1) === signatureLine('script-model', 'unknown', SIGNATURE_ID)
+  && !partial.done.stdout.includes('lead-model') && !partial.done.stdout.includes('lead-effort'),
+  `partial script metadata should stay independently actual-or-unknown: ${partial.done.stdout}${partial.done.stderr}`);
+const differentLead = runReportContract({ lead: contractLead, script: { effort: 'script-effort' } });
+check(differentLead.done.status === 0 && differentLead.done.stdout.split('\n').at(-1) === signatureLine('unknown', 'script-effort', SIGNATURE_ID)
+  && !differentLead.done.stdout.includes('lead-model') && !differentLead.done.stdout.includes('lead-effort'),
+  `different lead metadata must not be inherited by a script signature: ${differentLead.done.stdout}${differentLead.done.stderr}`);
+const unknownScript = runReportContract({ lead: contractLead, script: {} });
+check(unknownScript.done.status === 0 && unknownScript.done.stdout.split('\n').at(-1) === signatureLine('unknown', 'unknown', SIGNATURE_ID)
+  && !unknownScript.done.stdout.includes('lead-model') && !unknownScript.done.stdout.includes('lead-effort'),
+  `a script with no verified metadata must not inherit the lead's fields: ${unknownScript.done.stdout}${unknownScript.done.stderr}`);
+const noSession = runReportContract({ lead: { ...contractLead, session: undefined }, script: { model: 'script-model', effort: 'script-effort' } });
+check(noSession.done.status === 0 && noSession.done.stdout.split('\n').at(-1) === signatureLine('script-model', 'script-effort', 'unknown'),
+  `an unknown session must not erase independently verified script metadata: ${noSession.done.stdout}${noSession.done.stderr}`);
+const invalidSession = runReportContract({ lead: { ...contractLead, session: 'not-an-opaque-id' }, script: { model: 'script-model', effort: 'script-effort' } });
+check(invalidSession.done.status === 0 && invalidSession.done.stdout.split('\n').at(-1) === signatureLine('script-model', 'script-effort', 'unknown'),
+  `an invalid session must independently become unknown without erasing verified script metadata: ${invalidSession.done.stdout}${invalidSession.done.stderr}`);
+
 for (const [name, text] of [['workflow', workflow], ['lead', leadText], ['README', readmeText]]) {
   check(text.includes(SIGNATURE_TEMPLATE), `${name} should contain the exact final signature template`);
 }
@@ -306,17 +346,19 @@ for (const rule of [
   'Profile model/thinking pins and aliases are requests, not proof of effective fallback',
   'no thinking key does not mean off',
   'older supported Claude Code versions may lack hook model metadata',
-  'deterministic scripts default model and effort to `unknown`',
-  "rather than inheriting the lead's values",
+  'A deterministic script defaults each of model and effort independently to `unknown`',
+  "never copies the lead's model or effort",
   'Do not scrape transcripts',
   'provider ARNs, account/deployment names, paths, control characters, backticks, HTML and @mentions become `unknown`',
   'An `unknown` signature is not evidence that different-model review passed',
+  'Writer and reviewer model records likewise use verified effective models or `unknown`',
+  'All model comparisons in this bullet, including that different-model claim, use verified effective writer and reviewer models',
   'There is no retroactive signing or bulk migration',
   "Description edits preserve earlier attribution and append the current editor's signature",
   'Same-run edits may update only their own line if verified metadata changed',
   "An unsigned legacy description gets the current editor's signature",
   'Reviewer verdicts and formal review records are append-only',
-  'Arbitrary project `leadOnlyScripts` are trusted to append the supplied signature themselves',
+  'Arbitrary project `leadOnlyScripts` are trusted to append the supplied **script-specific** signature themselves',
   'Migrate scripts to that contract',
 ]) check(workflow.includes(rule), `the shared signature rules should say ${JSON.stringify(rule)}`);
 for (const rule of ['Signature session: <id>', 'AGENT_KIT_SESSION_ID', 'AGENT_KIT_SIGNATURE', 'per-command assignments', 'local report',
@@ -340,9 +382,20 @@ const projectText = read(fresh, projectFile);
 check(projectText.includes('AGENT_KIT_SESSION_ID') && projectText.includes('AGENT_KIT_SIGNATURE')
   && projectText.includes('trusted script must preserve line one and line two') && projectText.includes('instruction-only contract'),
   'the project-file template should document the trusted report-script signature contract');
-for (const rule of ['process.start', 'nonempty `env`', 'command` string', 'provider ARNs', 'cursor/outbox state', 'deterministic script that cannot verify',
+for (const rule of ['process.start', 'nonempty `env`', 'command` string', 'provider ARNs', 'cursor/outbox state', 'script-specific signature',
   'no retroactive signing or bulk migration', 'Action for projects with such scripts']) {
   check(readmeText.includes(rule), `README should document the signature limitation or action: ${rule}`);
+}
+for (const rule of ['Bash-only', "$env:NAME='value'", 'body file', 'native here-string', 'must be refused', 'quoted, shell-safe input']) {
+  check(workflow.includes(rule), `the shared signature rules should constrain shell input: ${rule}`);
+}
+for (const rule of ["<<'REVIEW_RECORD'", 'quoted, shell-safe input', "$env:NAME='value'", '--body-file <path>']) {
+  check(leadText.includes(rule), `the lead should use quoted, shell-safe signed input: ${rule}`);
+}
+for (const role of ['implementer', 'code-reviewer', 'consistency-reviewer']) {
+  const text = read(fresh, `.claude/agents/${role}.md`);
+  check(text.includes('Bash-only') && text.includes('--body-file <path>') && text.includes('native here-string'),
+    `${role}: signed command instructions should distinguish Bash and PowerShell input`);
 }
 const changelogText = readFileSync(join(KIT, 'CHANGELOG.md'), 'utf8');
 for (const rule of [`## ${version}`, 'fresh opaque `ak_` ID', 'no retroactive signing or bulk migration',

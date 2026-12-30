@@ -7,6 +7,9 @@ import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { fixture } from './fixture.mjs';
 import { inProcess } from './hooks.mjs';
+import { parse } from '../core/shell.mjs';
+
+const WINDOWS = process.platform === 'win32';
 
 const project = fixture();
 const HOOK = join(project, '.claude/hooks/guard-git.mjs');
@@ -60,6 +63,45 @@ Done.
 ${SIGNATURE}
 ISSUE
 )"`;
+const REVIEW_RECORD_BODY = `<!-- agent -->
+## Review record
+
+**Decision: Merge** (on abc): fix round
+
+Checks: parser probe
+
+Reviewed: reviewer (unknown) on abc. Written by implementer (unknown).
+
+${SIGNATURE}`;
+const SIGNED_REVIEW_RECORD = `${AS_APP} gh pr comment 7 --body-file - <<'REVIEW_RECORD'
+${REVIEW_RECORD_BODY}
+REVIEW_RECORD`;
+const PS_HERE_STRING_COMMENT = `@'
+<!-- agent -->
+## code-reviewer
+
+${SIGNATURE}
+'@ | ${AS_APP} gh pr comment 7 --body-file -`;
+const PS_SIGNED_COMMENT = `${AS_APP} gh pr comment 7 --body @'
+<!-- agent -->
+## code-reviewer
+
+${SIGNATURE}
+'@`;
+const PS_SIGNED_REVIEW_RECORD = `${AS_APP} gh pr comment 7 --body @'
+${REVIEW_RECORD_BODY}
+'@`;
+const BASH_ENV_REPORT = `AGENT_KIT_SESSION_ID=${SIGNATURE_ID} AGENT_KIT_SIGNATURE='${SIGNATURE}' npm run report:pr -- 13`;
+const PS_ENV_REPORT = `$env:AGENT_KIT_SESSION_ID='${SIGNATURE_ID}'
+$env:AGENT_KIT_SIGNATURE='${SIGNATURE}'
+npm run report:pr -- 13`;
+const PS_ENV_REPORT_DRY = `$env:AGENT_KIT_SESSION_ID='${SIGNATURE_ID}'
+$env:AGENT_KIT_SIGNATURE='${SIGNATURE}'
+npm run report:pr -- 13 --dry-run`;
+const PS_ENV_REPORT_BLOCK = `& {\n${PS_ENV_REPORT}\n}`;
+const PS_ENV_REPORT_DRY_BLOCK = `& {\n${PS_ENV_REPORT_DRY}\n}`;
+writeFileSync(join(tree, 'signed.md'), `<!-- agent -->\n## code-reviewer\n\n${SIGNATURE}\n`);
+writeFileSync(join(tree, 'review-record.md'), `${REVIEW_RECORD_BODY}\n`);
 const cases = [];
 const add = (allowed, agent, commands, extra = {}) => { for (const command of commands) cases.push({ allowed, agent, command, ...extra }); };
 const branchValueReads = ['git branch --format HEAD', 'git branch --format -avv', 'git branch --format -avd', 'git branch --format=-l',
@@ -158,10 +200,19 @@ add(false, 'Explore', [REVIEW, 'git add -A', 'git commit -m x', 'git push -u ori
 add(false, 'general-purpose', [REVIEW, 'git commit -m x']);
 for (const agent of ['code-reviewer', 'consistency-reviewer', 'implementer']) {
   add(true, agent, [REVIEW, SIGNED_REVIEW, `${AS_APP} gh pr comment 7 --body "<!-- agent -->\nfine"`, `${AS_APP} gh pr comment 7 --body-file good.md`, `cd "${slashed(tree)}" && node "${slashed(WRAPPER)}" ${COMMENT}`]);
+  add(true, agent, [PS_SIGNED_COMMENT], { tool: 'PowerShell' });
   add(false, agent, [`${AS_APP} gh pr comment 7 --body merge`, `${AS_APP} gh pr comment 7 --body-file - <<'X'\nmerge\nX`, `${AS_APP} gh pr comment 7 --body-file bad.md`, `${AS_APP} gh pr comment 7 --body-file none.md`,
     `echo merge | ${AS_APP} gh pr comment 7 --body-file -`, `${AS_APP} gh pr comment 7 --edit-last --body "<!-- agent -->"`, `${AS_APP} gh pr comment 7 -R o/r --body "<!-- agent -->"`, `${AS_APP} gh pr comment 7`, `${REVIEW}\ngh pr merge 7`]);
 }
 add(true, 'code-reviewer', [`${AS_APP} gh pr comment 7 --body @'\n<!-- agent -->\ngit push\n'@`], { tool: 'PowerShell' });
+add(true, 'code-reviewer', [`${AS_APP} gh pr comment 7 --body-file signed.md`], { tool: 'PowerShell' });
+add(false, 'code-reviewer', [SIGNED_REVIEW, PS_HERE_STRING_COMMENT], { tool: 'PowerShell' });
+add(false, null, [SIGNED_REVIEW_RECORD, SIGNED_PR_CREATE, SIGNED_CLOSE, BASH_ENV_REPORT], { cwd: main, tool: 'PowerShell' });
+add(true, null, [`${AS_APP} gh pr comment 7 --body-file review-record.md`], { cwd: tree, tool: 'PowerShell' });
+add(true, null, [PS_SIGNED_REVIEW_RECORD], { cwd: main, tool: 'PowerShell' });
+add(true, null, [PS_ENV_REPORT, PS_ENV_REPORT_BLOCK], { cwd: main, tool: 'PowerShell' });
+add(false, 'implementer', [PS_ENV_REPORT, PS_ENV_REPORT_BLOCK, BASH_ENV_REPORT], { cwd: tree, tool: 'PowerShell' });
+add(true, 'implementer', [PS_ENV_REPORT_DRY, PS_ENV_REPORT_DRY_BLOCK], { cwd: tree, tool: 'PowerShell' });
 add(false, 'code-reviewer', ['git add -A', 'git commit -m x', 'git switch fix-scrum', 'git merge origin/master']);
 
 // The same commands as the app: what the implementer is refused stays refused behind the wrapper.
@@ -242,7 +293,7 @@ for (const agent of [null, 'lead']) {
 }
 
 // Signed PR descriptions and issue-close comments still go through the existing wrapper and quoted-command reader.
-add(true, null, [SIGNED_PR_CREATE, SIGNED_CLOSE], { cwd: main });
+add(true, null, [SIGNED_PR_CREATE, SIGNED_CLOSE, SIGNED_REVIEW_RECORD], { cwd: main });
 
 // `$'...'`, where `\'` does not close the string: read as bash reads it, for the main session and subagents alike.
 const CLOSE = "gh issue close 3 --comment $'<!-- agent -->\\nIt\\'s done.'";
@@ -275,6 +326,42 @@ const judge = async (c) => {
 
 let failures = 0;
 const fail = (text) => { failures++; console.log(`FAIL ${text}`); };
+const check = (ok, text) => { if (!ok) fail(text); };
+
+// A quoted lead review record keeps backticks as data, both to the reader and to a real shell.
+const recordHeredoc = `cat <<'REVIEW_RECORD'\n${REVIEW_RECORD_BODY}\nREVIEW_RECORD`;
+const parsedRecord = parse(recordHeredoc, false);
+check(parsedRecord.length === 1 && parsedRecord[0].heredocs[0] === REVIEW_RECORD_BODY,
+  'the quoted lead review-record heredoc should preserve the complete signed body');
+const recordShell = spawnSync(WINDOWS ? 'bash' : 'sh', ['-c', recordHeredoc], { encoding: 'utf8' });
+check(recordShell.status === 0 && recordShell.stdout.replaceAll('\r\n', '\n') === `${REVIEW_RECORD_BODY}\n`
+  && !recordShell.stderr.includes('command not found'),
+  `the quoted lead review record should execute without evaluating signature fields: ${recordShell.status} ${recordShell.stdout}${recordShell.stderr}`);
+let psHeredocRefused = false;
+try { parse(SIGNED_REVIEW_RECORD, true); } catch (error) { psHeredocRefused = error.message.includes('PowerShell syntax'); }
+check(psHeredocRefused, 'the PowerShell reader should refuse a Bash review-record heredoc');
+
+// Execute the PowerShell forms where a PowerShell is available; guard cases above run on every platform.
+const psProgram = WINDOWS ? 'powershell.exe' : 'pwsh';
+const hasPowerShell = WINDOWS || spawnSync(psProgram, ['--version'], { stdio: 'ignore' }).status === 0;
+if (hasPowerShell) {
+  const ps = (command) => spawnSync(psProgram, ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', command], { encoding: 'utf8' });
+  const envProbe = ps(`& {\n  $env:AGENT_KIT_SESSION_ID='${SIGNATURE_ID}'\n  $env:AGENT_KIT_SIGNATURE='${SIGNATURE}'\n  Write-Output $env:AGENT_KIT_SESSION_ID\n  Write-Output $env:AGENT_KIT_SIGNATURE\n}`);
+  check(envProbe.status === 0 && envProbe.stdout.includes(SIGNATURE_ID) && envProbe.stdout.includes(SIGNATURE),
+    `PowerShell $env: assignments should preserve both signature values: ${envProbe.status} ${envProbe.stdout}${envProbe.stderr}`);
+  const hereProbe = ps(`$body = @'\n${REVIEW_RECORD_BODY}\n'@\nWrite-Output $body`);
+  check(hereProbe.status === 0 && hereProbe.stdout.replaceAll('\r\n', '\n') === `${REVIEW_RECORD_BODY}\n`
+    && !hereProbe.stderr.includes('command not found'),
+  `PowerShell native here-string input should preserve the signed review record: ${hereProbe.status} ${hereProbe.stdout}${hereProbe.stderr}`);
+  const directProbe = ps(`& {\n  node -e 'console.log(process.argv[2])' -- --body @'\n${REVIEW_RECORD_BODY}\n'@\n}`);
+  check(directProbe.status === 0 && directProbe.stdout.replaceAll('\r\n', '\n') === `${REVIEW_RECORD_BODY}\n`
+    && !directProbe.stderr.includes('command not found'),
+  `PowerShell should pass a signed native here-string to --body without evaluating backticks: ${directProbe.status} ${directProbe.stdout}${directProbe.stderr}`);
+  const fileProbe = ps(`Get-Content -Raw -LiteralPath '${slashed(join(tree, 'signed.md'))}'`);
+  check(fileProbe.status === 0 && fileProbe.stdout.includes(SIGNATURE),
+    `PowerShell should read the signed body-file form: ${fileProbe.status} ${fileProbe.stdout}${fileProbe.stderr}`);
+} else console.log('PowerShell execution probes skipped: no PowerShell/pwsh available');
+
 // A blocked main session has to learn from the refusal how to run its command.
 const refusal = (await run({ command: 'gh pr merge 7', cwd: main })).error;
 for (const said of [`${AS_APP} gh pr merge`, `node "${slashed(WRAPPER)}"`, 'gh pr close 7 -R owner/repo', 'outside Claude Code']) {
@@ -284,6 +371,10 @@ const filing = (await run({ agent: 'implementer', command: `${AS_APP} file-issue
 if (!filing.includes("is the lead's")) fail(`a subagent's file-issue should be told whose it is: ${filing}`);
 const unread = (await run({ command: 'gh pr comment 7 --body "unclosed', cwd: main })).error;
 if (!unread.includes('quoted heredoc')) fail(`an unreadable command's refusal should say how to pass the text: ${unread}`);
+const psCommentRefusal = await run({ agent: 'code-reviewer', command: `${AS_APP} gh pr comment 7 --body merge`, tool: 'PowerShell' });
+if (psCommentRefusal.code !== 2 || !psCommentRefusal.error.includes('native single-quoted here-string') || psCommentRefusal.error.includes("<<'REPORT'")) {
+  fail(`a PowerShell comment refusal should recommend a validated PowerShell form, not a Bash heredoc: ${psCommentRefusal.error}`);
+}
 // The first case of each caller, tool and answer runs the hook as a process, which checks the wiring; the others judge the
 // same input in the adapter the hook loads.
 const wired = new Set();

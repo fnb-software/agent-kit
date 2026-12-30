@@ -19,6 +19,8 @@ const COMMENTERS = ['implementer', 'code-reviewer', 'consistency-reviewer'];
 const CLEANUP = { file: 'agent-cleanup.mjs', name: "the lead's clean-up" };
 const UNREADABLE = 'the command cannot be read';
 const UNREADABLE_HINT = 'Simplify its quoting, or pass the text with --body-file - (git commit: -F -) and a quoted heredoc.';
+const POWERSHELL_UNREADABLE_HINT = "Use PowerShell `$env:NAME='value'` assignments for environment values and --body-file <path> or --body with a native single-quoted here-string for signed text; Bash heredocs and NAME=value assignments are not PowerShell syntax.";
+const commentForm = (ps) => ps ? '--body-file <path> or --body with a native single-quoted here-string' : "--body-file - <<'REPORT'";
 
 let AS_APP; // how an agent is told to run the wrapper, e.g. `node .claude/agent-gh.mjs`
 let LEAD_ONLY; // the project's scripts that write to GitHub from inside: a subagent may only --dry-run them
@@ -31,7 +33,7 @@ export function configure({ config, asApp, script, tool }) {
   LEAD_ONLY = [CLEANUP, ...config.leadOnlyScripts.map((s) => ({ npm: s.npmScript, file: name(s.file), name: s.name ?? s.npmScript }))];
   RULES = {
     implementer: `You may: git switch <branch the lead created>, add, commit, merge origin/<base>, push [-u] origin <that branch>, and gh pr comment (body starting "${MARKER}"). Commit, merge, push and comment as the app: ${AS_APP} <git|gh> ... The lead does the rest: report what is needed.`,
-    reviewer: `You may only read, and post your report with ${AS_APP} gh pr comment <number> --body-file - (first line "${MARKER}").`,
+    reviewer: `You may only read, and post your report with ${AS_APP} gh pr comment <number> and a signed body (Bash: --body-file - with a quoted heredoc; PowerShell: --body-file <path> or --body with a native single-quoted here-string; first line "${MARKER}").`,
     other: 'You may only read: the lead does every git and gh write.',
   };
   // The refusal has to be enough to get unblocked, from any tree: hence the script's full path.
@@ -253,7 +255,7 @@ export function apiWrites(args) {
 }
 
 /** Why a subagent's `gh pr comment` is refused: it must carry the marker, or it would read as the user's own word. */
-function judgeComment(args, cmd, state) {
+function judgeComment(args, cmd, state, ps) {
   if (args.some((a) => /^(--edit-last|--delete-last|--create-if-none|--web|-w|--editor|-e|-R|--repo(=.*)?)$/.test(a))) return 'only a new comment on this repository is allowed';
   let body = null;
   for (let n = 0; n < args.length; n++) {
@@ -265,10 +267,10 @@ function judgeComment(args, cmd, state) {
     else { try { body = readFileSync(enter(state.dir, value), 'utf8'); } catch { body = null; } }
   }
   return body?.replace(/^\uFEFF/, '').startsWith(MARKER) ? null
-    : `the comment must start with the line ${MARKER}; pass it as ${AS_APP} gh pr comment <number> --body-file - <<'REPORT'`;
+    : `the comment must start with the line ${MARKER}; pass it as ${AS_APP} gh pr comment <number> ${commentForm(ps)}`;
 }
 
-function judgeGh(args, type, cmd, state, asApp) {
+function judgeGh(args, type, cmd, state, asApp, ps) {
   let n = 0;
   while (args[n]?.startsWith('-')) n += args[n] === '-R' || args[n] === '--repo' ? 2 : 1;
   const [area, ...rest] = args.slice(n);
@@ -285,9 +287,9 @@ function judgeGh(args, type, cmd, state, asApp) {
     return runs && action && !GH_LOCAL[area]?.includes(action) ? `gh ${area} ${action} is a write` : null;
   }
   if (area === 'pr' && action === 'comment' && COMMENTERS.includes(type)) {
-    const reason = judgeComment(args.slice(args.indexOf('comment') + 1), cmd, state);
+    const reason = judgeComment(args.slice(args.indexOf('comment') + 1), cmd, state, ps);
     if (reason || asApp) return reason;
-    return `gh pr comment must go through the agents' GitHub App: ${AS_APP} gh pr comment <number> --body-file - <<'REPORT'`;
+    return `gh pr comment must go through the agents' GitHub App: ${AS_APP} gh pr comment <number> ${commentForm(ps)}`;
   }
   return `gh ${area}${action ? ` ${action}` : ''} is a write`;
 }
@@ -303,8 +305,10 @@ function judgeWords(words, cmd, type, state, ps, asApp = false) {
   for (;;) {
     const w = words[n];
     if (w === undefined) return null;
-    if (/^[A-Za-z_]\w*\+?=/.test(w) || KEYWORDS.has(w)) n++;
+    if (ps && /^\$env:[A-Za-z_]\w*=/.test(w)) n++;
+    else if ((!ps && /^[A-Za-z_]\w*\+?=/.test(w)) || KEYWORDS.has(w)) n++;
     else if (ps && w.startsWith('$') && words[n + 1] === '=') n += 2;
+    else if (ps && /^[A-Za-z_]\w*\+?=/.test(w)) return `${UNREADABLE} (Bash NAME=value assignment is not PowerShell syntax)`;
     else if (Object.hasOwn(WRAPPERS, name(w))) {
       const wrapper = name(w);
       for (n++; /^(-|\d+(\.\d+)?[smhd]?$|\{\}$)/.test(words[n] ?? ''); n++) {
@@ -342,7 +346,7 @@ function judgeWords(words, cmd, type, state, ps, asApp = false) {
     const at = program === entry.file ? n : ['node', 'nodejs'].includes(program) && !args.some((a) => a === '--check' || a === '-c') ? words.findIndex((w, i) => i > n && name(w) === entry.file) : -1;
     if (at >= 0) return words.slice(at + 1).includes('--dry-run') ? null : leadOnly(entry);
   }
-  if (program === 'gh') return judgeGh(args, type, cmd, state, asApp);
+  if (program === 'gh') return judgeGh(args, type, cmd, state, asApp, ps);
   if (['cd', 'pushd', 'chdir', 'set-location', 'sl', 'push-location'].includes(program)) {
     state.dir = enter(state.dir, positionals(args)[0]);
     return null;
@@ -394,6 +398,7 @@ export function refusal({ command, type, cwd, ps }) {
   const reason = judge(command, type, { dir: cwd, branch: null }, ps, true);
   if (!reason) return null;
   const rules = type === 'implementer' ? RULES.implementer : COMMENTERS.includes(type) ? RULES.reviewer : RULES.other;
-  const advice = reason.startsWith(UNREADABLE) ? `${UNREADABLE_HINT} ${MAIN_RULE}` : MAIN_RULE;
+  const hint = ps && reason.includes('PowerShell syntax') ? POWERSHELL_UNREADABLE_HINT : UNREADABLE_HINT;
+  const advice = reason.startsWith(UNREADABLE) ? `${hint} ${MAIN_RULE}` : MAIN_RULE;
   return type ? `Blocked for subagent ${type}: ${reason}. ${rules}` : `Blocked: ${reason}. ${advice}`;
 }

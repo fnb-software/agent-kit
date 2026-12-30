@@ -36,6 +36,8 @@ node .claude/agent-gh.mjs gh pr comment <number> --body-file - <<'REPORT'
 REPORT
 ```
 
+The quoted heredoc above is Bash-only. In PowerShell, use a body file with `--body-file <path>` or pass a native single-quoted here-string directly to `--body`; do not use `<<'REPORT'` or Bash `NAME=value` assignments. Do not pipe a native here-string to `--body-file -`: it is not validated by the current reader and must be refused. Every signed comment requires quoted, shell-safe input; never evaluate signature backticks.
+
 Your proposed pull request description is an unsigned draft for the lead: leave it unsigned in your report. The lead appends its own signature when creating or editing the description.
 
 ## Deliver

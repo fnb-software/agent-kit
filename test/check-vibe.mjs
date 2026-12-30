@@ -705,11 +705,11 @@ for (const name of SET) {
   check(text.startsWith('# agent-kit: managed.') && text.includes('\nagent_type = "subagent"\n') && /\ndescription = ".+"\n/.test(text), `${name}: a marked subagent with a description`);
   check(hasExpectedHeader(text, name), `${name}: exact ordered header, model and thinking pin`);
   check(text.includes('Of the paid set.') === paid, `${name}: only a paid agent is described as one`);
-  check(text.includes("the exception for Vibe's reviewers") === (reviewer && !paid) && text.includes('Say in your report that the change needs a human review') === (reviewer && !paid), `${name}: only a free reviewer is told it runs on the implementer's model`);
+  check(text.includes("exception for Vibe's reviewers") === (reviewer && !paid) && text.includes('Say in your report that the change needs a human review') === (reviewer && !paid), `${name}: only a free reviewer is told it runs on the implementer's model`);
   check(text.includes('\ndisabled_tools = ["write_file","edit"]\n') === reviewer, `${name}: only a reviewer has the file tools denied`);
   check(text.includes('The guards refuse your `write_file` and `edit` calls') === reviewer, `${name}: only a reviewer is told the guards refuse its writes`);
-  check(text.includes("whenever `mistral-5-0-nano` wrote it") === (reviewer && !paid) && text.includes('your verdict does not count as the required review') === reviewer, `${name}: only a reviewer is told when to disclose its model and when its verdict does not count`);
-  check(["If a session on `mistral-5-0-flash` wrote any of the change", 'the change then needs a human review'].every((t) => text.includes(t) === (reviewer && paid)), `${name}: a paid reviewer is told that it does not count on the writer's model`);
+  check(text.includes("your effective model is the writer's effective model") === reviewer && text.includes('your verdict does not count as the required review') === reviewer, `${name}: only a reviewer is told when to disclose its model and when its verdict does not count`);
+  check(["If you can verify that your effective model is the writer's effective model", 'the change then needs a human review'].every((t) => text.includes(t) === (reviewer && paid)), `${name}: a paid reviewer is told that it does not count on the writer's model`);
   const [, instructions] = /\ninstructions = '''\n([\s\S]*)'''\n$/.exec(text) ?? [];
   check(instructions && !instructions.includes("'''") && !/\{\{|\r/.test(text), `${name}: instructions, with no placeholder or CR left`);
   check(['AGENTS.md', '.claude/rules/agent-kit.md', '.claude/rules/agent-kit-project.md', 'node .claude/agent-gh.mjs'].every((t) => instructions?.includes(t)), `${name}: the instructions should send it to the rules`);
@@ -717,6 +717,13 @@ for (const name of SET) {
   const shared = read(project, `.claude/agents/${role}.md`).split('-->\n\n')[1];
   check(instructions?.startsWith(shared), `${name}: the role text should be Claude Code's`);
   check(instructions?.includes(SIGNATURE_TEMPLATE), `${name}: the shared signature format should survive Vibe composition`);
+  check(instructions?.includes('profile model and thinking pins') && instructions.includes('writer/reviewer model records')
+    && instructions.includes('human-on-doubt review') && instructions.includes('each unavailable field is independently `unknown`')
+    && instructions.includes("Do not infer either the writer's or the reviewer's model"),
+  `${name}: every Vibe role should require verified effective metadata or independent unknown values`);
+  check(!instructions.includes('Your model is') && !instructions.includes('implementers run on') && !instructions.includes('reviewers run on')
+    && !instructions.includes('If a session on') && !instructions.includes('wrote it (either Vibe implementer'),
+    `${name}: Vibe profile pins must not be presented as effective metadata`);
 }
 const exploreText = read(project, '.vibe/agents/explore.toml');
 check(exploreText.startsWith('# agent-kit: managed.') && exploreText.includes('\nagent_type = "subagent"\n') && /\ndescription = ".+"\n/.test(exploreText), 'explore: a marked, kit-managed subagent with a description');
@@ -727,6 +734,10 @@ check(exploreInstructions && !exploreInstructions.includes("'''") && !/\{\{|\r/.
 check(exploreInstructions?.includes('Signature session: <id>') && exploreInstructions.includes('never mint a replacement')
   && exploreInstructions.includes('session `unknown`') && exploreInstructions.includes('report that locally'),
   'explore should receive the propagation and lost-ID rule without gaining a write role');
+check(exploreInstructions?.includes('profile model and thinking pins') && exploreInstructions.includes('writer/reviewer model records')
+  && exploreInstructions.includes('human-on-doubt review') && exploreInstructions.includes("Do not infer either the writer's or the reviewer's model")
+  && !exploreInstructions.includes('Your model is'),
+  'explore should carry the same effective-metadata caveat as every other Vibe role');
 for (const needed of ['replaces Vibe\'s built-in no-shell', 'enabled_tools = ["bash","git_bash","powershell","read_file","skill"]', 'active `git_bash` or `powershell` variant', 'skill.read',
   'no separate `grep` tool', 'shell `grep` or `rg`', '`write_file` and `edit`', 'not a commenter', 'every git or gh write they recognize',
   'process.start', 'process.write', 'always refuse `process.write`', 'not a hard read-only sandbox', 'shell writes not understood by the guards remain possible inside the project', 'human review is required']) {
@@ -754,7 +765,7 @@ const [, led] = /\ninstructions = '''\n([\s\S]*)'''\n$/.exec(lead) ?? [];
 check(led && !led.includes("'''") && !/\{\{|\r/.test(lead), 'the lead: instructions, with no placeholder or CR left');
 for (const needed of ['git commit --dry-run', '.agent-kit-guard-check', 'git worktree add', 'node .claude/agent-kit/adapters/vibe/worktree-files.mjs .claude/worktrees/<short-name>', 'node .claude/agent-kit/adapters/vibe/watch.mjs <repo> <since> <seen>',
   'node .claude/agent-kit/adapters/vibe/plan.mjs', 'node .claude/agent-kit/adapters/vibe/context.mjs', 'Take the paid set only on an answer that starts with `paid`', 'take the free set and warn the user', 'every change they review: it needs a human review, never merge one without the user\'s `merge`',
-  'A paid reviewer\'s verdict does not count for a change that a session on `mistral-5-0-flash` wrote any of', 'call `wait`', 'config_name', 'agents.send_message', 'needs a human review', 'vibe --agent lead', 'vibe --version', '.claude/ .vibe/',
+  'A paid reviewer\'s verdict does not count when you can verify that its effective model is the writer\'s effective model', 'call `wait`', 'config_name', 'agents.send_message', 'needs a human review', 'vibe --agent lead', 'vibe --version', '.claude/ .vibe/',
   'kit-managed exploring agent is `explore`', 'enabled_tools = ["bash","git_bash","powershell","read_file","skill"]', 'disabled_tools = ["write_file","edit"]', 'skill.read',
   'shell `grep` or `rg`', 'every git or gh write they recognize', 'human review is required']) {
   check(led?.includes(needed), `the Vibe lead should be told: ${needed}`);
@@ -776,6 +787,12 @@ const theirLead = read(project, '.claude/agents/lead.md');
 const readmeText = readFileSync(fileURLToPath(new URL('../README.md', import.meta.url)), 'utf8');
 check(led?.includes(SIGNATURE_TEMPLATE) && theirLead.includes(SIGNATURE_TEMPLATE),
   'the Claude and Vibe leads should share the exact signature format');
+check(led?.includes('profile model and thinking pins') && led.includes('writer/reviewer model records')
+  && led.includes('human-on-doubt review') && led.includes("Do not infer either the writer's or the reviewer's model")
+  && !led.includes('Your model is') && !led.includes('If a session on')
+  && !led.includes('implementers run on') && !led.includes('reviewers run on')
+  && !led.includes('implementer-paid` runs on') && !led.includes('code-reviewer-paid` runs on'),
+  'the Vibe lead should treat every profile model and thinking value as a request, not effective metadata');
 check(led?.includes('process.start') && led.includes('nonempty `env`') && led.includes('command` string'),
   'the Vibe lead should document command-string signature assignments without loosening the environment guard');
 for (const needed of ['enabled_tools = ["bash","git_bash","powershell","read_file","skill"]', 'skill.read', 'no separate `grep` tool', 'shell `grep` or `rg`',
@@ -784,6 +801,9 @@ for (const needed of ['enabled_tools = ["bash","git_bash","powershell","read_fil
 }
 check(!readmeText.includes('`bash`, `read_file` and `grep`') && !readmeText.includes('under `auto-approve` Vibe may bypass profile lists'),
   'README should not retain the separate-grep or auto-approve claims');
+check(readmeText.includes('profile model requests') && readmeText.includes('verified effective')
+  && !readmeText.includes("The three workflow subagents' models are fixed") && !readmeText.includes('Your model is'),
+  'README should present Vibe profile models as requests and require verified effective metadata');
 const wholeSection = (text, heading) => text?.split(`\n${heading}\n`)[1]?.split('\n## ')[0];
 const sharedSections = {
   '## The next task': [

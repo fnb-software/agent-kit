@@ -134,17 +134,48 @@ node --input-type=module -e "import { randomBytes } from 'node:crypto'; console.
 
 The result is `ak_` plus 22 base64url characters (`^ak_[A-Za-z0-9_-]{22}$`, 128 bits). It is opaque: never substitute or publish a platform session ID, role record, path or transcript for a signature, and do not coordinate with or store the ID in cursor/outbox state.
 
-Propagate it in every standalone subagent brief as `Signature session: <id>`. On every report-script invocation supply `AGENT_KIT_SESSION_ID=<id>` and `AGENT_KIT_SIGNATURE='<complete final signature line>'`. Put these per-command assignments in the command string, not in a background-process environment option, and quote the complete signature line safely for the shell. In Vibe, `process.start` with a nonempty `env` is guard-refused; use the assignments in its `command` string instead, without changing the guard. A subagent never mints a replacement: if propagation is lost, use session `unknown` and make a local report. Internal generation, propagation, compaction and resume chatter stays local unless directly relevant to the item.
+Propagate it in every standalone subagent brief as `Signature session: <id>`. For each report-script invocation, the lead constructs a **new script-specific signature** and supplies `AGENT_KIT_SESSION_ID=<id>` plus `AGENT_KIT_SIGNATURE='<complete final signature line>'`. The trusted script only appends that supplied line. The lead independently uses the script's verified effective model and effort, or `unknown` for either unavailable field, and never copies the lead's model or effort; the session is the propagated opaque ID or independently `unknown` if missing or invalid. Put these per-command assignments in the command string, not in a background-process environment option, and quote the complete signature line safely for the shell. In Vibe, `process.start` with a nonempty `env` is guard-refused; use the assignments in its `command` string instead, without changing the guard. A subagent never mints a replacement: if propagation is lost, use session `unknown` and make a local report. Internal generation, propagation, compaction and resume chatter stays local unless directly relevant to the item.
+
+### Shell-specific signed input
+
+The `NAME=value` assignments and quoted heredocs in the Bash examples are Bash-only. For a PowerShell report invocation, use per-invocation `$env:` assignments:
+
+```powershell
+& {
+  $env:AGENT_KIT_SESSION_ID='<id>'
+  $env:AGENT_KIT_SIGNATURE='<script-specific complete signature line>'
+  node <report-script> <arguments>
+}
+```
+
+For a signed PowerShell comment or description, use a body file with `--body-file <path>`, created with your file tool:
+
+```powershell
+node .claude/agent-gh.mjs gh pr comment <number> --body-file <path>
+```
+
+Alternatively, pass a native single-quoted here-string directly to `--body`:
+
+```powershell
+node .claude/agent-gh.mjs gh pr comment <number> --body @'
+<!-- agent -->
+## Review
+
+**Agent:** model `unknown`; effort `unknown`; session `unknown`
+'@
+```
+
+A native here-string may also be assigned to `$body` for local use. Do not pipe it to `--body-file -`: the current reader does not validate that form and must be refused. Never use Bash `<<'REVIEW'` or `NAME=value` assignments in PowerShell. Every signed lead comment or description requires quoted, shell-safe input; never use an unquoted heredoc or evaluate signature backticks.
 
 ### Actual metadata, privacy and edits
 
-Use actual metadata only. Profile model/thinking pins and aliases are requests, not proof of effective fallback; no thinking key does not mean off; older supported Claude Code versions may lack hook model metadata; deterministic scripts default model and effort to `unknown`. A deterministic script that cannot verify its own effective metadata uses `unknown` for model and effort rather than inheriting the lead's values. Do not scrape transcripts. Sanitize model and effort to non-private, single-line canonical labels: provider ARNs, account/deployment names, paths, control characters, backticks, HTML and @mentions become `unknown`. An invalid session value is `unknown` too. An `unknown` signature is not evidence that different-model review passed; the human-on-doubt review rules still apply.
+Use actual metadata only. Profile model/thinking pins and aliases are requests, not proof of effective fallback; no thinking key does not mean off; older supported Claude Code versions may lack hook model metadata. A deterministic script defaults each of model and effort independently to `unknown` when its own effective metadata is not verified; a separately verified field remains actual, and neither field is inherited from the lead. Do not scrape transcripts. Sanitize model and effort to non-private, single-line canonical labels: provider ARNs, account/deployment names, paths, control characters, backticks, HTML and @mentions become `unknown`. An invalid session value is `unknown` too. An `unknown` signature is not evidence that different-model review passed; the human-on-doubt review rules still apply. Writer and reviewer model records likewise use verified effective models or `unknown`; if either cannot be established, say that and retain human-on-doubt review.
 
 There is no retroactive signing or bulk migration. Description edits preserve earlier attribution and append the current editor's signature. Same-run edits may update only their own line if verified metadata changed; a different run appends. An unsigned legacy description gets the current editor's signature, not false historical attribution. Reviewer verdicts and formal review records are append-only: never edit old ones to add signatures. An implementer's proposed PR description is an unsigned draft for the lead, which appends its own signature when posting.
 
 ### Trusted report scripts
 
-Arbitrary project `leadOnlyScripts` are trusted to append the supplied signature themselves. Each script must read `AGENT_KIT_SESSION_ID` and `AGENT_KIT_SIGNATURE`, preserve line one and line two, and append `AGENT_KIT_SIGNATURE` after a blank line as the final Markdown line. **Action for projects with such scripts:** migrate them to that contract. This is an instruction-only limitation, not technical enforcement; the kit does not add commit trailers, guard enforcement, a config key, an `agent-gh.mjs` rewrite or another enforcement mechanism. The lead continues not reading what these scripts post.
+Arbitrary project `leadOnlyScripts` are trusted to append the supplied **script-specific** signature themselves. The lead constructs that signature for each invocation using the propagated session and the script's independently verified model and effort, or independent `unknown` values; the script never inherits the lead's model or effort. Each script must read `AGENT_KIT_SESSION_ID` and `AGENT_KIT_SIGNATURE`, preserve line one and line two, and only append `AGENT_KIT_SIGNATURE` after a blank line as the final Markdown line. **Action for projects with such scripts:** migrate them to that contract. This is an instruction-only limitation, not signature enforcement; the kit does not add commit trailers, signature enforcement, a config key, an `agent-gh.mjs` rewrite or another signature-enforcement mechanism. The command reader only refuses invalid forms it cannot validate for the selected shell. The lead continues not reading what these scripts post.
 
 ## `.claude/agent-kit.json`
 
@@ -236,7 +267,7 @@ To have them, add `"tools": ["vibe"]` to `.claude/agent-kit.json`, run `npx --no
 vibe --agent lead "Start."
 ```
 
-Select the lead's model once with `/model`, **Mistral 5 Flash** (`mistral-5-0-flash`) on a paid Mistral plan and **Mistral 5 Nano** (`mistral-5-0-nano`) on a free one: the lead's agent file names no model, so it runs on the one you have selected.
+Select the lead's requested model once with `/model`, **Mistral 5 Flash** (`mistral-5-0-flash`) on a paid Mistral plan and **Mistral 5 Nano** (`mistral-5-0-nano`) on a free one: the lead's agent file names no model pin. The selection is a request, not proof of the effective model or any fallback; use verified effective metadata or `unknown` for signatures and model records.
 
 **Without both, there are no guards.** In an untrusted folder, or started in a subfolder, Vibe loads none of the project's hooks. A headless run in an untrusted folder warns that `.vibe/` is ignored, and carries on. Whether a start in a subfolder warns was not tested. Nothing a project holds can refuse to run there: Vibe has no such setting.
 
@@ -255,7 +286,7 @@ Its text is the Claude Code lead's, with Vibe's own ways for what differs:
 - It watches for your comments with a background process (`node .claude/agent-kit/adapters/vibe/watch.mjs`, which only reads GitHub with `gh`) and waits with Vibe's `wait`, up to an hour at a time. What you type while it waits is passed into the wait; while it works, it is queued until the next wait (or press Enter on the empty prompt to steer it in at once). If you end its turn (Esc), nothing wakes it: send a message. It needs background processes and subagents, both on by default in Vibe.
 - Vibe's approval prompts hold the loop, so run the lead in an interactive session, where you can approve its commands. Under its default policy, `accept-edits`, only file edits run without asking: a shell command that is not on an allowlist of yours or Vibe's, starting the watch among them, waits for your answer, with no time limit unless you set `approval_timeout_seconds`, and your comments go unread meanwhile. A headless run (`vibe -p`) has nobody to answer: under that policy such a command is denied, and the lead stops at its start. To get further under it, a run needs at least `git`, `gh`, `vibe --version` and `node` (for the watch, for the lead's git and `gh` writes, for the copy of [local files](#local-files-in-agent-worktrees) into a worktree, for the [plan script](#the-two-sets) and for the [clean-up](#leftovers) it runs at start, which deletes branches) allowed in your Vibe config, and allowing `node` or `git` there also lets every other Vibe session run them without asking. That may not be enough: Vibe still asks for some shell syntax, such as a heredoc or `$'...'`, even when the command is allowed, and no headless run with these allowed has been tested. What to allow, or which policy to start the lead with (`--approval-policy`; `smart-approve` denies an unanswered prompt after 300 seconds, `auto-approve` does not ask), is your choice.
 - Nothing starts a resumed session by itself: `vibe --agent lead --continue`, then a message.
-- It runs on the model you have selected in Vibe. At its start it picks [a set of subagents](#the-two-sets) from your plan. With the free set, every change needs your review: the Vibe lead merges it only on your `merge`.
+- Its profile has no model pin; `/model` selects the requested model in Vibe, not a guarantee of the effective model. At its start it picks [a set of subagents](#the-two-sets) from your plan. With the free set, every change needs your review: the Vibe lead merges it only on your `merge`.
 
 **What holds it.** A hook, not its agent file (what an agent file denies, Vibe denies its subagents too). A main session that runs the `lead` agent gets what Claude Code's lead has: the shell and background processes, reading, its session notes, and starting the agents `implementer`, `code-reviewer`, `consistency-reviewer`, the same three with `-paid`, and the kit-managed `explore`. It is refused `write_file` and `edit`, any other agent, the web, asking you through Vibe's question tool, MCP and connector tools and Vibe's session tools other than `vibe.compact_context`, which the lead may call. The explicit-request requirement for compaction is an instruction, not guard enforcement. As in Claude Code, a shell command of its own that writes a file in the project is not refused. A main session that no role record names gets the same limits, as it may be the lead. Any agent named `lead` gets them, one of your own included. Other main sessions and the subagents are unchanged.
 
@@ -267,7 +298,7 @@ The implementer and reviewers' texts are the ones of the Claude Code agents. The
 
 ### The two sets
 
-Vibe picks no model when it spawns an agent, so `sync` writes each of the three workflow subagents twice, with its model in its file (`explore` is not part of either set):
+Vibe picks no model when it spawns an agent, so `sync` writes each of the three workflow subagents twice, with a **requested** model in its file (`explore` is not part of either set). These profile values are requests, not proof of effective models or thinking; signatures and writer/reviewer model records use verified effective metadata or independent `unknown` values:
 
 | Set | `implementer` | `code-reviewer`, `consistency-reviewer` | Review by you |
 | --- | --- | --- | --- |
@@ -280,7 +311,7 @@ At its start the lead runs `node .claude/agent-kit/adapters/vibe/plan.mjs` and t
 
 The script reads one file, `whoami_cache.json` in Vibe's home (`VIBE_HOME`, or `~/.vibe`), where Vibe 3.2.9 keeps what Mistral last said of your account. It is **an internal file of Vibe**, which another release may change. That folder also holds your credentials: the script reads no other file there and prints only `paid` or `free` with a reason of its own, nothing from the file. It answers `free` when the file is missing, unreadable or of another shape, when it has no entry of the last six hours (as long as Vibe goes by one), or when the entries disagree (one is kept for each credential). `paid` does not show that your account is served both models: with one that cannot be spawned, the lead is told to take the free set.
 
-A reviewer on the implementer's model is an exception the shared rules make for the free set only, as a trial, while the account's plan serves no second model: every change they review needs a human review, and the review record says when a reviewer ran on the writer's model. On a plan that serves a second model, their verdicts do not count as the required review. A paid reviewer has no exception: its verdict does not count for a change that a session on `mistral-5-0-flash` wrote, such as one you made with Vibe's main session on that model. The three workflow subagents' models are fixed. With a model your account does not serve, Vibe either refuses to spawn the agent or spawns one that fails on its first turn.
+A reviewer on the implementer's **verified effective** model is an exception the shared rules make for the free set only, as a trial, while the account's plan serves no second model: every change they review needs a human review, and the review record says when the reviewer and writer effective models are verified to be the same. If either effective model cannot be established, say that and retain human-on-doubt review. On a plan that serves a second model, their verdicts do not count as the required review. A paid reviewer has no exception: its verdict does not count for a change that a session on `mistral-5-0-flash` wrote **only when the reviewer's effective model is also verified as `mistral-5-0-flash`**; if effective models cannot be established, say that and require human review. The three workflow subagents have fixed **profile model requests**, not guaranteed effective models. With a model your account does not serve, Vibe either refuses to spawn the agent or spawns one that fails on its first turn.
 
 Vibe gives a subagent no worktree of its own: whoever spawns the implementer (the lead) creates one (`git worktree add`) and names its absolute path in the brief. The guards refuse the implementer's writes in the main working tree, by the file tools and by the shell commands they can read. A script, an interpreter, a build tool or a package manager run in the wrong folder writes there all the same, as does a path the guards cannot read (a variable, a substitution).
 

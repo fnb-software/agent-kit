@@ -42,6 +42,8 @@ node .claude/agent-gh.mjs gh pr comment <number> --body-file - <<'REVIEW'
 REVIEW
 ```
 
+The quoted heredoc above is Bash-only. In PowerShell, use a body file with `--body-file <path>` or pass a native single-quoted here-string directly to `--body`; do not use `<<'REVIEW'` or Bash `NAME=value` assignments. Do not pipe a native here-string to `--body-file -`: it is not validated by the current reader and must be refused.
+
 Use the pull request number you were given, or find it with `gh pr view <branch> --json number`. Do not read the other reviewer's comments (`gh pr view --comments` shows them): the two reviews stay independent.
 
 The signature session comes only from `Signature session: <id>` in your brief. A subagent never mints a replacement; if it is absent or unsafe, use session `unknown` and make a local report. Use only verified effective model and effort metadata, independently `unknown` when unavailable: profile pins and aliases are not proof, and no thinking key does not mean off. Replace `<your model>` in the heading only with that verified model or `unknown`. Do not scrape transcripts, and sanitize the values as "Agent signatures" in `.claude/rules/agent-kit.md` requires.
