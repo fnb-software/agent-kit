@@ -386,34 +386,49 @@ for (const rule of ['process.start', 'nonempty `env`', 'command` string', 'provi
   'no retroactive signing or bulk migration', 'Action for projects with such scripts']) {
   check(readmeText.includes(rule), `README should document the signature limitation or action: ${rule}`);
 }
-for (const rule of ['instruction-only', 'not comprehensively validated', "<<'REVIEW_RECORD'", 'native single-quoted here-string', '--body', 'finally', '$null', 'Test-Path Env:']) {
-  check(workflow.includes(rule), `the shared signature rules should describe shell-specific instruction-only input: ${rule}`);
+for (const rule of ['instruction-only', 'not comprehensively validated', "<<'REVIEW_RECORD'", 'Bash only', 'Bash/Git Bash', 'quoted, shell-safe input']) {
+  check(workflow.includes(rule), `the shared signature rules should describe role-scoped instruction-only input: ${rule}`);
 }
-check(!workflow.includes('must be refused') && !workflow.includes('body-file <path>'),
-  'the shared signature rules should not claim guard refusal or require body files');
-for (const rule of ["<<'REVIEW_RECORD'", 'quoted, shell-safe input', "--body @'", 'native single-quoted here-string', 'finally', '$null']) {
-  check(leadText.includes(rule), `the lead should use shell-specific signed input: ${rule}`);
+check(!workflow.includes('must be refused') && !workflow.includes('body-file <path>') && !workflow.includes('Test-Path Env:')
+  && !workflow.includes('For PowerShell lead and reviewer comments') && !workflow.includes('For a PowerShell report invocation'),
+  'the shared signature rules should not prescribe lead/reviewer PowerShell forms or claim guard refusal');
+for (const rule of ["<<'REVIEW_RECORD'", 'quoted, shell-safe input', 'Bash only', 'Bash/Git Bash', 'gh pr create', 'gh pr edit', 'gh issue create', 'gh issue close', 'handover']) {
+  check(leadText.includes(rule), `the lead should label its signed paths Bash only: ${rule}`);
 }
-check(!leadText.includes('--body-file <path>') && !leadText.includes('must be refused'),
-  'the lead should not require body files or claim guard refusal');
-for (const role of ['implementer', 'code-reviewer', 'consistency-reviewer']) {
+for (const rule of ['Then open the pull request with the **Bash only** form', 'update it with the **Bash only** form',
+  '**Bash only:** `gh issue close', 'then use the **Bash only** form `gh issue create',
+  'using the **Bash only** quoted-heredoc comment form', 'open an issue with the **Bash only** form',
+  '## Review record\n\n**Bash only:**', 'Then open a new issue with the **Bash only** form',
+  '**Bash only:** use this quoted input']) {
+  check(leadText.includes(rule), `the lead should clearly label this signed example Bash only: ${rule}`);
+}
+check(!leadText.includes('--body-file <path>') && !leadText.includes('must be refused') && !leadText.includes('```powershell')
+  && !leadText.includes('native single-quoted here-string') && !leadText.includes('scoped save/restore') && !leadText.includes('Test-Path Env:'),
+  'lead-only signed commands and report invocations should stay Bash only');
+check(implementerText.includes('Bash only') && implementerText.includes("--body @'") && implementerText.includes('native single-quoted here-string')
+  && implementerText.includes('## Implementer findings') && !implementerText.includes('--body-file <path>') && !implementerText.includes('must be refused'),
+  'only the implementer should have a role-facing native PowerShell findings form');
+for (const role of ['code-reviewer', 'consistency-reviewer']) {
   const text = read(fresh, `.claude/agents/${role}.md`);
-  check(text.includes('Bash-only') && text.includes('--body') && text.includes('native single-quoted here-string')
+  check(text.includes('Bash only') && !text.includes('```powershell') && !text.includes('native single-quoted here-string')
     && !text.includes('--body-file <path>') && !text.includes('must be refused'),
-  `${role}: signed command instructions should prefer native PowerShell input without body-file or refusal claims`);
+  `${role}: reviewer reports should stay Bash only without a PowerShell alternative`);
 }
-for (const rule of ['finally', '$null', 'Test-Path Env:AGENT_KIT_SESSION_ID', 'Test-Path Env:AGENT_KIT_SIGNATURE', "--body @'"]) {
-  check(readmeText.includes(rule), `README should document the scoped PowerShell invocation or native body input: ${rule}`);
+for (const rule of ['Bash only', 'Bash/Git Bash', 'Implementer findings', "--body @'", 'native single-quoted here-string']) {
+  check(readmeText.includes(rule), `README should scope the native signed form to the implementer: ${rule}`);
 }
-check(!readmeText.includes('must be refused') && !readmeText.includes('body-file <path>'),
-  'README should not claim guard refusal or require body files for signed input');
+check(!readmeText.includes('must be refused') && !readmeText.includes('body-file <path>') && !readmeText.includes('Test-Path Env:')
+  && !readmeText.includes('For PowerShell lead and reviewer comments') && !readmeText.includes('For a PowerShell report invocation'),
+  'README should not prescribe lead/reviewer PowerShell forms or report restoration');
 const changelogText = readFileSync(join(KIT, 'CHANGELOG.md'), 'utf8');
 for (const rule of [`## ${version}`, 'fresh opaque `ak_` ID', 'no retroactive signing or bulk migration',
   'actual model/effort metadata only', 'report-script action', 'AGENT_KIT_SESSION_ID', 'AGENT_KIT_SIGNATURE']) {
   check(changelogText.includes(rule), `CHANGELOG should cover the signature change: ${rule}`);
 }
-check(changelogText.includes('no guard behavior changes') && changelogText.includes('finally')
-  && !changelogText.includes('must be refused'), 'CHANGELOG should describe the final instruction-only, no-guard-change diff');
+const fixRound = changelogText.split('\n').find((line) => line.includes('#123 fix round')) ?? '';
+check(fixRound.includes('Bash only') && fixRound.includes('implementer') && fixRound.includes('no guard behavior changes')
+  && !fixRound.includes('finally') && !fixRound.includes('Test-Path') && !fixRound.includes('$LASTEXITCODE'),
+  'CHANGELOG should describe the final role-scoped, instruction-only, no-guard-change diff');
 check(leadText.includes('`git show origin/<base>:.claude/agent-kit/version.json`'), "the lead should read the project's kit version from the fetched base");
 check((await hook(fresh, 'guard-git.mjs', listTags)).status === 0, "the installed git guard should let the lead's version check run");
 // The notes it shows with an update: read from the same repository at the offered tag, past both guards, as information only.

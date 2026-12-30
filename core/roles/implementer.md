@@ -29,7 +29,20 @@ Post a findings comment using the shell-appropriate quoted form below (a Bash he
 REPORT
 ```
 
-The quoted heredoc above is Bash-only. In PowerShell, pass the same findings body directly as a native single-quoted here-string to `--body`; do not pipe it to `--body-file -`, and do not use Bash `NAME=value` assignments or Bash heredocs in PowerShell. Every signed comment requires quoted, shell-safe input; never evaluate signature backticks. This is an instruction-only safe form; the wrapper and guards do not comprehensively validate signature syntax.
+The quoted heredoc above is **Bash only**. Where the implementer's role appendix explicitly supports PowerShell, pass the same findings body directly as a native single-quoted here-string to `--body`:
+
+```powershell
+{{gh}} gh pr comment <number> --body @'
+<!-- agent -->
+## Implementer findings
+
+...
+
+**Agent:** model `<model-or-unknown>`; effort `<effort-or-unknown>`; session `<session-id-or-unknown>`
+'@
+```
+
+Do not use this PowerShell form for the lead or reviewers. Every signed comment requires quoted, shell-safe input; never evaluate signature backticks. This is an instruction-only safe form; the wrapper and guards do not comprehensively validate signature syntax.
 
 Your proposed pull request description is an unsigned draft for the lead: leave it unsigned in your report. The lead appends its own signature when creating or editing the description.
 

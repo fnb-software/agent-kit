@@ -303,45 +303,22 @@ check(recordShell.status === 0 && recordShell.stdout.replaceAll('\r\n', '\n') ==
   && !recordShell.stderr.includes('command not found'),
   `the quoted lead review record should execute without evaluating signature fields: ${recordShell.status} ${recordShell.stdout}${recordShell.stderr}`);
 
-// These are execution probes for the documented instructions, not new guard-refusal assertions.
+// The implementer's appendix explicitly permits PowerShell; the lead and reviewers do not get this probe or form.
 const psProgram = WINDOWS ? 'powershell.exe' : 'pwsh';
 const hasPowerShell = WINDOWS || spawnSync(psProgram, ['--version'], { stdio: 'ignore' }).status === 0;
 if (hasPowerShell) {
   const ps = (command) => spawnSync(psProgram, ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', command], { encoding: 'utf8' });
-  const directProbe = ps(`& {\n  node -e 'console.log(process.argv[2])' -- --body @'\n${REVIEW_RECORD_BODY}\n'@\n}`);
-  check(directProbe.status === 0 && directProbe.stdout.replaceAll('\r\n', '\n') === `${REVIEW_RECORD_BODY}\n`
-    && !directProbe.stderr.includes('command not found'),
-  `PowerShell should pass a signed native here-string directly to --body without evaluating backticks: ${directProbe.status} ${directProbe.stdout}${directProbe.stderr}`);
+  const implementerBody = `<!-- agent -->
+## Implementer findings
 
-  const scopedReport = (session, signature) => `& {
-  $hadSession = Test-Path Env:AGENT_KIT_SESSION_ID
-  $hadSignature = Test-Path Env:AGENT_KIT_SIGNATURE
-  $oldSession = $env:AGENT_KIT_SESSION_ID
-  $oldSignature = $env:AGENT_KIT_SIGNATURE
-  try {
-    $env:AGENT_KIT_SESSION_ID = '${session}'
-    $env:AGENT_KIT_SIGNATURE = '${signature}'
-    node -e 'console.log(process.env.AGENT_KIT_SESSION_ID + String.fromCharCode(124) + process.env.AGENT_KIT_SIGNATURE)'
-  } finally {
-    if ($hadSession) { $env:AGENT_KIT_SESSION_ID = $oldSession } else { $env:AGENT_KIT_SESSION_ID = $null }
-    if ($hadSignature) { $env:AGENT_KIT_SIGNATURE = $oldSignature } else { $env:AGENT_KIT_SIGNATURE = $null }
-  }
-}`;
-  const absentProbe = ps(`$env:AGENT_KIT_SESSION_ID = $null
-$env:AGENT_KIT_SIGNATURE = $null
-${scopedReport('probe-session', 'probe-signature')}
-Write-Output "after=$(Test-Path Env:AGENT_KIT_SESSION_ID)|$(Test-Path Env:AGENT_KIT_SIGNATURE)"`);
-  check(absentProbe.status === 0 && absentProbe.stdout.includes('probe-session|probe-signature')
-    && absentProbe.stdout.replaceAll('\r\n', '\n').includes('after=False|False\n'),
-  `PowerShell scoped report values should be absent afterward when initially absent: ${absentProbe.status} ${absentProbe.stdout}${absentProbe.stderr}`);
-  const existingProbe = ps(`$env:AGENT_KIT_SESSION_ID = 'before-session'
-$env:AGENT_KIT_SIGNATURE = 'before-signature'
-${scopedReport('probe-session-2', 'probe-signature-2')}
-Write-Output "restored=$env:AGENT_KIT_SESSION_ID|$env:AGENT_KIT_SIGNATURE"`);
-  check(existingProbe.status === 0 && existingProbe.stdout.includes('probe-session-2|probe-signature-2')
-    && existingProbe.stdout.replaceAll('\r\n', '\n').includes('restored=before-session|before-signature\n'),
-  `PowerShell scoped report values should restore preexisting values: ${existingProbe.status} ${existingProbe.stdout}${existingProbe.stderr}`);
-} else console.log('PowerShell execution probes skipped: no PowerShell/pwsh available');
+A finding.
+
+${SIGNATURE}`;
+  const directProbe = ps(`& {\n  node -e 'console.log(process.argv[2])' -- --body @'\n${implementerBody}\n'@\n}`);
+  check(directProbe.status === 0 && directProbe.stdout.replaceAll('\r\n', '\n') === `${implementerBody}\n`
+    && !directProbe.stderr.includes('command not found'),
+  `PowerShell should pass the implementer's signed native here-string directly to --body without evaluating backticks: ${directProbe.status} ${directProbe.stdout}${directProbe.stderr}`);
+} else console.log('Implementer PowerShell execution probe skipped: no PowerShell/pwsh available');
 
 // A blocked main session has to learn from the refusal how to run its command.
 const refusal = (await run({ command: 'gh pr merge 7', cwd: main })).error;

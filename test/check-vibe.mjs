@@ -717,6 +717,9 @@ for (const name of SET) {
   const shared = read(project, `.claude/agents/${role}.md`).split('-->\n\n')[1];
   check(instructions?.startsWith(shared), `${name}: the role text should be Claude Code's`);
   check(instructions?.includes(SIGNATURE_TEMPLATE), `${name}: the shared signature format should survive Vibe composition`);
+  check((instructions?.includes('native single-quoted here-string') ?? false) === (role === 'implementer')
+    && (instructions?.includes("--body @'") ?? false) === (role === 'implementer'),
+  `${name}: only the implementer should have a role-facing native PowerShell signed form`);
   check(instructions?.includes('profile model and thinking pins') && instructions.includes('writer/reviewer model records')
     && instructions.includes('human-on-doubt review') && instructions.includes('each unavailable field is independently `unknown`')
     && instructions.includes("Do not infer either the writer's or the reviewer's model"),
@@ -794,8 +797,9 @@ check(led?.includes('profile model and thinking pins') && led.includes('writer/r
   && !led.includes('implementer-paid` runs on') && !led.includes('code-reviewer-paid` runs on'),
   'the Vibe lead should treat every profile model and thinking value as a request, not effective metadata');
 check(led?.includes('process.start') && led.includes('nonempty `env`') && led.includes('command` string')
-  && led.includes('scoped save/restore'),
-  'the Vibe lead should document shell-specific scoped signature assignments without loosening the environment guard');
+  && led.includes('Bash/Git Bash') && led.includes('stops on PowerShell') && !led.includes('scoped save/restore')
+  && !led.includes('native single-quoted here-string'),
+  'the Vibe lead should use Bash/Git Bash signature assignments and stop on PowerShell without loosening the environment guard');
 for (const needed of ['enabled_tools = ["bash","git_bash","powershell","read_file","skill"]', 'skill.read', 'no separate `grep` tool', 'shell `grep` or `rg`',
   'process.write', 'every git or gh write they recognize', 'the older built-in `explore` started without shell']) {
   check(readmeText.includes(needed), `README should document the explore capability: ${needed}`);

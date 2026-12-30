@@ -134,45 +134,30 @@ node --input-type=module -e "import { randomBytes } from 'node:crypto'; console.
 
 The result is `ak_` plus 22 base64url characters (`^ak_[A-Za-z0-9_-]{22}$`, 128 bits). It is opaque: never substitute or publish a platform session ID, role record, path or transcript for a signature, and do not coordinate with or store the ID in cursor/outbox state.
 
-Propagate it in every standalone subagent brief as `Signature session: <id>`. For each report-script invocation, the lead constructs a **new script-specific signature** and supplies `AGENT_KIT_SESSION_ID=<id>` plus `AGENT_KIT_SIGNATURE='<complete final signature line>'`. The trusted script only appends that supplied line. The lead independently uses the script's verified effective model and effort, or `unknown` for either unavailable field, and never copies the lead's model or effort; the session is the propagated opaque ID or independently `unknown` if missing or invalid. For Bash, put these per-command assignments in the command string, not in a background-process environment option, and quote the complete signature line safely for the shell. For PowerShell, use the scoped save/restore script block below for both values so they do not persist after the invocation. In Vibe, `process.start` with a nonempty `env` is guard-refused; use the assignments in its `command` string instead, without changing the guard. A subagent never mints a replacement: if propagation is lost, use session `unknown` and make a local report. Internal generation, propagation, compaction and resume chatter stays local unless directly relevant to the item.
+Propagate it in every standalone subagent brief as `Signature session: <id>`. For each report-script invocation, the lead constructs a **new script-specific signature** and supplies `AGENT_KIT_SESSION_ID=<id>` plus `AGENT_KIT_SIGNATURE='<complete final signature line>'`. The trusted script only appends that supplied line. The lead independently uses the script's verified effective model and effort, or `unknown` for either unavailable field, and never copies the lead's model or effort; the session is the propagated opaque ID or independently `unknown` if missing or invalid. For a Bash-only lead, put these per-command assignments in the command string, not in a background-process environment option, and quote the complete signature line safely for Bash/Git Bash. A role that requires Bash/Git Bash and stops on PowerShell must not be given a PowerShell report form. In Vibe, `process.start` with a nonempty `env` is guard-refused; use the assignments in its `command` string instead, without changing the guard. A subagent never mints a replacement: if propagation is lost, use session `unknown` and make a local report. Internal generation, propagation, compaction and resume chatter stays local unless directly relevant to the item.
 
 ### Shell-specific signed input
 
 Signature syntax is instruction-only; the wrapper and guards do not comprehensively validate it. Use quoted input so signature backticks remain data.
 
-For Bash lead review records, keep the quoted `<<'REVIEW_RECORD'` heredoc. For PowerShell lead and reviewer comments, pass a native single-quoted here-string directly to `--body`; do not pipe it to `--body-file -`:
+Lead-only signed commands and the Vibe lead's report invocations are **Bash only**. The Vibe lead requires Bash/Git Bash and stops on PowerShell; do not add PowerShell alternatives or report-invocation examples to that role. Keep lead review records on the quoted `<<'REVIEW_RECORD'` heredoc. Every signed lead comment or description requires quoted, shell-safe input; never use an unquoted heredoc or evaluate signature backticks.
+
+The implementer is the only role with a role-facing PowerShell alternative in this change. Where its appendix explicitly supports PowerShell, its findings comment uses a native single-quoted here-string directly to `--body`:
 
 ```powershell
 node .claude/agent-gh.mjs gh pr comment <number> --body @'
 <!-- agent -->
-## Review
+## Implementer findings
+
+...
 
 **Agent:** model `unknown`; effort `unknown`; session `unknown`
 '@
 ```
 
-Do not use Bash `NAME=value` assignments or Bash heredocs in PowerShell. For other signed commands, use the corresponding native quoted body or comment input rather than Bash syntax. Every signed lead comment or description requires quoted, shell-safe input; never use an unquoted heredoc or evaluate signature backticks.
+Do not apply this PowerShell form to lead or reviewer comments.
 
-For Bash report invocations, use per-command `NAME=value` assignments. For a PowerShell report invocation, scope both environment values and restore them in `finally`. Save whether each variable existed and its prior value; assign `$null` when it was previously absent:
-
-```powershell
-& {
-  $hadSession = Test-Path Env:AGENT_KIT_SESSION_ID
-  $hadSignature = Test-Path Env:AGENT_KIT_SIGNATURE
-  $oldSession = $env:AGENT_KIT_SESSION_ID
-  $oldSignature = $env:AGENT_KIT_SIGNATURE
-  try {
-    $env:AGENT_KIT_SESSION_ID = '<id>'
-    $env:AGENT_KIT_SIGNATURE = '<script-specific complete signature line>'
-    node <report-script> <arguments>
-  } finally {
-    if ($hadSession) { $env:AGENT_KIT_SESSION_ID = $oldSession } else { $env:AGENT_KIT_SESSION_ID = $null }
-    if ($hadSignature) { $env:AGENT_KIT_SIGNATURE = $oldSignature } else { $env:AGENT_KIT_SIGNATURE = $null }
-  }
-}
-```
-
-This restores preexisting values and leaves initially absent values absent after the invocation.
+For Bash report invocations, use per-command `NAME=value` assignments in the command string and quote the complete signature line safely. The values must not persist after the invocation; no PowerShell report form is prescribed for a Bash-only lead.
 
 ### Actual metadata, privacy and edits
 
@@ -365,7 +350,7 @@ Agents change nothing outside the project the session was started in, and take n
 
 - **Inside**: the repository's folder and its worktrees, temporary folders, and Claude Code's own data about this project (`~/.claude/projects/<this project>/`, such as its memory) and its plans (`~/.claude/plans/`). A Vibe session has neither of those two: only the repository, its worktrees and temporary folders. Anything else is outside, your home folder and `~/.claude/settings.json` included.
 - **Refused outside**: the file tools (Edit, Write, NotebookEdit); shell file commands and redirects whose paths can be read (`rm`, `mv`, `cp`, `>`, `Remove-Item`, `Set-Content` and the like), a path through a link included; git writes; `gh` writes to another repository; `git config --global`. A push or a `gh` write goes to the `origin` repository (or the one set with `gh repo set-default`) only, not to another remote such as a fork's `upstream`. Reading stays open.
-- **Issues elsewhere**: the one write in another repository is a new issue:
+- **Issues elsewhere**: the one write in another repository is a new issue. **Bash only:**
 
   ```sh
   node .claude/agent-gh.mjs file-issue <owner>/<repo> --title "<title>" --body-file -
