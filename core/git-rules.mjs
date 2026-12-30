@@ -125,7 +125,8 @@ const literalArchivePath = (word) => literalArchiveWord(word) && !word.startsWit
 
 /** Whether one parsed command is the sole direct, literal Git Bash archive read allowed to a subagent. */
 function literalArchive(cmd, text) {
-  if (cmd.scope.length || cmd.heredocs.length || cmd.redirects.length || [...text].some((c) => ARCHIVE_SHELL.has(c))) return false;
+  // parse() treats CR as whitespace, while Git Bash removes it before argv; never trust words after a raw CR.
+  if (text.includes('\r') || cmd.scope.length || cmd.heredocs.length || cmd.redirects.length || [...text].some((c) => ARCHIVE_SHELL.has(c))) return false;
   const words = cmd.words;
   let n = 0;
   if (words[n++] !== 'git') return false;
@@ -143,7 +144,7 @@ function literalArchive(cmd, text) {
   for (let i = 0; i < args.length; i++) {
     const arg = args[i];
     if (paths) {
-      // Option-like pathspecs stay refused: the own-project classifier's post--- handling is issue #122.
+      // Option-like pathspecs stay refused rather than being reinterpreted by this narrow exception.
       if (!literalArchivePath(arg)) return false;
     } else if (arg === '--') {
       if (!revision) return false;

@@ -77,7 +77,7 @@ for (const agent of ['Explore', 'code-reviewer', 'implementer']) {
 }
 
 // A subagent may read a local repository with one literal Git Bash archive command. Everything else stays on the
-// existing refusal path, including the generic --help exception and the own-project post--- pathspec issue #122.
+// existing refusal path, including the generic --help exception and option-like post--- pathspecs.
 const archiveReads = [
   'git archive HEAD', 'git archive --format=tar HEAD', 'git archive --format tar HEAD', 'git archive HEAD --format=tar',
   'git archive -l', 'git archive --list', 'git -C . archive HEAD', `git -C "${slashed(tree)}" archive HEAD`,
@@ -94,6 +94,8 @@ const archiveRefusals = [
   'env git archive HEAD', 'env -S "git archive HEAD"', 'bash -c "git archive HEAD"', 'git archive $(echo HEAD)', 'git archive $REV',
   'git archive HEAD*', 'git archive `echo HEAD`', 'git archive $((1+1))', "git archive HEAD <<EOF\nfoo\nEOF", 'git archive HEAD <<< foo',
   'x=$(git archive HEAD)', 'git archive HEAD -- --output=x', 'git archive HEAD -- -o out.tar', 'git archive --help', 'git archive HEAD --help',
+  // These cases contain raw carriage returns when evaluated, not printable backslash-r text.
+  'git archive HEAD --\routput=x', 'git archive HEAD --\rformat=zip HEAD', 'git archive HEAD --\rremote=origin HEAD',
 ];
 for (const agent of ['Explore', 'code-reviewer', 'consistency-reviewer', 'implementer']) {
   add(true, agent, archiveReads);
