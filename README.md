@@ -134,27 +134,13 @@ node --input-type=module -e "import { randomBytes } from 'node:crypto'; console.
 
 The result is `ak_` plus 22 base64url characters (`^ak_[A-Za-z0-9_-]{22}$`, 128 bits). It is opaque: never substitute or publish a platform session ID, role record, path or transcript for a signature, and do not coordinate with or store the ID in cursor/outbox state.
 
-Propagate it in every standalone subagent brief as `Signature session: <id>`. For each report-script invocation, the lead constructs a **new script-specific signature** and supplies `AGENT_KIT_SESSION_ID=<id>` plus `AGENT_KIT_SIGNATURE='<complete final signature line>'`. The trusted script only appends that supplied line. The lead independently uses the script's verified effective model and effort, or `unknown` for either unavailable field, and never copies the lead's model or effort; the session is the propagated opaque ID or independently `unknown` if missing or invalid. Put these per-command assignments in the command string, not in a background-process environment option, and quote the complete signature line safely for the shell. In Vibe, `process.start` with a nonempty `env` is guard-refused; use the assignments in its `command` string instead, without changing the guard. A subagent never mints a replacement: if propagation is lost, use session `unknown` and make a local report. Internal generation, propagation, compaction and resume chatter stays local unless directly relevant to the item.
+Propagate it in every standalone subagent brief as `Signature session: <id>`. For each report-script invocation, the lead constructs a **new script-specific signature** and supplies `AGENT_KIT_SESSION_ID=<id>` plus `AGENT_KIT_SIGNATURE='<complete final signature line>'`. The trusted script only appends that supplied line. The lead independently uses the script's verified effective model and effort, or `unknown` for either unavailable field, and never copies the lead's model or effort; the session is the propagated opaque ID or independently `unknown` if missing or invalid. For Bash, put these per-command assignments in the command string, not in a background-process environment option, and quote the complete signature line safely for the shell. For PowerShell, use the scoped save/restore script block below for both values so they do not persist after the invocation. In Vibe, `process.start` with a nonempty `env` is guard-refused; use the assignments in its `command` string instead, without changing the guard. A subagent never mints a replacement: if propagation is lost, use session `unknown` and make a local report. Internal generation, propagation, compaction and resume chatter stays local unless directly relevant to the item.
 
 ### Shell-specific signed input
 
-The `NAME=value` assignments and quoted heredocs in the Bash examples are Bash-only. For a PowerShell report invocation, use per-invocation `$env:` assignments:
+Signature syntax is instruction-only; the wrapper and guards do not comprehensively validate it. Use quoted input so signature backticks remain data.
 
-```powershell
-& {
-  $env:AGENT_KIT_SESSION_ID='<id>'
-  $env:AGENT_KIT_SIGNATURE='<script-specific complete signature line>'
-  node <report-script> <arguments>
-}
-```
-
-For a signed PowerShell comment or description, use a body file with `--body-file <path>`, created with your file tool:
-
-```powershell
-node .claude/agent-gh.mjs gh pr comment <number> --body-file <path>
-```
-
-Alternatively, pass a native single-quoted here-string directly to `--body`:
+For Bash lead review records, keep the quoted `<<'REVIEW_RECORD'` heredoc. For PowerShell lead and reviewer comments, pass a native single-quoted here-string directly to `--body`; do not pipe it to `--body-file -`:
 
 ```powershell
 node .claude/agent-gh.mjs gh pr comment <number> --body @'
@@ -165,7 +151,28 @@ node .claude/agent-gh.mjs gh pr comment <number> --body @'
 '@
 ```
 
-A native here-string may also be assigned to `$body` for local use. Do not pipe it to `--body-file -`: the current reader does not validate that form and must be refused. Never use Bash `<<'REVIEW'` or `NAME=value` assignments in PowerShell. Every signed lead comment or description requires quoted, shell-safe input; never use an unquoted heredoc or evaluate signature backticks.
+Do not use Bash `NAME=value` assignments or Bash heredocs in PowerShell. For other signed commands, use the corresponding native quoted body or comment input rather than Bash syntax. Every signed lead comment or description requires quoted, shell-safe input; never use an unquoted heredoc or evaluate signature backticks.
+
+For Bash report invocations, use per-command `NAME=value` assignments. For a PowerShell report invocation, scope both environment values and restore them in `finally`. Save whether each variable existed and its prior value; assign `$null` when it was previously absent:
+
+```powershell
+& {
+  $hadSession = Test-Path Env:AGENT_KIT_SESSION_ID
+  $hadSignature = Test-Path Env:AGENT_KIT_SIGNATURE
+  $oldSession = $env:AGENT_KIT_SESSION_ID
+  $oldSignature = $env:AGENT_KIT_SIGNATURE
+  try {
+    $env:AGENT_KIT_SESSION_ID = '<id>'
+    $env:AGENT_KIT_SIGNATURE = '<script-specific complete signature line>'
+    node <report-script> <arguments>
+  } finally {
+    if ($hadSession) { $env:AGENT_KIT_SESSION_ID = $oldSession } else { $env:AGENT_KIT_SESSION_ID = $null }
+    if ($hadSignature) { $env:AGENT_KIT_SIGNATURE = $oldSignature } else { $env:AGENT_KIT_SIGNATURE = $null }
+  }
+}
+```
+
+This restores preexisting values and leaves initially absent values absent after the invocation.
 
 ### Actual metadata, privacy and edits
 
@@ -175,7 +182,7 @@ There is no retroactive signing or bulk migration. Description edits preserve ea
 
 ### Trusted report scripts
 
-Arbitrary project `leadOnlyScripts` are trusted to append the supplied **script-specific** signature themselves. The lead constructs that signature for each invocation using the propagated session and the script's independently verified model and effort, or independent `unknown` values; the script never inherits the lead's model or effort. Each script must read `AGENT_KIT_SESSION_ID` and `AGENT_KIT_SIGNATURE`, preserve line one and line two, and only append `AGENT_KIT_SIGNATURE` after a blank line as the final Markdown line. **Action for projects with such scripts:** migrate them to that contract. This is an instruction-only limitation, not signature enforcement; the kit does not add commit trailers, signature enforcement, a config key, an `agent-gh.mjs` rewrite or another signature-enforcement mechanism. The command reader only refuses invalid forms it cannot validate for the selected shell. The lead continues not reading what these scripts post.
+Arbitrary project `leadOnlyScripts` are trusted to append the supplied **script-specific** signature themselves. The lead constructs that signature for each invocation using the propagated session and the script's independently verified model and effort, or independent `unknown` values; the script never inherits the lead's model or effort. Each script must read `AGENT_KIT_SESSION_ID` and `AGENT_KIT_SIGNATURE`, preserve line one and line two, and only append `AGENT_KIT_SIGNATURE` after a blank line as the final Markdown line. **Action for projects with such scripts:** migrate them to that contract. This is an instruction-only limitation, not signature enforcement; the kit does not add commit trailers, guard changes, signature enforcement, a config key, an `agent-gh.mjs` rewrite or another signature-enforcement mechanism. Signature syntax and shell input are instruction-only conventions; the wrapper and guards do not comprehensively validate them. The lead continues not reading what these scripts post.
 
 ## `.claude/agent-kit.json`
 
@@ -311,7 +318,7 @@ At its start the lead runs `node .claude/agent-kit/adapters/vibe/plan.mjs` and t
 
 The script reads one file, `whoami_cache.json` in Vibe's home (`VIBE_HOME`, or `~/.vibe`), where Vibe 3.2.9 keeps what Mistral last said of your account. It is **an internal file of Vibe**, which another release may change. That folder also holds your credentials: the script reads no other file there and prints only `paid` or `free` with a reason of its own, nothing from the file. It answers `free` when the file is missing, unreadable or of another shape, when it has no entry of the last six hours (as long as Vibe goes by one), or when the entries disagree (one is kept for each credential). `paid` does not show that your account is served both models: with one that cannot be spawned, the lead is told to take the free set.
 
-A reviewer on the implementer's **verified effective** model is an exception the shared rules make for the free set only, as a trial, while the account's plan serves no second model: every change they review needs a human review, and the review record says when the reviewer and writer effective models are verified to be the same. If either effective model cannot be established, say that and retain human-on-doubt review. On a plan that serves a second model, their verdicts do not count as the required review. A paid reviewer has no exception: its verdict does not count for a change that a session on `mistral-5-0-flash` wrote **only when the reviewer's effective model is also verified as `mistral-5-0-flash`**; if effective models cannot be established, say that and require human review. The three workflow subagents have fixed **profile model requests**, not guaranteed effective models. With a model your account does not serve, Vibe either refuses to spawn the agent or spawns one that fails on its first turn.
+A reviewer on the implementer's **verified effective** model is an exception the shared rules make for the free set only, as a trial, while the account's plan serves no second model: every change they review needs a human review, and the review record says when the reviewer and writer effective models are verified to be the same. If either effective model cannot be established, say that and retain human-on-doubt review. On a plan that serves a second model, their verdicts do not count as the required review. A paid reviewer has no exception: its verdict does not count when you can verify that its effective model is the writer's effective model; if either effective model cannot be established, say that and require human review. The three workflow subagents have fixed **profile model requests**, not guaranteed effective models. With a model your account does not serve, Vibe either refuses to spawn the agent or spawns one that fails on its first turn.
 
 Vibe gives a subagent no worktree of its own: whoever spawns the implementer (the lead) creates one (`git worktree add`) and names its absolute path in the brief. The guards refuse the implementer's writes in the main working tree, by the file tools and by the shell commands they can read. A script, an interpreter, a build tool or a package manager run in the wrong folder writes there all the same, as does a path the guards cannot read (a variable, a substitution).
 

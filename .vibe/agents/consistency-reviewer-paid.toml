@@ -32,7 +32,7 @@ End the report body, a re-check of a fix included, with `Human review: needed on
 
 ## Post your report
 
-Post every report as your own comment on the pull request. Each verdict gets a new comment, a clean review and a re-check of a fix included; earlier ones are never edited or deleted. It goes through `agent-gh.mjs`, which posts as the agents' GitHub App. Its first line is still `<!-- agent -->`, which tells it apart from the user's own comments when the app is unavailable. The quoted delimiter keeps the shell from running what is in backticks:
+Post every report as your own comment on the pull request. Each verdict gets a new comment, a clean review and a re-check of a fix included; earlier ones are never edited or deleted. It goes through `agent-gh.mjs`, which posts as the agents' GitHub App. Its first line is still `<!-- agent -->`, which tells it apart from the user's own comments when the app is unavailable. In Bash, the quoted delimiter keeps the shell from running what is in backticks:
 
 ```bash
 node .claude/agent-gh.mjs gh pr comment <number> --body-file - <<'REVIEW'
@@ -40,7 +40,20 @@ node .claude/agent-gh.mjs gh pr comment <number> --body-file - <<'REVIEW'
 REVIEW
 ```
 
-The quoted heredoc above is Bash-only. In PowerShell, use a body file with `--body-file <path>` or pass a native single-quoted here-string directly to `--body`; do not use `<<'REVIEW'` or Bash `NAME=value` assignments. Do not pipe a native here-string to `--body-file -`: it is not validated by the current reader and must be refused.
+The quoted heredoc above is Bash-only. In PowerShell, pass the same report body directly as a native single-quoted here-string to `--body`:
+
+```powershell
+node .claude/agent-gh.mjs gh pr comment <number> --body @'
+<!-- agent -->
+## consistency-reviewer (<your model>) on <commit>
+
+<report>
+
+**Agent:** model `<model-or-unknown>`; effort `<effort-or-unknown>`; session `<session-id-or-unknown>`
+'@
+```
+
+Do not pipe it to `--body-file -`, and do not use Bash `NAME=value` assignments or Bash heredocs in PowerShell. Every signed comment requires quoted, shell-safe input; never evaluate signature backticks. This is an instruction-only safe form; the wrapper and guards do not comprehensively validate signature syntax.
 
 Use the pull request number you were given, or find it with `gh pr view <branch> --json number`. Do not read the other reviewer's comments (`gh pr view --comments` shows them): the two reviews stay independent.
 

@@ -793,8 +793,9 @@ check(led?.includes('profile model and thinking pins') && led.includes('writer/r
   && !led.includes('implementers run on') && !led.includes('reviewers run on')
   && !led.includes('implementer-paid` runs on') && !led.includes('code-reviewer-paid` runs on'),
   'the Vibe lead should treat every profile model and thinking value as a request, not effective metadata');
-check(led?.includes('process.start') && led.includes('nonempty `env`') && led.includes('command` string'),
-  'the Vibe lead should document command-string signature assignments without loosening the environment guard');
+check(led?.includes('process.start') && led.includes('nonempty `env`') && led.includes('command` string')
+  && led.includes('scoped save/restore'),
+  'the Vibe lead should document shell-specific scoped signature assignments without loosening the environment guard');
 for (const needed of ['enabled_tools = ["bash","git_bash","powershell","read_file","skill"]', 'skill.read', 'no separate `grep` tool', 'shell `grep` or `rg`',
   'process.write', 'every git or gh write they recognize', 'the older built-in `explore` started without shell']) {
   check(readmeText.includes(needed), `README should document the explore capability: ${needed}`);
@@ -802,7 +803,9 @@ for (const needed of ['enabled_tools = ["bash","git_bash","powershell","read_fil
 check(!readmeText.includes('`bash`, `read_file` and `grep`') && !readmeText.includes('under `auto-approve` Vibe may bypass profile lists'),
   'README should not retain the separate-grep or auto-approve claims');
 check(readmeText.includes('profile model requests') && readmeText.includes('verified effective')
-  && !readmeText.includes("The three workflow subagents' models are fixed") && !readmeText.includes('Your model is'),
+  && readmeText.includes("its effective model is the writer's effective model")
+  && !readmeText.includes("The three workflow subagents' models are fixed") && !readmeText.includes('Your model is')
+  && !readmeText.includes('session on `mistral-5-0-flash` wrote'),
   'README should present Vibe profile models as requests and require verified effective metadata');
 const wholeSection = (text, heading) => text?.split(`\n${heading}\n`)[1]?.split('\n## ')[0];
 const sharedSections = {

@@ -23,7 +23,7 @@ Any GitHub comment you post follows "Agent signatures" in `.claude/rules/agent-k
 
 Use the session from `Signature session: <id>` in your standalone brief. A subagent never mints a replacement; if it is absent or unsafe, use session `unknown` and make a local report. Use only verified effective model and effort metadata, independently `unknown` when unavailable; profile pins and aliases are not proof, and no thinking key does not mean off. Do not scrape transcripts or publish private values.
 
-Post a findings comment only through the quoted heredoc, without loosening a guard:
+Post a findings comment using the shell-appropriate quoted form below (a Bash heredoc or a PowerShell native `--body` here-string), without changing guard behavior:
 
 ```bash
 node .claude/agent-gh.mjs gh pr comment <number> --body-file - <<'REPORT'
@@ -36,7 +36,7 @@ node .claude/agent-gh.mjs gh pr comment <number> --body-file - <<'REPORT'
 REPORT
 ```
 
-The quoted heredoc above is Bash-only. In PowerShell, use a body file with `--body-file <path>` or pass a native single-quoted here-string directly to `--body`; do not use `<<'REPORT'` or Bash `NAME=value` assignments. Do not pipe a native here-string to `--body-file -`: it is not validated by the current reader and must be refused. Every signed comment requires quoted, shell-safe input; never evaluate signature backticks.
+The quoted heredoc above is Bash-only. In PowerShell, pass the same findings body directly as a native single-quoted here-string to `--body`; do not pipe it to `--body-file -`, and do not use Bash `NAME=value` assignments or Bash heredocs in PowerShell. Every signed comment requires quoted, shell-safe input; never evaluate signature backticks. This is an instruction-only safe form; the wrapper and guards do not comprehensively validate signature syntax.
 
 Your proposed pull request description is an unsigned draft for the lead: leave it unsigned in your report. The lead appends its own signature when creating or editing the description.
 
@@ -46,6 +46,6 @@ The lead has created your branch and the brief names it; without one, stop and s
 
 Every commit, merge, push and comment goes through `agent-gh.mjs` (`node .claude/agent-gh.mjs git commit ...`), so it shows as the agents' GitHub App; the rest is plain `git` and `gh`. If it warns that the app is unavailable, it has used the user's account: say so in your report. A hook refuses these four without it: in a tree without the script, run the main checkout's copy by its path.
 
-Those, and a pull request comment with your findings when asked (the signed quoted heredoc above, first line `<!-- agent -->`), are your only git and `gh` writes. You do not create branches, open or edit pull requests, label, merge, close, rebase, amend or force. A hook blocks the rest (the git guard): never work around it, report what you needed.
+Those, and a pull request comment with your findings when asked (the signed shell-appropriate form above, first line `<!-- agent -->`), are your only git and `gh` writes. You do not create branches, open or edit pull requests, label, merge, close, rebase, amend or force. A hook blocks the rest (the git guard): never work around it, report what you needed.
 
 Report: the worktree path (`git rev-parse --show-toplevel`), the branch and its head commit; the pull request's title and an unsigned description draft for the lead to sign and post (what the workflow asks of it), or what changes in it after a later round; what you changed and where; decisions you took that the brief did not settle; each command you ran with its real result; anything skipped, not verified, still failing or noticed outside the brief, each with why and its level ("Levels" in the workflow).

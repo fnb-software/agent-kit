@@ -126,9 +126,6 @@ export function parse(src, ps) {
       else if (c === '<' || c === '>' || (c === '&' && src[i + 1] === '>')) {
         if (word !== null && /^\d$/.test(word)) word = null;
         endWord();
-        // Bash heredocs are not PowerShell syntax. Do not let the shared reader validate them as PowerShell;
-        // a nested Bash command is parsed separately with ps=false.
-        if (ps && rest.startsWith('<<')) throw new Error('Bash heredoc is not PowerShell syntax');
         const doc = /^<<(-?)[ \t]*(\\?)(['"]?)([A-Za-z0-9_.-]+)\3/.exec(rest);
         if (rest.startsWith('<<<')) i += 3;
         else if (doc) {
