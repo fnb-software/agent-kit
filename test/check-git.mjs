@@ -1,7 +1,7 @@
 // Feeds sample hook inputs to the installed git guard, in a throwaway repository, and checks what it blocks: most in its
 // adapter (hooks.mjs), the rest to .claude/hooks/guard-git.mjs run as a process, for the wiring. Then tries the installed
 // .claude/agent-gh.mjs there, without the app's files and with made-up ones.
-import { spawn, execFileSync } from 'node:child_process';
+import { spawn, spawnSync, execFileSync } from 'node:child_process';
 import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
@@ -75,6 +75,35 @@ for (const agent of ['Explore', 'code-reviewer', 'implementer']) {
   add(true, agent, branchValueReads, { tool: 'PowerShell' });
   add(false, agent, branchValueWrites, { tool: 'PowerShell' });
 }
+
+// A subagent may read a local repository with one literal Git Bash archive command. Everything else stays on the
+// existing refusal path, including the generic --help exception and the own-project post--- pathspec issue #122.
+const archiveReads = [
+  'git archive HEAD', 'git archive --format=tar HEAD', 'git archive --format tar HEAD', 'git archive HEAD --format=tar',
+  'git archive -l', 'git archive --list', 'git -C . archive HEAD', `git -C "${slashed(tree)}" archive HEAD`,
+  'git archive HEAD~1', 'git archive HEAD -- README.md', 'git archive HEAD -- README.md AGENTS.md', 'git archive "HEAD"',
+  'git archive HEAD -- "README.md"',
+];
+const archiveRefusals = [
+  'git archive', 'git archive --format=tar', 'git archive HEAD extra', 'git archive -l HEAD', 'git archive --list --format=tar',
+  'git archive --format=tar --format=tar HEAD', 'git archive -o out.tar HEAD', 'git archive -oout.tar HEAD',
+  'git archive --output out.tar HEAD', 'git archive --output=out.tar HEAD', 'git archive --remote origin HEAD', 'git archive --remote=origin HEAD',
+  'git archive --exec foo HEAD', 'git archive --exec=foo HEAD', 'git archive --format=zip HEAD', 'git archive --format zip HEAD',
+  'git archive --format=tar.gz HEAD', 'git archive --format tgz HEAD', 'git archive --prefix=x HEAD', 'git archive --worktree-attributes HEAD',
+  'git archive HEAD | tar -x -C .', 'git archive HEAD > out.tar', 'git archive HEAD 2>&1', 'git archive HEAD && git status', 'echo ok; git archive HEAD',
+  'env git archive HEAD', 'env -S "git archive HEAD"', 'bash -c "git archive HEAD"', 'git archive $(echo HEAD)', 'git archive $REV',
+  'git archive HEAD*', 'git archive `echo HEAD`', 'git archive $((1+1))', "git archive HEAD <<EOF\nfoo\nEOF", 'git archive HEAD <<< foo',
+  'x=$(git archive HEAD)', 'git archive HEAD -- --output=x', 'git archive HEAD -- -o out.tar', 'git archive --help', 'git archive HEAD --help',
+];
+for (const agent of ['Explore', 'code-reviewer', 'consistency-reviewer', 'implementer']) {
+  add(true, agent, archiveReads);
+  add(false, agent, archiveRefusals);
+  add(false, agent, archiveReads, { tool: 'PowerShell' });
+  add(false, agent, ['git archive HEAD', 'git archive -o out.tar HEAD', 'git archive --format=zip HEAD', 'git archive HEAD > out.tar', 'git archive --help'], { tool: 'PowerShell' });
+}
+// The main session keeps its existing archive judgement, including output and pipeline forms.
+add(true, null, ['git archive HEAD', 'git archive', 'git archive -o out.tar HEAD', 'git archive HEAD | tar -x -C .', 'git archive --help'], { cwd: main });
+add(true, null, ['git archive HEAD', 'git archive --help'], { cwd: main, tool: 'PowerShell' });
 
 // A lead-only script writes to GitHub itself: only a dry run is a subagent's.
 for (const agent of ['Explore', 'code-reviewer', 'consistency-reviewer', 'implementer']) {
@@ -362,6 +391,21 @@ git(own, 'remote', 'set-url', 'origin', 'https://github.com/owner/repo.git');
 git(own, 'config', 'url.git@github.com:.pushInsteadOf', 'https://github.com/');
 if (!(await probe('git', 'push', 'probe::x', 'HEAD')).stderr.includes('unavailable for this push')) fail('the wrapper should warn when origin is still pushed to over SSH');
 await judged;
+
+// The allowed forms also work as real Git argv, without a shell interpreting the words.
+const archiveRepo = join(root, 'archive-repo');
+execFileSync('git', ['init', '-q', '-b', 'master', archiveRepo]);
+writeFileSync(join(archiveRepo, 'tracked.md'), 'tracked\n');
+git(archiveRepo, 'add', 'tracked.md');
+git(archiveRepo, 'commit', '-q', '-m', 'start');
+for (const args of [
+  ['archive', 'HEAD'], ['archive', '--format=tar', 'HEAD'], ['archive', '--format', 'tar', 'HEAD'],
+  ['archive', '-l'], ['archive', '--list'], ['-C', archiveRepo, 'archive', 'HEAD'], ['archive', 'HEAD', '--', 'tracked.md'],
+]) {
+  const done = spawnSync('git', args, { cwd: archiveRepo, encoding: 'utf8', maxBuffer: 4 * 1024 * 1024 });
+  if (done.status !== 0 || !done.stdout) fail(`real git archive argv should produce output: ${JSON.stringify(args)} (${done.status}) ${done.stderr}`);
+}
+
 rmSync(root, { recursive: true, force: true });
 
 rmSync(project, { recursive: true, force: true });

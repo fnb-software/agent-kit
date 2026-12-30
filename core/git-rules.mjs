@@ -115,6 +115,54 @@ export function reads(sub, args) {
   return false;
 }
 
+// The subagent archive exception is deliberately narrower than the shell reader. The reader does not retain whether
+// a metacharacter was quoted, so this accepts only plain literal words; anything else follows the existing refusal path.
+// This is an argument check, not a general shell parser.
+const ARCHIVE_SHELL = new Set(['$', '`', '*', '?', '[', ']', '{', '}', '<', '>', '&', '|', '(', ')', ';', '!']);
+// A tilde is dynamic only at the start of a word; elsewhere it is literal, as in HEAD~1.
+const literalArchiveWord = (word) => !!word && !word.startsWith('~');
+const literalArchivePath = (word) => literalArchiveWord(word) && !word.startsWith('-');
+
+/** Whether one parsed command is the sole direct, literal Git Bash archive read allowed to a subagent. */
+function literalArchive(cmd, text) {
+  if (cmd.scope.length || cmd.heredocs.length || cmd.redirects.length || [...text].some((c) => ARCHIVE_SHELL.has(c))) return false;
+  const words = cmd.words;
+  let n = 0;
+  if (words[n++] !== 'git') return false;
+  if (words[n] === '-C') {
+    if (!literalArchiveWord(words[n + 1]) || words[n + 1].startsWith('-')) return false;
+    n += 2;
+  }
+  if (words[n++] !== 'archive') return false;
+  const args = words.slice(n);
+  if (args.length === 1 && (args[0] === '-l' || args[0] === '--list')) return true;
+
+  let revision = false;
+  let format = false;
+  let paths = false;
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i];
+    if (paths) {
+      // Option-like pathspecs stay refused: the own-project classifier's post--- handling is issue #122.
+      if (!literalArchivePath(arg)) return false;
+    } else if (arg === '--') {
+      if (!revision) return false;
+      paths = true;
+    } else if (arg === '--format') {
+      if (format || args[i + 1] !== 'tar') return false;
+      format = true;
+      i++;
+    } else if (arg === '--format=tar') {
+      if (format) return false;
+      format = true;
+    } else {
+      if (arg.startsWith('-') || !literalArchiveWord(arg) || revision || /\s/.test(arg)) return false;
+      revision = true;
+    }
+  }
+  return revision;
+}
+
 /** The few writes of the implementer: on its branch, in its worktree. Returns why not, or null. */
 function implementerWrite(sub, args, state, elsewhere) {
   if (!['add', 'rm', 'mv', 'restore', 'commit', 'push', 'merge', 'switch', 'checkout'].includes(sub)) return `git ${sub} is not allowed`;
@@ -169,7 +217,9 @@ function judgeGit(args, type, state, asApp) {
   }
   const sub = args[n];
   const rest = args.slice(n + 1);
-  if (!sub || rest.includes('--help') || reads(sub, rest)) return null;
+  // The generic help exception must not bypass the subagent archive whitelist.
+  const help = rest.includes('--help') && !(type && sub === 'archive');
+  if (!sub || help || reads(sub, rest)) return null;
   const unwrapped = `git ${sub} must go through the agents' GitHub App: ${AS_APP} git ${sub} ...`;
   if (!type) return asApp || !APP_WRITES.includes(sub) ? null : unwrapped;
   if (type !== 'implementer') return `git ${sub} is a write`;
@@ -320,7 +370,7 @@ function judgeWords(words, cmd, type, state, ps, asApp = false) {
 }
 
 /** Why a subagent of this type, or the main session (type null), may not run this command, or null. */
-function judge(text, type, state, ps) {
+function judge(text, type, state, ps, outermost = false) {
   let commands;
   try {
     commands = parse(text, ps);
@@ -329,6 +379,8 @@ function judge(text, type, state, ps) {
     const writes = type ? new RegExp(['\\b(git|gh)\\b', ...scripts].join('|'), 'i') : /\bgh\b|\bgit\b[\s\S]*\b(commit|merge|push)\b/i;
     return writes.test(text) ? `${UNREADABLE} (${error.message})` : null;
   }
+  // Nested shells and wrappers re-enter the judge without this flag, so they cannot inherit the archive exception.
+  if (outermost && type && !ps && commands.length === 1 && literalArchive(commands[0], text)) return null;
   for (const cmd of commands) {
     const reason = judgeWords(cmd.words, cmd, type, state, ps);
     if (reason) return reason;
@@ -338,7 +390,7 @@ function judge(text, type, state, ps) {
 
 /** The text that refuses this command (`type`: the subagent's, null for the main session), or null to let it run. */
 export function refusal({ command, type, cwd, ps }) {
-  const reason = judge(command, type, { dir: cwd, branch: null }, ps);
+  const reason = judge(command, type, { dir: cwd, branch: null }, ps, true);
   if (!reason) return null;
   const rules = type === 'implementer' ? RULES.implementer : COMMENTERS.includes(type) ? RULES.reviewer : RULES.other;
   const advice = reason.startsWith(UNREADABLE) ? `${UNREADABLE_HINT} ${MAIN_RULE}` : MAIN_RULE;

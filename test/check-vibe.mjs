@@ -110,6 +110,9 @@ for (const [who, extra] of [['a subagent', SUB], ['a caller with no parent field
     check((await bash(command, extra)) !== null, `${who} should be refused: ${command}`);
   }
 }
+check((await bash('git archive HEAD', SUB)) === null, 'a subagent may run a literal Git Bash archive read');
+check((await bash('git archive HEAD > out.tar', SUB)) !== null, 'a subagent archive redirection should be refused');
+if (WINDOWS) check((await bash('git archive HEAD', SUB, { shell: '' })) !== null, 'PowerShell should not inherit the archive read exception');
 
 // Background processes.
 const start = (args, extra) => call('process.start', args, extra);
