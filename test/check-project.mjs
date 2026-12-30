@@ -261,6 +261,9 @@ const { version } = JSON.parse(readFileSync(new URL('../package.json', import.me
 const SIGNATURE_ID = 'ak_abcdefghijklmnopqrstuv';
 const SIGNATURE = '**Agent:** model `unknown`; effort `unknown`; session `' + SIGNATURE_ID + '`';
 const signedBody = ['<!-- agent -->', '## A problem', '', 'The details.', '', SIGNATURE].join('\n');
+const psFileIssue = `node .claude/agent-gh.mjs file-issue someone/other --title "A problem" --body @'\n${signedBody}\n'@`;
+const psFileGuard = await run({ command: psFileIssue, tool: 'PowerShell' });
+check(psFileGuard.code === 0, `the main session's signed PowerShell file-issue should pass the installed project guard: ${psFileGuard.code} ${psFileGuard.error}`);
 const filed = fileIssue(['someone/other', '--title', 'A problem', '--body-file', '-'], { input: signedBody });
 const [installation, token, label, issue] = filed.seen;
 check(filed.status === 0 && filed.stdout.trim() === 'https://github.com/someone/other/issues/5' && filed.stderr === '', `file-issue should print the issue's address: ${filed.status} ${filed.stdout}${filed.stderr}`);

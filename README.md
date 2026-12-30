@@ -134,20 +134,20 @@ node --input-type=module -e "import { randomBytes } from 'node:crypto'; console.
 
 The result is `ak_` plus 22 base64url characters (`^ak_[A-Za-z0-9_-]{22}$`, 128 bits). It is opaque: never substitute or publish a platform session ID, role record, path or transcript for a signature, and do not coordinate with or store the ID in cursor/outbox state.
 
-Propagate it in every standalone subagent brief as `Signature session: <id>`. For each report-script invocation, the lead constructs a **new script-specific signature** and supplies `AGENT_KIT_SESSION_ID=<id>` plus `AGENT_KIT_SIGNATURE='<complete final signature line>'`. The trusted script only appends that supplied line. The lead independently uses the script's verified effective model and effort, or `unknown` for either unavailable field, and never copies the lead's model or effort; the session is the propagated opaque ID or independently `unknown` if missing or invalid. For a Bash-only lead, put these per-command assignments in the command string, not in a background-process environment option, and quote the complete signature line safely for Bash/Git Bash. A role that requires Bash/Git Bash and stops on PowerShell must not be given a PowerShell report form. In Vibe, `process.start` with a nonempty `env` is guard-refused; use the assignments in its `command` string instead, without changing the guard. A subagent never mints a replacement: if propagation is lost, use session `unknown` and make a local report. Internal generation, propagation, compaction and resume chatter stays local unless directly relevant to the item.
+Propagate it in every standalone subagent brief as `Signature session: <id>`. For each report-script invocation, the lead constructs a **new script-specific signature** and supplies `AGENT_KIT_SESSION_ID=<id>` plus `AGENT_KIT_SIGNATURE='<complete final signature line>'`. The trusted script only appends that supplied line. The lead independently uses the script's verified effective model and effort, or `unknown` for either unavailable field, and never copies the lead's model or effort; the session is the propagated opaque ID or independently `unknown` if missing or invalid. For Bash/Git Bash, put these per-command assignments in the command string, not in a background-process environment option, and quote the complete signature line safely for the shell. A lead whose own appendix/frontmatter requires Bash/Git Bash and stops on PowerShell must not be given a PowerShell report form; that lead-only restriction does not apply to a main session acting without a lead. In Vibe, `process.start` with a nonempty `env` is guard-refused; use the assignments in its `command` string instead, without changing the guard. A subagent never mints a replacement: if propagation is lost, use session `unknown` and make a local report. Internal generation, propagation, compaction and resume chatter stays local unless directly relevant to the item.
 
 ### Shell-specific signed input
 
 Signature syntax is instruction-only; the wrapper and guards do not comprehensively validate it. Use quoted input so signature backticks remain data.
 
-Lead-only signed commands and the Vibe lead's report invocations are **Bash only**. The Vibe lead requires Bash/Git Bash and stops on PowerShell; do not add PowerShell alternatives or report-invocation examples to that role. Keep lead review records on the quoted `<<'REVIEW_RECORD'` heredoc. Every signed lead comment or description requires quoted, shell-safe input; never use an unquoted heredoc or evaluate signature backticks.
+A lead whose own appendix/frontmatter requires Bash/Git Bash uses the **Bash only** signed forms in its role; that restriction does not apply to a main session acting without a lead or to reviewers. Keep lead review records on the quoted `<<'REVIEW_RECORD'` heredoc. Every signed comment or description requires quoted, shell-safe input; never use an unquoted heredoc or evaluate signature backticks.
 
-The implementer is the only role with a role-facing PowerShell alternative in this change. Where its appendix explicitly supports PowerShell, its findings comment uses a native single-quoted here-string directly to `--body`:
+A main session without a lead and Vibe reviewers may use a native single-quoted PowerShell here-string directly to `--body` for signed comments and descriptions. The implementer retains its own native PowerShell findings form. Pass the role-specific body directly:
 
 ```powershell
 node .claude/agent-gh.mjs gh pr comment <number> --body @'
 <!-- agent -->
-## Implementer findings
+## <role-specific heading>
 
 ...
 
@@ -155,9 +155,9 @@ node .claude/agent-gh.mjs gh pr comment <number> --body @'
 '@
 ```
 
-Do not apply this PowerShell form to lead or reviewer comments.
+The implementer's form uses `## Implementer findings`; reviewer forms use their role heading. Do not apply the Vibe lead's Bash-only stop to these roles.
 
-For Bash report invocations, use per-command `NAME=value` assignments in the command string and quote the complete signature line safely. The values must not persist after the invocation; no PowerShell report form is prescribed for a Bash-only lead.
+For report scripts, use per-command assignments in the shell required by the caller. For a lead whose own appendix/frontmatter requires Bash/Git Bash, use Bash `NAME=value` assignments in the command string and do not add a PowerShell report form for that lead. The values must not persist after the invocation.
 
 ### Actual metadata, privacy and edits
 
@@ -350,13 +350,26 @@ Agents change nothing outside the project the session was started in, and take n
 
 - **Inside**: the repository's folder and its worktrees, temporary folders, and Claude Code's own data about this project (`~/.claude/projects/<this project>/`, such as its memory) and its plans (`~/.claude/plans/`). A Vibe session has neither of those two: only the repository, its worktrees and temporary folders. Anything else is outside, your home folder and `~/.claude/settings.json` included.
 - **Refused outside**: the file tools (Edit, Write, NotebookEdit); shell file commands and redirects whose paths can be read (`rm`, `mv`, `cp`, `>`, `Remove-Item`, `Set-Content` and the like), a path through a link included; git writes; `gh` writes to another repository; `git config --global`. A push or a `gh` write goes to the `origin` repository (or the one set with `gh repo set-default`) only, not to another remote such as a fork's `upstream`. Reading stays open.
-- **Issues elsewhere**: the one write in another repository is a new issue. **Bash only:**
+- **Issues elsewhere**: the one write in another repository is a new issue. The Bash form is:
 
   ```sh
   node .claude/agent-gh.mjs file-issue <owner>/<repo> --title "<title>" --body-file -
   ```
 
-  It labels the issue `from-another-project`, creating the label there when missing, and writes above the text the repository it comes from (its name shows there, private or not), the kit version, the platform and the Node version. It uses a token of the app for that repository that may only write issues, so the app has to be installed there; without it, your own account files the issue, and GitHub drops the label if you may not set it.
+  A lead whose own appendix/frontmatter requires Bash/Git Bash must use this Bash form and stop on PowerShell. A main session without a lead may instead pass the same signed body directly as a native single-quoted here-string to `--body`:
+
+  ```powershell
+  node .claude/agent-gh.mjs file-issue <owner>/<repo> --title "<title>" --body @'
+  <!-- agent -->
+  ## <heading>
+
+  ...
+
+  **Agent:** model `unknown`; effort `unknown`; session `unknown`
+  '@
+  ```
+
+  The wrapper supplies the foreign marker on line two. It labels the issue `from-another-project`, creating the label there when missing, and writes above the text the repository it comes from (its name shows there, private or not), the kit version, the platform and the Node version. It uses a token of the app for that repository that may only write issues, so the app has to be installed there; without it, your own account files the issue, and GitHub drops the label if you may not set it.
 - **Issues from elsewhere**: the `lead` leaves an issue labelled `from-another-project` alone until you ask about it, and only lists its number.
 
 If a guard fails or is wrong, it says so and blocks: in Claude Code, remove its entries, under `PreToolUse` and `PreSkillShellCommand`, from `.claude/settings.json` in your own editor, or install the previous version. In Vibe, remove its hook from `.vibe/hooks.toml`.

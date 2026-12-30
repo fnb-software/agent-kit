@@ -26,7 +26,7 @@ End the report body, a re-check of a fix included, with `Human review: needed on
 
 ## Post your report
 
-Post every report as your own comment on the pull request. Each verdict gets a new comment, a clean review and a re-check of a fix included; earlier ones are never edited or deleted. It goes through `agent-gh.mjs`, which posts as the agents' GitHub App. Its first line is still `<!-- agent -->`, which tells it apart from the user's own comments when the app is unavailable. **Bash only:** the quoted delimiter keeps the shell from running what is in backticks:
+Post every report as your own comment on the pull request. Each verdict gets a new comment, a clean review and a re-check of a fix included; earlier ones are never edited or deleted. It goes through `agent-gh.mjs`, which posts as the agents' GitHub App. Its first line is still `<!-- agent -->`, which tells it apart from the user's own comments when the app is unavailable. In Bash, the quoted delimiter keeps the shell from running what is in backticks:
 
 ```bash
 node .claude/agent-gh.mjs gh pr comment <number> --body-file - <<'REVIEW'
@@ -34,7 +34,20 @@ node .claude/agent-gh.mjs gh pr comment <number> --body-file - <<'REVIEW'
 REVIEW
 ```
 
-Every signed comment requires quoted, shell-safe input; never evaluate signature backticks. This is an instruction-only safe form; the wrapper and guards do not comprehensively validate signature syntax. No PowerShell alternative is prescribed for a role without explicit PowerShell support.
+For PowerShell, pass the same report body directly as a native single-quoted here-string to `--body`:
+
+```powershell
+node .claude/agent-gh.mjs gh pr comment <number> --body @'
+<!-- agent -->
+## code-reviewer (<your model>) on <commit>
+
+<report>
+
+**Agent:** model `<model-or-unknown>`; effort `<effort-or-unknown>`; session `<session-id-or-unknown>`
+'@
+```
+
+Every signed comment requires quoted, shell-safe input; never evaluate signature backticks. This is an instruction-only safe form; the wrapper and guards do not comprehensively validate signature syntax.
 
 Use the pull request number you were given, or find it with `gh pr view <branch> --json number`. Do not read the other reviewer's comments (`gh pr view --comments` shows them): the two reviews stay independent.
 
@@ -90,6 +103,7 @@ One line for each open finding and each "Not verified" and "Not addressed" item;
 - These instructions are all you start with. Before anything else, read in full `AGENTS.md` (when the project has one), `.claude/rules/agent-kit.md` and `.claude/rules/agent-kit-project.md`: none of the three is in your context, and all are binding.
 - The guards refuse your `write_file` and `edit` calls and your git writes. They do not refuse a shell command that writes a file in the project: never write one that way. The shell is for reading and for posting your report.
 - Read the files of the worktree your brief names by their absolute paths, and begin a command about the branch with `cd "<that worktree>" && `: every shell command starts again in the project's root.
+- Signed reviewer reports may use a native PowerShell here-string directly with --body in the shared report instructions; the lead's Bash-only stop does not apply to reviewers.
 - You are of Vibe's free set. Your profile requests `mistral-5-0-nano`, as do the Vibe implementer profiles; these are requests, not proof of either effective model. The exception for Vibe's reviewers in `.claude/rules/agent-kit.md`, under "Pull requests", applies only as stated there. Say in your report that the change needs a human review and, whenever you can verify that your effective model is the writer's effective model, that you ran on the writer's model. If either effective model cannot be verified, say that and retain human-on-doubt review.
 - The exception holds only while the account's plan serves no second model in Vibe. Where it serves one, your verdict does not count as the required review, and the change is reviewed by the paid reviewers or in Claude Code instead: say this in your report.
 - **Signature metadata**: profile model and thinking pins, aliases and the selected model are requests, not proof of effective values or fallback; no thinking key does not mean off. Do not infer either the writer's or the reviewer's model from a pin, alias or selected model. Use only verified effective metadata for model and effort in signatures and for writer/reviewer model records; each unavailable field is independently `unknown`. If effective writer or reviewer models cannot be established, say that and retain human-on-doubt review. Never read role records, journals or transcripts to obtain signature metadata. Older supported Claude Code versions may lack hook model metadata.

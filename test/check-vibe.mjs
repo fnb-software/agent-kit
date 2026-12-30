@@ -122,6 +122,14 @@ Done.
 ${SIGNATURE}
 ISSUE
 )"`;
+const signedPowerShellComment = (role) => `node .claude/agent-gh.mjs gh pr comment 1 --body @'
+<!-- agent -->
+## ${role}
+
+A finding.
+
+${SIGNATURE}
+'@`;
 const SUB = { parent_session_id: 'parent' };
 const outside = WINDOWS ? 'C:/agent-kit-outside/a' : '/agent-kit-outside/a';
 
@@ -271,6 +279,7 @@ const turn = async (session_id, agent_name, parent_session_id, extra = {}) => {
 const here = (session_id, parent_session_id) => ({ session_id, parent_session_id });
 const as = (who, tool, args) => call(tool, args, who, { dir: roles, names: tool === 'file_system.bash' || tool === 'process.start' ? ['guard-git', 'guard-project'] : ['guard-project'] });
 const sh = (who, command) => as(who, 'file_system.bash', { command });
+const psSh = (who, command) => call('file_system.bash', { command }, who, { dir: roles, shell: '', names: ['guard-git', 'guard-project'] });
 const writes = (who, path, tool = 'file_system.write_file') => as(who, tool, { file_path: path });
 const slashed = (path) => path.replaceAll('\\', '/');
 const commit = `cd "${slashed(inner)}" && node .claude/agent-gh.mjs git commit -m x`;
@@ -309,6 +318,7 @@ for (const role of ['code-reviewer', 'consistency-reviewer']) {
   const who = here(id, 'lead');
   check((await sh(who, comment)) === null, `${role} may comment: ${(await sh(who, comment))}`);
   check((await sh(who, signedComment)) === null, `${role} may post a signed comment: ${(await sh(who, signedComment))}`);
+  check((await psSh(who, signedPowerShellComment(role))) === null, `${role} may post a signed PowerShell comment`);
   check((await sh(who, commit))?.includes(role) && (await sh(who, 'git add a')) !== null && (await sh(who, 'git diff')) === null, `${role} only reads with git`);
   for (const tool of ['file_system.write_file', 'file_system.edit']) {
     check((await writes(who, join(inner, 'a.txt'), tool))?.includes('writes no file') && (await writes(who, join(tmpdir(), 'x'), tool)) !== null, `${role}: the guard should refuse its ${tool}`);
@@ -328,6 +338,7 @@ for (const role of ['code-reviewer', 'consistency-reviewer']) {
   const who = here(id, 'lead');
   check((await sh(who, comment)) === null, `${role}-paid may comment: ${(await sh(who, comment))}`);
   check((await sh(who, signedComment)) === null, `${role}-paid may post a signed comment: ${(await sh(who, signedComment))}`);
+  check((await psSh(who, signedPowerShellComment(role))) === null, `${role}-paid may post a signed PowerShell comment`);
   for (const command of [commit, 'git add a', 'git switch -c x', 'node .claude/agent-gh.mjs git push origin x', 'node .claude/agent-gh.mjs gh pr merge 1']) {
     check((await sh(who, command))?.includes(`subagent ${role}:`), `${role}-paid should be refused as ${role}: ${command} ${await sh(who, command)}`);
   }
@@ -717,9 +728,12 @@ for (const name of SET) {
   const shared = read(project, `.claude/agents/${role}.md`).split('-->\n\n')[1];
   check(instructions?.startsWith(shared), `${name}: the role text should be Claude Code's`);
   check(instructions?.includes(SIGNATURE_TEMPLATE), `${name}: the shared signature format should survive Vibe composition`);
-  check((instructions?.includes('native single-quoted here-string') ?? false) === (role === 'implementer')
-    && (instructions?.includes("--body @'") ?? false) === (role === 'implementer'),
-  `${name}: only the implementer should have a role-facing native PowerShell signed form`);
+  const nativePowerShell = role === 'implementer' || reviewer;
+  check((instructions?.includes('native single-quoted here-string') ?? false) === nativePowerShell
+    && (instructions?.includes("--body @'") ?? false) === nativePowerShell,
+  `${name}: implementer and reviewers should have a role-facing native PowerShell signed form`);
+  check(!reviewer || instructions?.includes("the lead's Bash-only stop does not apply to reviewers"),
+  `${name}: the Vibe lead restriction should not be imposed on reviewers`);
   check(instructions?.includes('profile model and thinking pins') && instructions.includes('writer/reviewer model records')
     && instructions.includes('human-on-doubt review') && instructions.includes('each unavailable field is independently `unknown`')
     && instructions.includes("Do not infer either the writer's or the reviewer's model"),
@@ -797,9 +811,9 @@ check(led?.includes('profile model and thinking pins') && led.includes('writer/r
   && !led.includes('implementer-paid` runs on') && !led.includes('code-reviewer-paid` runs on'),
   'the Vibe lead should treat every profile model and thinking value as a request, not effective metadata');
 check(led?.includes('process.start') && led.includes('nonempty `env`') && led.includes('command` string')
-  && led.includes('Bash/Git Bash') && led.includes('stops on PowerShell') && !led.includes('scoped save/restore')
-  && !led.includes('native single-quoted here-string'),
-  'the Vibe lead should use Bash/Git Bash signature assignments and stop on PowerShell without loosening the environment guard');
+  && led.includes('Bash/Git Bash') && led.includes('stops on PowerShell')
+  && led.includes('The commands here are bash') && led.includes('If your shell is PowerShell, tell the user and stop.'),
+  'the Vibe lead should retain its Bash/Git Bash stop without loosening the environment guard');
 for (const needed of ['enabled_tools = ["bash","git_bash","powershell","read_file","skill"]', 'skill.read', 'no separate `grep` tool', 'shell `grep` or `rg`',
   'process.write', 'every git or gh write they recognize', 'the older built-in `explore` started without shell']) {
   check(readmeText.includes(needed), `README should document the explore capability: ${needed}`);

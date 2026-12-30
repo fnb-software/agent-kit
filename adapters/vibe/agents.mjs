@@ -23,6 +23,7 @@ const reviewer = (lines) => `## In Mistral Vibe
 ${READ_FIRST}
 - The guards refuse your \`write_file\` and \`edit\` calls and your git writes. They do not refuse a shell command that writes a file in the project: never write one that way. The shell is for reading and for posting your report.
 - Read the files of the worktree your brief names by their absolute paths, and begin a command about the branch with \`cd "<that worktree>" && \`: every shell command starts again in the project's root.
+- Signed reviewer reports may use a native PowerShell here-string directly with --body in the shared report instructions; the lead's Bash-only stop does not apply to reviewers.
 ${lines.join('\n')}
 ${VIBE_METADATA}`;
 const FREE_REVIEWER = reviewer([

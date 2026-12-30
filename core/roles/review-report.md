@@ -6,7 +6,7 @@ End the report body, a re-check of a fix included, with `Human review: needed on
 
 ## Post your report
 
-Post every report as your own comment on the pull request. Each verdict gets a new comment, a clean review and a re-check of a fix included; earlier ones are never edited or deleted. It goes through `agent-gh.mjs`, which posts as the agents' GitHub App. Its first line is still `<!-- agent -->`, which tells it apart from the user's own comments when the app is unavailable. **Bash only:** the quoted delimiter keeps the shell from running what is in backticks:
+Post every report as your own comment on the pull request. Each verdict gets a new comment, a clean review and a re-check of a fix included; earlier ones are never edited or deleted. It goes through `agent-gh.mjs`, which posts as the agents' GitHub App. Its first line is still `<!-- agent -->`, which tells it apart from the user's own comments when the app is unavailable. In Bash, the quoted delimiter keeps the shell from running what is in backticks:
 
 ```bash
 {{gh}} gh pr comment <number> --body-file - <<'REVIEW'
@@ -14,7 +14,20 @@ Post every report as your own comment on the pull request. Each verdict gets a n
 REVIEW
 ```
 
-Every signed comment requires quoted, shell-safe input; never evaluate signature backticks. This is an instruction-only safe form; the wrapper and guards do not comprehensively validate signature syntax. No PowerShell alternative is prescribed for a role without explicit PowerShell support.
+For PowerShell, pass the same report body directly as a native single-quoted here-string to `--body`:
+
+```powershell
+{{gh}} gh pr comment <number> --body @'
+<!-- agent -->
+## {{role}} (<your model>) on <commit>
+
+<report>
+
+**Agent:** model `<model-or-unknown>`; effort `<effort-or-unknown>`; session `<session-id-or-unknown>`
+'@
+```
+
+Every signed comment requires quoted, shell-safe input; never evaluate signature backticks. This is an instruction-only safe form; the wrapper and guards do not comprehensively validate signature syntax.
 
 Use the pull request number you were given, or find it with `gh pr view <branch> --json number`. Do not read the other reviewer's comments (`gh pr view --comments` shows them): the two reviews stay independent.
 

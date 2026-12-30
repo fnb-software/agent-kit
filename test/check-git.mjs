@@ -73,6 +73,24 @@ Checks: parser probe
 Reviewed: reviewer (unknown) on abc. Written by implementer (unknown).
 
 ${SIGNATURE}`;
+const POWERSHELL_REVIEW_BODY = `<!-- agent -->
+## code-reviewer
+
+A finding.
+
+${SIGNATURE}`;
+const POWERSHELL_FILE_BODY = `<!-- agent -->
+## Filed issue
+
+Details.
+
+${SIGNATURE}`;
+const SIGNED_PS_REVIEW = `${AS_APP} gh pr comment 7 --body @'
+${POWERSHELL_REVIEW_BODY}
+'@`;
+const SIGNED_PS_FILE_ISSUE = `${AS_APP} file-issue someone/other --title "Filed issue" --body @'
+${POWERSHELL_FILE_BODY}
+'@`;
 const SIGNED_REVIEW_RECORD = `${AS_APP} gh pr comment 7 --body-file - <<'REVIEW_RECORD'
 ${REVIEW_RECORD_BODY}
 REVIEW_RECORD`;
@@ -177,7 +195,8 @@ for (const agent of ['code-reviewer', 'consistency-reviewer', 'implementer']) {
   add(false, agent, [`${AS_APP} gh pr comment 7 --body merge`, `${AS_APP} gh pr comment 7 --body-file - <<'X'\nmerge\nX`, `${AS_APP} gh pr comment 7 --body-file bad.md`, `${AS_APP} gh pr comment 7 --body-file none.md`,
     `echo merge | ${AS_APP} gh pr comment 7 --body-file -`, `${AS_APP} gh pr comment 7 --edit-last --body "<!-- agent -->"`, `${AS_APP} gh pr comment 7 -R o/r --body "<!-- agent -->"`, `${AS_APP} gh pr comment 7`, `${REVIEW}\ngh pr merge 7`]);
 }
-add(true, 'code-reviewer', [`${AS_APP} gh pr comment 7 --body @'\n<!-- agent -->\ngit push\n'@`], { tool: 'PowerShell' });
+add(true, 'code-reviewer', [SIGNED_PS_REVIEW], { tool: 'PowerShell' });
+add(true, null, [SIGNED_PS_FILE_ISSUE], { cwd: main, tool: 'PowerShell' });
 add(false, 'code-reviewer', ['git add -A', 'git commit -m x', 'git switch fix-scrum', 'git merge origin/master']);
 
 // The same commands as the app: what the implementer is refused stays refused behind the wrapper.
@@ -303,7 +322,7 @@ check(recordShell.status === 0 && recordShell.stdout.replaceAll('\r\n', '\n') ==
   && !recordShell.stderr.includes('command not found'),
   `the quoted lead review record should execute without evaluating signature fields: ${recordShell.status} ${recordShell.stdout}${recordShell.stderr}`);
 
-// The implementer's appendix explicitly permits PowerShell; the lead and reviewers do not get this probe or form.
+// PowerShell probes cover the implementer, reviewers, and a main session without a lead; the Bash-only lead is not probed.
 const psProgram = WINDOWS ? 'powershell.exe' : 'pwsh';
 const hasPowerShell = WINDOWS || spawnSync(psProgram, ['--version'], { stdio: 'ignore' }).status === 0;
 if (hasPowerShell) {
@@ -314,11 +333,17 @@ if (hasPowerShell) {
 A finding.
 
 ${SIGNATURE}`;
-  const directProbe = ps(`& {\n  node -e 'console.log(process.argv[2])' -- --body @'\n${implementerBody}\n'@\n}`);
-  check(directProbe.status === 0 && directProbe.stdout.replaceAll('\r\n', '\n') === `${implementerBody}\n`
-    && !directProbe.stderr.includes('command not found'),
-  `PowerShell should pass the implementer's signed native here-string directly to --body without evaluating backticks: ${directProbe.status} ${directProbe.stdout}${directProbe.stderr}`);
-} else console.log('Implementer PowerShell execution probe skipped: no PowerShell/pwsh available');
+  const bodyProbe = (body) => ps(`& {\n  node -e 'console.log(process.argv[2])' -- --body @'\n${body}\n'@\n}`);
+  const checkBody = (body, role) => {
+    const done = bodyProbe(body);
+    check(done.status === 0 && done.stdout.replaceAll('\r\n', '\n') === `${body}\n`
+      && !done.stderr.includes('command not found'),
+    `PowerShell should preserve the ${role} complete signed body and final signature: ${done.status} ${done.stdout}${done.stderr}`);
+  };
+  checkBody(implementerBody, "implementer's");
+  checkBody(POWERSHELL_REVIEW_BODY, "reviewer's");
+  checkBody(POWERSHELL_FILE_BODY, "main session's file-issue");
+} else console.log('PowerShell execution probes skipped: no PowerShell/pwsh available');
 
 // A blocked main session has to learn from the refusal how to run its command.
 const refusal = (await run({ command: 'gh pr merge 7', cwd: main })).error;
