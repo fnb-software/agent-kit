@@ -52,8 +52,10 @@ const archiveAllowed = [
   'git archive HEAD -- -o', 'git archive HEAD -- --output=x', 'git archive HEAD -- --format=zip', 'git archive HEAD -- -l',
   'git archive HEAD -- "$OPTS"', 'git archive HEAD -- $OPTS', 'git archive HEAD -- "*.md"',
   "git archive HEAD '$OPTS'", "git archive HEAD '*.md'", "git archive HEAD '@OPTS'",
+  'git archive HEAD "*.md"', 'git archive HEAD ",--output=/tmp/x"', 'git archive HEAD -- ,--output=/tmp/x',
   'git archive --format tar -- -o', 'git archive -l -- -o', "git archive HEAD -- 'a>b'", 'git archive HEAD -- "a;b"',
   'env git archive HEAD', 'env -C . git archive HEAD', 'env -C -o git archive HEAD', 'env -S "git archive HEAD"', "env -S 'git archive HEAD'", 'env --split-string="git archive HEAD"',
+  "env -S 'git archive HEAD \"*.md\"'", "env -S 'git archive HEAD -- \"*.md\"'", "env -S 'git archive HEAD -- \"${F}\"'",
   'bash -c "git archive HEAD"', 'sh -c "git archive HEAD"', "bash -c 'git archive HEAD -- \"$OPTS\"'",
   'powershell -Command "git archive HEAD"', 'pwsh -Command "git archive HEAD"', "powershell -Command 'git archive HEAD -- \"$OPTS\"'",
   'timeout 5 git archive HEAD', 'nice -n 5 git archive HEAD', 'command git archive HEAD',
@@ -66,7 +68,7 @@ const archiveRefused = [
   'git archive --prefix=x/ HEAD', 'git archive --prefix x/ HEAD', 'git archive --add-file=x HEAD', 'git archive --add-file x HEAD',
   'git archive --worktree-attributes HEAD', 'git archive --unknown HEAD', 'git archive -ll HEAD', 'git archive --list=yes HEAD',
   'git archive HEAD "$OPTS"', 'git archive HEAD $OPTS', 'git archive HEAD @OPTS', 'git archive HEAD "${OPTS[@]}"',
-  'git archive HEAD "*.md"', 'git -C "$DIR" archive HEAD',
+  'git -C "$DIR" archive HEAD',
   'git archive HEAD | tar -x -C extracted', 'git archive HEAD | tar -tf -', 'tar -tf - | git archive HEAD',
   'git archive HEAD > out.tar', 'git archive HEAD >> out.tar', 'git archive HEAD 2> err.txt', 'git archive HEAD 2>&1',
   'git archive HEAD < input.txt', 'git archive HEAD &> out.tar', 'git archive HEAD 2>$null', 'git archive HEAD *>$null',
@@ -76,7 +78,7 @@ const archiveRefused = [
   'env git archive HEAD > out.tar', 'env -S "git archive HEAD | tar -tf -"', 'env -Sgit archive HEAD', 'env -S git archive HEAD',
   'env $OPTS git archive HEAD', 'env -C "$DIR" git archive HEAD', 'timeout $OPTS git archive HEAD',
   "env -S 'git archive \\_--output=/tmp/x HEAD'", "env -S 'git archive ${F} HEAD'", 'env -S "git archive ${F} HEAD"',
-  "env -S 'git archive HEAD -- ${F}'", "env -S '$COMMAND' HEAD", "env -S 'git' $COMMAND",
+  "env -S '$COMMAND' HEAD", "env -S 'git' $COMMAND",
   "bash -c 'git archive \"$1\" HEAD'", "bash -c 'git archive \"$0\" HEAD'", "bash -c 'git archive \"$@\" HEAD'",
   "bash -c 'git archive \"$F\" HEAD'", "bash -c 'git archive \"$1\" HEAD' dummy --output=/tmp/x",
   "bash -c \"git archive '$OPTS' HEAD\"", "bash -c \"git archive HEAD -- '$OPTS'\"", "bash -c \"git archive \\\"$OPTS\\\" HEAD\"",
@@ -91,6 +93,15 @@ const archiveRefused = [
   '(git archive HEAD)', 'echo "$(git archive HEAD)"',
 ];
 const archivePowerShellRefused = [
+  ...['=', '+=', '-=', '*=', '/=', '%='].flatMap((op) => [
+    '$out ' + op + ' git archive HEAD', '$out' + op + 'git archive HEAD',
+    'if ($true) { ${out} ' + op + ' git archive HEAD }', 'echo hi; ${out} ' + op + ' git archive HEAD',
+  ]),
+  'echo hi && ${out} -= git archive HEAD', '[string]$out -= git archive HEAD', '[string]${out} /= git archive HEAD', '$out[0] %= git archive HEAD',
+  "env -S 'git archive HEAD -- ${F}'", 'git archive HEAD ,--output=/tmp/x', 'git archive HEAD ,-o /tmp/x', 'git archive HEAD ,--output /tmp/x',
+  'env git archive HEAD ,--output=/tmp/x', 'powershell -Command "git archive HEAD ,--output=/tmp/x"',
+  'Write-Output ok; ${out}=git archive --output=/tmp/x HEAD', '$out. foo = git archive --output=/tmp/x HEAD', '$out . foo = git archive --output=/tmp/x HEAD',
+  'return ${out} = git archive --output=/tmp/x HEAD', '$out -= git archive --output=/tmp/x HEAD', '$out /= git archive --output=/tmp/x HEAD', '$out %= git archive --output=/tmp/x HEAD',
   '$out = git archive HEAD', '$out=git archive HEAD', '$out += git archive HEAD', '$out+=git archive HEAD',
   '$out= git archive HEAD', '$out =git archive HEAD', '$out+= git archive HEAD',
   '[string]$out = git archive HEAD', '[string]$out=git archive HEAD', '[string]$out =git archive HEAD', '[string]$out+= git archive HEAD',
@@ -348,6 +359,29 @@ else {
     ['nested outer expansion', `${nestedShell} -c "git archive '$OPTS' HEAD"`, 'archive-nested-outer.tar', { OPTS: '--output=archive-nested-outer.tar' }],
   ];
   for (const [label, command, output, env] of probes) await archiveArgv(label, command, output, env);
+
+  const globRepo = join(root, 'archive-glob-repo');
+  execFileSync('git', ['init', '-q', '-b', 'master', globRepo]);
+  writeFileSync(join(globRepo, 'README.md'), 'glob\n');
+  git(globRepo, 'add', 'README.md');
+  git(globRepo, 'commit', '-q', '-m', 'glob');
+  const archiveStdout = async (label, command, { env = {}, ps = false } = {}) => {
+    const done = ps
+      ? spawnSync('powershell.exe', ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', command],
+        { cwd: globRepo, env: { ...process.env, ...env }, encoding: 'utf8' })
+      : spawnSync(realShell, ['-c', command], { cwd: globRepo, env: { ...process.env, ...env }, encoding: 'utf8' });
+    if (done.status !== 0 || !done.stdout?.length) {
+      fail(`real ${label} should produce tar stdout: status ${done.status} ${done.error?.message ?? ''} ${done.stderr ?? ''}`);
+    }
+    const result = await judge({ agent: 'Explore', command, cwd: globRepo, tool: ps ? 'PowerShell' : 'Bash' });
+    if (result.code !== 0) fail(`the installed guard should allow real ${label}: ${command} (${result.code} ${result.error})`);
+  };
+  await archiveStdout('double-quoted glob', 'git archive HEAD "*.md"');
+  if (process.platform === 'win32') await archiveStdout('PowerShell double-quoted glob', 'git archive HEAD "*.md"', { ps: true });
+  if (gnuEnv) {
+    await archiveStdout('env -S post-- glob', "env -S 'git archive HEAD -- \"*.md\"'");
+    await archiveStdout('env -S post-- expansion', "env -S 'git archive HEAD -- \"${F}\"'", { env: { F: '*.md' } });
+  }
 }
 
 // PowerShell captures these archive outputs instead of writing them to stdout. Use one real process for the assignment
@@ -365,6 +399,42 @@ if (process.platform === 'win32') {
   const done = spawnSync('powershell.exe', ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', `$ErrorActionPreference = 'Stop'; ${assignments.join('; ')}`],
     { cwd: main, encoding: 'utf8' });
   if (done.status !== 0 || done.stdout) fail(`real PowerShell assignments should capture archive output: status ${done.status} ${done.error?.message ?? ''} ${done.stderr ?? ''}`);
+
+  for (const [command, output] of [
+    ['git archive HEAD ,--output=archive-comma-long.tar', 'archive-comma-long.tar'],
+    ['git archive HEAD ,-o archive-comma-short.tar', 'archive-comma-short.tar'],
+  ]) {
+    const file = join(main, output);
+    rmSync(file, { force: true });
+    try {
+      const native = spawnSync('powershell.exe', ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', command], { cwd: main, encoding: 'utf8' });
+      if (native.status !== 0 || !existsSync(file)) {
+        fail(`real PowerShell comma argv should write ${output}: status ${native.status} ${native.error?.message ?? ''} ${native.stderr ?? ''}`);
+      }
+      const result = await judge({ agent: 'Explore', command, cwd: main, tool: 'PowerShell' });
+      if (result.code !== 2) fail(`the installed guard should refuse real PowerShell comma argv: ${command} (${result.code} ${result.error})`);
+    } finally { rmSync(file, { force: true }); }
+  }
+
+  const inertParts = [
+    'function git { Write-Output 1 }',
+    '$minus = 1; $minus -= git archive --output=/tmp/x HEAD',
+    '$divide = 1; $divide /= git archive --output=/tmp/x HEAD',
+    '$mod = 1; $mod %= git archive --output=/tmp/x HEAD',
+    '$multiply = 1; $multiply *= git archive --output=/tmp/x HEAD',
+    '$plus = 1; $plus += git archive --output=/tmp/x HEAD',
+    '$member = [pscustomobject]@{foo=1}; $member. foo = git archive --output=/tmp/x HEAD',
+    '${braced} = 1; ${braced} -= git archive --output=/tmp/x HEAD',
+    'Write-Output ok; ${chained} = git archive --output=/tmp/x HEAD',
+    '${grouped} = 1; if ($true) { ${grouped} /= git archive --output=/tmp/x HEAD }',
+    'function test-return { return ${returned} = git archive --output=/tmp/x HEAD }; test-return',
+    'Write-Output done',
+  ];
+  const inertDone = spawnSync('powershell.exe', ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', inertParts.join('; ')],
+    { cwd: main, encoding: 'utf8' });
+  if (inertDone.status !== 0 || !inertDone.stdout.includes('done')) {
+    fail(`real PowerShell capture-assignment probes should run: status ${inertDone.status} ${inertDone.error?.message ?? ''} ${inertDone.stderr ?? ''}`);
+  }
 }
 
 // The wrapper itself: what it refuses, the user's account without the app's files, the bot's name with them.

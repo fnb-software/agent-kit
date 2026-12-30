@@ -294,6 +294,10 @@ function shellBoundary(text, ps) {
     if (c === '#' && !word) { comment = true; continue; }
     if (!ps && c === '\\') { word = true; i++; continue; }
     if (ps && c === '`') { word = true; i++; continue; }
+    if (!ps && c === '$' && src[i + 1] === '{') {
+      const close = src.indexOf('}', i + 2);
+      if (close >= 0) { i = close; word = true; continue; }
+    }
     if (!ps && c === '$' && src[i + 1] === "'") { quote = "'"; ansi = true; word = true; i++; continue; }
     if (c === '@' && (src[i + 1] === "'" || src[i + 1] === '"') && /^\r?\n/.test(src.slice(i + 2))) return true;
     if (c === "'" || c === '"') { quote = c; ansi = false; word = true; continue; }
@@ -308,18 +312,106 @@ function shellBoundary(text, ps) {
 const EXPANDABLE = /[$`"'*?\[\]{}!]|^@/;
 const ENV_S_UNSAFE = new Set(['\\', "'", '"', '`', '$', '@', '*', '?', '[', ']', '{', '}', '!']);
 const hasUnsafeEnvS = (text) => [...text].some((c) => ENV_S_UNSAFE.has(c));
+
+/** Lex env -S just far enough to find a literal option terminator and unsafe pre-option constructs. */
+function envSAnalysis(text) {
+  const tokens = [];
+  let token = null;
+  let quote = null;
+  let i = 0;
+  const begin = (at) => { if (!token) token = { text: '', dynamic: false, escaped: false, start: at }; };
+  const add = (s, dynamic = false, escaped = false) => {
+    begin(i);
+    token.text += s;
+    token.dynamic ||= dynamic;
+    token.escaped ||= escaped;
+  };
+  const end = () => { if (token) { tokens.push(token); token = null; } };
+  for (; i < text.length; i++) {
+    const c = text[i];
+    if (quote === "'") {
+      if (c === "'") quote = null;
+      else add(c);
+      continue;
+    }
+    if (quote === '"') {
+      if (c === '"') { quote = null; continue; }
+      if (c === '\\') {
+        if (i + 1 < text.length) { add(text[i + 1], false, true); i++; }
+        else add(c, false, true);
+        continue;
+      }
+      if (c === '$' || c === '`') {
+        add('x', true);
+        if (c === '$' && text[i + 1] === '{') {
+          const close = text.indexOf('}', i + 2);
+          i = close < 0 ? text.length : close;
+        } else if (c === '$' && text[i + 1] === '(') {
+          const close = text.indexOf(')', i + 2);
+          i = close < 0 ? text.length : close;
+        } else if (c === '`') {
+          const close = text.indexOf('`', i + 1);
+          i = close < 0 ? text.length : close;
+        } else if (c === '$') {
+          while (i + 1 < text.length && /[\w:@]/.test(text[i + 1])) i++;
+        }
+        continue;
+      }
+      add(c, c === '!');
+      continue;
+    }
+    if (c === "'" || c === '"') { begin(i); quote = c; continue; }
+    if (c === '\\') {
+      if (i + 1 < text.length) { add(text[i + 1], false, true); i++; }
+      else add(c, false, true);
+      continue;
+    }
+    if (c === '$' || c === '`') {
+      add('x', true);
+      if (c === '$' && text[i + 1] === '{') {
+        const close = text.indexOf('}', i + 2);
+        i = close < 0 ? text.length : close;
+      } else if (c === '$' && text[i + 1] === '(') {
+        const close = text.indexOf(')', i + 2);
+        i = close < 0 ? text.length : close;
+      } else if (c === '`') {
+        const close = text.indexOf('`', i + 1);
+        i = close < 0 ? text.length : close;
+      } else if (c === '$') {
+        while (i + 1 < text.length && /[\w:@]/.test(text[i + 1])) i++;
+      }
+      continue;
+    }
+    if (/\s/.test(c)) { end(); continue; }
+    const dynamic = c === '!' || c === '*' || c === '?' || c === '[' || c === ']' || c === '{' || c === '}'
+      || (c === '@' && (token === null || token.text === ''));
+    add(c, dynamic);
+  }
+  end();
+  const boundary = tokens.findIndex((t) => t.text === '--' && !t.dynamic && !t.escaped);
+  const prefix = boundary < 0 ? tokens : tokens.slice(0, boundary);
+  return {
+    unsafe: prefix.some((t) => t.dynamic || t.escaped),
+    head: tokens[0]?.text ?? '',
+    headDynamic: !!(tokens[0]?.dynamic || tokens[0]?.escaped),
+  };
+}
+
 const PS_TARGET = /^(?:\[[^\]\r\n]+\])?\$[\w:]+(?:(?:\[[^\]\r\n]+\])|(?:\.[\w]+))*$/i;
-const PS_ATTACHED = /^(?:\[[^\]\r\n]+\])?\$[\w:]+(?:(?:\[[^\]\r\n]+\])|(?:\.[\w]+))*\+?=/i;
-const PS_VARIABLE = /^(?:\[[^\r\n]+\]\s*)*\$(?:[\w:]+|\{[^}\r\n]+\})(?:\s*(?:(?:\[[^\]\r\n]*\])|(?:\.[\w]+)))*$/i;
+const PS_ATTACHED = /^(?:\[[^\]\r\n]+\])?\$[\w:]+(?:(?:\[[^\]\r\n]+\])|(?:\.[\w]+))*[-+*\/%]?=/i;
+const PS_VARIABLE = /^(?:\[[^\r\n]+\]\s*)*\$(?:[\w:]+|\{[^}\r\n]+\})(?:\s*(?:(?:\[[^\]\r\n]*\])|(?:\.\s*[\w]+)))*$/i;
+const PS_ASSIGNMENT_CHARS = '+-*/%';
 
 /** The minimal archive options: default/tar, list, and positionals (including option-like pathspecs after `--`). */
-function archiveArgs(args, dynamic = []) {
+function archiveArgs(args, dynamic = [], ps = false, commas = []) {
   let options = true;
   let list = false;
   let words = 0;
   for (let n = 0; n < args.length; n++) {
     const arg = args[n];
     if (options && arg === '--') { options = false; continue; }
+    // PowerShell argument mode can turn an unquoted comma into another native argument. Quoted commas stay literal.
+    if (options && ps && commas[n]) return false;
     if (options && EXPANDABLE.test(arg) && dynamic[n] !== false) return false;
     if (options && arg === '--format') {
       if (args[n + 1] !== 'tar') return false;
@@ -335,18 +427,18 @@ function archiveArgs(args, dynamic = []) {
 }
 
 /** Find `archive` after git's global options. Only `-C` is part of the approved local-read form. */
-function gitArchive(args, dynamic = []) {
+function gitArchive(args, dynamic = [], ps = false, commas = []) {
   let local = true;
   let n = 0;
   for (; n < args.length; n++) {
     const arg = args[n];
     if (arg === 'archive') {
-      const expanded = args.slice(0, n).some((word, i) => EXPANDABLE.test(word) && dynamic[i] !== false);
-      return { found: true, safe: local && !expanded && archiveArgs(args.slice(n + 1), dynamic.slice(n + 1)) };
+      const expanded = args.slice(0, n).some((word, i) => (EXPANDABLE.test(word) && dynamic[i] !== false) || (ps && commas[i]));
+      return { found: true, safe: local && !expanded && archiveArgs(args.slice(n + 1), dynamic.slice(n + 1), ps, commas.slice(n + 1)) };
     }
     if (!arg.startsWith('-')) {
       // An expandable subcommand can itself become `archive`; a later literal `archive` is not required.
-      if (EXPANDABLE.test(arg) && dynamic[n] !== false) return { found: true, safe: false };
+      if ((EXPANDABLE.test(arg) && dynamic[n] !== false) || (ps && commas[n])) return { found: true, safe: false };
       return { found: false, safe: false };
     }
     if (arg === '-C') {
@@ -363,14 +455,51 @@ function gitArchive(args, dynamic = []) {
 
 /** Whether a PowerShell assignment captures an archive command, including targets the word reader splits. */
 function psAssignedArchive(text) {
-  for (const match of text.matchAll(/\+?=/g)) {
-    const target = text.slice(0, match.index).trim();
+  let segmentStart = 0;
+  let quote = null;
+  let brackets = 0;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (quote === "'") {
+      if (c === "'" && text[i + 1] === "'") i++;
+      else if (c === "'") quote = null;
+      continue;
+    }
+    if (quote === '"') {
+      if (c === '`') i++;
+      else if (c === '"') quote = null;
+      continue;
+    }
+    if (c === "'" || c === '"') { quote = c; continue; }
+    if (c === '`') { i++; continue; }
+    if (c === '#') {
+      while (i < text.length && text[i] !== '\n' && text[i] !== '\r') i++;
+      if (i < text.length) segmentStart = i + 1;
+      continue;
+    }
+    // A braced variable is a target, not a PowerShell scriptblock/group delimiter.
+    if (c === '$' && text[i + 1] === '{') {
+      const close = text.indexOf('}', i + 2);
+      if (close >= 0) { i = close; continue; }
+    }
+    if (c === '[') { brackets++; continue; }
+    if (c === ']' && brackets) { brackets--; continue; }
+    if (brackets) continue;
+    // Inspect each command/group independently. In particular, do not include an earlier echo, if condition, or
+    // chained command in the assignment target.
+    if (';\r\n{}()|&'.includes(c)) { segmentStart = i + 1; continue; }
+    if (c !== '=') continue;
+    const previous = text[i - 1] ?? '';
+    // Equality and redirection operators are not capture assignments.
+    if (text[i + 1] === '=' || text[i + 1] === '>' || previous === '=' || previous === '!' || previous === '<' || previous === '>') continue;
+    const start = previous && PS_ASSIGNMENT_CHARS.includes(previous) ? i - 1 : i;
+    const target = text.slice(segmentStart, start).trim().replace(/^(?:return|throw)\s+/i, '').trim();
     const valid = PS_VARIABLE.test(target);
     const variableLike = /^(?:\[[^\r\n]+\]\s*)*\$/.test(target);
     // An unrecognized target with whitespace is not necessarily an assignment (for example, an echo argument).
     // Without whitespace, fail closed instead: $$ and malformed variable targets must not hide a captured archive.
     if (!variableLike || (!valid && /\s/.test(target))) continue;
-    const rhs = text.slice(match.index + match[0].length);
+    const rhs = text.slice(i + 1);
     if (archiveLine(rhs, true).found && (valid || !/\s/.test(target))) return true;
   }
   return false;
@@ -401,10 +530,12 @@ function archiveLine(text, ps, inheritedHeredocs = []) {
 function archiveCommand(cmd, ps) {
   let words = cmd.words;
   let dynamic = cmd.dynamic ? [...cmd.dynamic] : null;
+  let commas = cmd.comma ? [...cmd.comma] : null;
   let n = 0;
   let plain = true;
   let wrapped = false;
-  const restCommand = (start) => ({ words: words.slice(start), heredocs: cmd.heredocs, ...(dynamic ? { dynamic: dynamic.slice(start) } : {}) });
+  const restCommand = (start) => ({ words: words.slice(start), heredocs: cmd.heredocs,
+    ...(dynamic ? { dynamic: dynamic.slice(start) } : {}), ...(commas ? { comma: commas.slice(start) } : {}) });
   for (;;) {
     const w = words[n];
     if (w === undefined) return { found: false, safe: false };
@@ -417,6 +548,7 @@ function archiveCommand(cmd, ps) {
       if (rhs) {
         words = [...words];
         if (dynamic) dynamic = [...dynamic];
+        if (commas) commas = [...commas];
         words[n] = rhs;
         if (dynamic) dynamic[n] = true;
       } else n++;
@@ -424,14 +556,15 @@ function archiveCommand(cmd, ps) {
     }
     const psVariable = ps && PS_TARGET.test(w);
     const next = words[n + 1] ?? '';
-    const psAssignment = psVariable && /^\+?=$/.test(next);
-    const psAttachedRhs = psVariable && /^\+?=.+/.test(next);
+    const psAssignment = psVariable && /^[-+*\/%]?=$/.test(next);
+    const psAttachedRhs = psVariable && /^[-+*\/%]?=.+/.test(next);
     if (psAssignment || psAttachedRhs) {
       plain = false;
       if (psAttachedRhs) {
         const rhs = next.slice(next.indexOf('=') + 1);
         words = [...words];
         if (dynamic) dynamic = [...dynamic];
+        if (commas) commas = [...commas];
         words[n + 1] = rhs;
         if (dynamic) dynamic[n + 1] = true;
         n++;
@@ -445,7 +578,8 @@ function archiveCommand(cmd, ps) {
     }
     // An expandable word in a wrapper's option region can become options or another command. Once a wrapper has
     // been seen, an expandable command word is also unsafe even when no literal archive remains in the text.
-    if (EXPANDABLE.test(w) && dynamic?.[n] !== false) {
+    const comma = ps && commas?.[n];
+    if ((EXPANDABLE.test(w) && dynamic?.[n] !== false) || comma) {
       const inner = archiveCommand(restCommand(n + 1), ps);
       if (inner.found || wrapped) return { found: true, safe: false };
     }
@@ -464,18 +598,21 @@ function archiveCommand(cmd, ps) {
         else { value = option.replace(/^(-S|--split-string=?)/, ''); rest = n + 1; wrapperPlain = false; }
         const tail = words.slice(rest).map((word) => quoteWord(word, ps));
         const inner = archiveLine([...(value?.trim() ? [value] : []), ...tail].join(' '), ps, cmd.heredocs);
-        // env -S reparses its split string, so escapes, quotes and expansions there are unsafe. Trailing arguments
-        // stay ineligible for the sole-command allowance, but inspect them too so an expanded command cannot slip through.
-        const unsafe = hasUnsafeEnvS(value ?? '') || words.slice(rest).some((word) => hasUnsafeEnvS(word)) || dynamic?.[n] !== false;
-        const head = (value?.trim() ? value.trim().split(/\s+/, 1)[0] : words[rest] ?? '') ?? '';
+        // Only unsafe constructs before a literal, unexpanded -- can create archive options. Quoting and expansion
+        // after that boundary remain pathspecs. Trailing arguments stay ineligible, but are inspected as well.
+        const analysis = envSAnalysis(value ?? '');
+        const unsafe = analysis.unsafe || words.slice(rest).some((word) => hasUnsafeEnvS(word)) || dynamic?.[n] !== false
+          || commas?.[n] || words.slice(rest).some((_, i) => commas?.[rest + i]);
+        const fallbackHead = (value?.trim() ? value.trim().split(/\s+/, 1)[0] : words[rest]) ?? '';
+        const head = analysis.head || fallbackHead;
         const command = name(head);
-        const potential = head.startsWith('$') || head.startsWith('@') || command === 'git' || Object.hasOwn(WRAPPERS, command)
+        const potential = analysis.headDynamic || head.startsWith('$') || head.startsWith('@') || command === 'git' || Object.hasOwn(WRAPPERS, command)
           || ['bash', 'sh', 'zsh', 'dash', 'powershell', 'pwsh'].includes(command);
         const found = inner.found || (unsafe && potential);
         return { found, safe: plain && wrapperPlain && !unsafe && rest === words.length && !!value?.trim() && inner.safe };
       }
       if (WRAPPERS[wrapper]?.test(option)) {
-        if (EXPANDABLE.test(words[n + 1] ?? '') && dynamic?.[n + 1] !== false) wrapperPlain = false;
+        if ((EXPANDABLE.test(words[n + 1] ?? '') && dynamic?.[n + 1] !== false) || (ps && commas?.[n + 1])) wrapperPlain = false;
         n++;
       } else if (!DURATION.test(option) && option !== '{}' && option !== '-') wrapperPlain = false;
     }
@@ -492,8 +629,9 @@ function archiveCommand(cmd, ps) {
   const program = name(words[n]);
   const args = words.slice(n + 1);
   const argsDynamic = dynamic?.slice(n + 1) ?? [];
+  const argsComma = commas?.slice(n + 1) ?? [];
   if (program === 'git') {
-    const result = gitArchive(args, argsDynamic);
+    const result = gitArchive(args, argsDynamic, ps, argsComma);
     return { found: result.found, safe: plain && result.safe };
   }
   if (['bash', 'sh', 'zsh', 'dash'].includes(program)) {
@@ -503,7 +641,7 @@ function archiveCommand(cmd, ps) {
     for (const c of commands) {
       // The inner shell reparses this word. An outer expansion can therefore change its quoting and inject options
       // even when the inner text looks like a single-quoted literal; fail closed on that boundary.
-      if (argsDynamic[c + 1] !== false) { found = true; innerSafe = false; }
+      if (argsDynamic[c + 1] !== false || argsComma[c + 1]) { found = true; innerSafe = false; }
       const result = archiveLine(args[c + 1] ?? '', false);
       found ||= result.found;
       innerSafe &&= result.safe;
@@ -521,7 +659,7 @@ function archiveCommand(cmd, ps) {
     let found = false;
     let innerSafe = true;
     for (const c of commands) {
-      if (args.slice(c + 1).some((_, i) => argsDynamic[c + 1 + i] !== false)) { found = true; innerSafe = false; }
+      if (args.slice(c + 1).some((_, i) => argsDynamic[c + 1 + i] !== false || argsComma[c + 1 + i])) { found = true; innerSafe = false; }
       const result = archiveLine(args.slice(c + 1).join(' '), true);
       found ||= result.found;
       innerSafe &&= result.safe;

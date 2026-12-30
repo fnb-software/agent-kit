@@ -351,19 +351,30 @@ for (const role of ['code-reviewer', 'consistency-reviewer']) {
 // check-git holds the exhaustive option matrix; these Vibe cases cover each role, wrapper and process path without
 // repeating every option in another adapter.
 const archiveReads = [
-  'git archive HEAD', 'git archive --format tar HEAD', 'git archive HEAD -- -o', "git archive HEAD '$OPTS'",
-  'env git archive HEAD', 'bash -c "git archive HEAD"', "bash -c 'git archive HEAD -- \"$OPTS\"'", 'powershell -Command "git archive HEAD"',
+  'git archive HEAD', 'git archive --format tar HEAD', 'git archive HEAD -- -o', "git archive HEAD '$OPTS'", 'git archive HEAD "*.md"',
+  'env git archive HEAD', "env -S 'git archive HEAD -- \"*.md\"'", "env -S 'git archive HEAD -- \"${F}\"'",
+  'bash -c "git archive HEAD"', "bash -c 'git archive HEAD -- \"$OPTS\"'", 'powershell -Command "git archive HEAD"',
   "powershell -Command 'git archive HEAD -- \"$OPTS\"'",
 ];
 const archiveRefusals = [
   'git archive HEAD | tar -tf -', 'git archive HEAD > out.tar', 'git archive HEAD && git status', 'git archive --format=zip HEAD',
   'git archive -o out.tar HEAD', 'git archive --format -o HEAD', 'env -S "git archive HEAD | tar -tf -"',
-  'git archive HEAD "$OPTS"', 'git archive HEAD $OPTS', 'git archive HEAD @OPTS', 'git archive HEAD "${OPTS[@]}"', 'git archive HEAD "*.md"',
+  'git archive HEAD "$OPTS"', 'git archive HEAD $OPTS', 'git archive HEAD @OPTS', 'git archive HEAD "${OPTS[@]}"',
   "env -S 'git archive \\_--output=/tmp/x HEAD'", "env -S 'git archive ${F} HEAD'", 'env -S "git archive ${F} HEAD"',
   "bash -c 'git archive \"$1\" HEAD' dummy --output=/tmp/x", "bash -c 'git archive \"$0\" HEAD'", "bash -c 'git archive \"$@\" HEAD'", "bash -c 'git archive \"$F\" HEAD'",
   "bash -c \"git archive '$OPTS' HEAD\"", 'bash -c "$SCRIPT"', 'powershell -Command "$SCRIPT"', "powershell -Command \"git archive '$OPTS' HEAD\"",
   'bash -c "git archive HEAD > out.tar"', 'powershell -Command "git archive HEAD; git status"',
 ];
+const archivePowerShellAssignments = ['=', '+=', '-=', '*=', '/=', '%='].flatMap((op) => [
+  '$out ' + op + ' git archive HEAD',
+  'if ($true) { ${out} ' + op + ' git archive HEAD }',
+  'echo hi; ${out} ' + op + ' git archive HEAD',
+]);
+archivePowerShellAssignments.push(
+  'Write-Output ok; ${out}=git archive --output=/tmp/x HEAD', '$out. foo = git archive --output=/tmp/x HEAD', '$out . foo = git archive --output=/tmp/x HEAD',
+  'return ${out} = git archive --output=/tmp/x HEAD', '$out -= git archive --output=/tmp/x HEAD', '$out /= git archive --output=/tmp/x HEAD', '$out %= git archive --output=/tmp/x HEAD',
+  "env -S 'git archive HEAD -- ${F}'", 'git archive HEAD ,--output=/tmp/x', 'git archive HEAD ,-o /tmp/x',
+);
 for (const [role, who] of archiveRoles) {
   for (const command of archiveReads) {
     const said = await sh(who, command);
@@ -379,11 +390,15 @@ for (const [role, who] of archiveRoles) {
   check(refused !== null, `${role} must not start an archive pipeline: ${refused}`);
   check((await as(who, 'process.write', { process_id: 'p', text: 'git archive HEAD\\n' })) !== null, `${role} must not type into a process`);
   if (WINDOWS) {
-    for (const command of ['git archive HEAD', 'git archive HEAD -- -o', 'powershell -Command "git archive HEAD"']) {
+    for (const command of [
+      'git archive HEAD', 'git archive HEAD -- -o', 'git archive HEAD "*.md"', 'git archive HEAD ",--output=/tmp/x"',
+      "env -S 'git archive HEAD -- \"*.md\"'", "env -S 'git archive HEAD -- \"${F}\"'", 'powershell -Command "git archive HEAD"',
+    ]) {
       const said = await call('file_system.bash', { command }, who, { dir: roles, shell: '', names: ['guard-git', 'guard-project'] });
       check(said === null, `${role} may read archive stdout under PowerShell with ${command}: ${said}`);
     }
     for (const command of [
+      ...archivePowerShellAssignments,
       'git archive HEAD | tar -tf -', 'git archive HEAD > out.tar', 'git archive --format=zip HEAD', '$out=git archive HEAD',
       '$out= git archive HEAD', '$out =git archive HEAD', '$out+= git archive HEAD', '[string]$out = git archive HEAD', '${out} = git archive HEAD',
       '$out[0] = git archive HEAD', '$out [0] = git archive HEAD', '[string]$out[0] += git archive HEAD', '${out}[0] = git archive HEAD', '$$ = git archive HEAD',
