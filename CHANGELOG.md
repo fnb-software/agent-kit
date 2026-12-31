@@ -4,6 +4,11 @@ For a project deciding whether to update: what changes for it and what it has to
 
 To take any update: install `#main` by default, or `#v<version>` for a tagged update when that tag exists; then run `npx --no agent-kit sync`, review the diff and commit what it wrote. A `lead` session started before keeps the old instructions.
 
+## 0.25.0
+
+- **#137:** Binding project instructions and prohibitions override `.worktreeinclude`: protected files must not be listed, and listing a file does not authorize copying it. The README, seeded project file and Vibe lead now say this; the copy command does not check project instructions or prohibitions. No copying behavior changes. Existing projects must review their `.worktreeinclude` lists and project file, then start a fresh `lead` after updating.
+- **Update:** install `#main` by default, or `#v0.25.0` once tagged; run `npx --no agent-kit sync`, review the diff and commit what it wrote, and start a fresh `lead` session (an existing lead keeps old instructions).
+
 ## 0.24.0
 
 - **#136:** the `lead` uses full linked Markdown for issue and pull request references in terminal/chat output, including start/task lists, question notifications, status and handover/resume messages, and final reports: `[#<n>](https://github.com/<owner>/<name>/issues/<n>)` for issues and `[#<n>](https://github.com/<owner>/<name>/pull/<n>)` for pull requests, with `<owner>/<name>` equal to the repository owning each reference, not necessarily the current project. In displayed kit-update notes, kit-owned references use `fnb-software/agent-kit`, for example [#136](https://github.com/fnb-software/agent-kit/issues/136). GitHub-bound PR descriptions, review records, handover bodies and `Superseded by #<n>.` comments keep their existing formats; legacy `Resume from issue #<n>` input remains accepted.
