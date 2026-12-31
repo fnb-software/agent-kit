@@ -114,7 +114,7 @@ New agent-written GitHub comments and issue/PR descriptions keep `<!-- agent -->
 
 ### GitHub content and terminal
 
-These shared rules are instruction-only. New or edited agent-written GitHub content must not add exact or derived session-context values, including current/maximum/remaining tokens, percentages or threshold bands. Fixed public kit thresholds and local diagnostics are exempt from this context-value ban; diagnostics remain local. Existing historical values are not retroactively scrubbed: routine edits may preserve but cannot add them, and actual-configuration records remain preserved. Reviewer verdicts and formal review records stay append-only.
+These shared rules are instruction-only. New or edited agent-written GitHub content must not add exact or derived session-context values, including current/maximum/remaining tokens, percentages or threshold bands. Fixed public kit thresholds and local diagnostics are exempt from this context-value ban; diagnostics remain local. Existing historical values are not retroactively scrubbed: routine description edits may preserve existing historical values but cannot add new ones, and actual-configuration records remain preserved. Reviewer verdicts and formal review records stay append-only.
 
 Keep compaction, capacity, exit/continue, queue, implementation and unrelated handover chatter in the terminal unless it directly concerns the item through substantive technical, decision, review or requested-action content. Handover issue bodies/labels and `Superseded by #<new>` comments remain allowed. Pull request reports still run without the lead reading what they post; aggregate PR token reports are exempt from the context-value ban, but not from the internal-chatter rule.
 

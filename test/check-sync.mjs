@@ -288,7 +288,7 @@ for (const rule of [
   'Fixed public kit thresholds and local diagnostics are exempt from this context-value ban',
   'diagnostics remain local',
   'Existing historical values are not retroactively scrubbed',
-  'routine edits may preserve them but cannot add new ones',
+  'routine description edits may preserve existing historical values but cannot add new ones',
   'Actual-configuration records remain preserved',
   'Reviewer verdicts and formal review records are append-only',
   'prevent disclosure proactively',
