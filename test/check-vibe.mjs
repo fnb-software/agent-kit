@@ -775,8 +775,7 @@ const sharedSections = {
     'past 6',
     '🔴 blocking or 🟠 major issue costs 2',
     'unlabelled or direct work 2',
-    'counts from zero',
-    'keeps them once finished',
+    'Each new session counts from zero, plus the tasks it takes over that were started and are neither merged nor closed. A task takes its slots when started (side-by-side ones all before any spawn) and keeps them once finished.',
     'Never compact without their explicit request',
     'declare the integration order',
     'existing handover/task order',
@@ -791,6 +790,7 @@ const sharedSections = {
   ],
   '## Handover': ['"The next task"', "each task's weight and state", 'no slot total',
     resumeExamples[1], 'Superseded by #<new>.'],
+  '## Pull request reports': ['Run them without reading what they post'],
   '## Several changes at once': [
     '"The next task"',
     'declared integration order',
