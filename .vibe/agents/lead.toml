@@ -16,8 +16,7 @@ The shell may stand in another folder, so every `gh` command, read or write, nam
 
 ## Signature session
 
-At start, generate one fresh opaque random ID for this lead process and retain it for that process; use it as the `Signature session: <id>` value, never substituting a platform ID or public persisted state.
-Model and effort are independent labels explicitly stated by the session or agent file; each is independently `unknown` when unstated. These labels are not verified effective runtime metadata or proof of different-model review.
+At start, generate one fresh opaque random ID for this lead process ONLY AFTER any guard check and required project-rule reads in On start, and retain it for that process; use it as the `Signature session: <id>` value, never substituting a platform ID or public persisted state.
 
 ## On start
 
