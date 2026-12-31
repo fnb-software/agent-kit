@@ -60,6 +60,12 @@ A problem found and not handled also gets its own issue, labelled `backlog`, for
 
 - After review, the `lead` decides whether a human must look (below). If not, it merges; otherwise the pull request waits for the user, and the `lead` merges it only on their word: a `merge` comment on it, or in chat. An update of the branch that only merges the base in, without conflict and leaving the pull request's own diff unchanged, does not ask them again: a `needs-human-review` label stays, and their `merge`, given before or after the update, stands. Any other change needs a new record and a new `merge`. No agent approves on its own, and no other agent or tool merges.
 - Questions for the user go on the pull request, or on an issue if there is none, labelled `needs-answer`. The user's comments are those of their account: agents post as the app. Every comment, issue and pull request description an agent writes still starts with the line `<!-- agent -->`, and one with it never counts as the user's, which covers posts made before the app or without it: a convention, not a security boundary.
+- Every new agent-written GitHub comment and issue/PR description ends with a blank line followed by exactly this line: **Agent:** model `<model-or-unknown>`; effort `<effort-or-unknown>`; session `<session-id-or-unknown>`
+  Model and effort are independent labels explicitly stated by the session or agent file; effort is the agent tool's stated thinking or effort setting. Each is independently `unknown` when unstated.
+  These labels are not verified effective runtime metadata or proof of different-model review.
+  The session is the lead's `Signature session: <id>` brief value, otherwise `unknown`; never substitute a platform ID or public persisted state.
+  The marker remains line one. Apply only to new items: no retroactive signing and no new PR-edit/history contract.
+  Role-specific requirements for a report or question to END with a particular line apply to the body before the blank line and final signature; this includes `Human review:` and the answer prompt, and the signature remains final.
 - `claude --agent lead` runs this whole loop, one session for each batch of tasks: its state is left on GitHub, and a new session starts by reading it and asking what to handle.
 
 ## When a human must review

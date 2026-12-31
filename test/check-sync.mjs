@@ -655,6 +655,17 @@ for (const file of new Set([...Object.keys(snapshot(self)), ...inSynced('--cache
   check(lf(self, file) === lf(KIT, file), `${file} is not what sync writes: run \`node bin/agent-kit.mjs sync .\` and commit, or delete a file the kit no longer writes`);
 }
 
+const signatureTemplate = '**Agent:** model `<model-or-unknown>`; effort `<effort-or-unknown>`; session `<session-id-or-unknown>`';
+const bodySignatureRule = 'Role-specific requirements for a report or question to END with a particular line apply to the body before the blank line and final signature; this includes `Human review:` and the answer prompt, and the signature remains final';
+const signatureWorkflow = read(self, '.claude/rules/agent-kit.md');
+const signatureLeads = [read(self, '.claude/agents/lead.md'), read(self, '.vibe/agents/lead.toml')];
+check(signatureWorkflow.includes(signatureTemplate)
+  && signatureWorkflow.includes("effort is the agent tool's stated thinking or effort setting")
+  && signatureWorkflow.includes('Each is independently `unknown` when unstated')
+  && signatureWorkflow.includes(bodySignatureRule)
+  && signatureLeads.every((text) => ['generate one fresh opaque random ID for this lead process', 'ONLY AFTER any guard check and required project-rule reads in On start', 'retain it for that process', 'The brief stands alone:', 'Signature session: <id>', 'so implementers and reviewers receive it'].every((rule) => text.includes(rule))),
+  'sync should preserve the signature, body ordering, tool-neutral effort, and lead session rules');
+
 // ---- The context -------------------------------------------------------------------------------------------------
 
 const contextScript = join(fresh, '.claude/agent-kit/adapters/claude/context.mjs');
