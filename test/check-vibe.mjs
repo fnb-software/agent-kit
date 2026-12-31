@@ -857,22 +857,28 @@ for (const [name, text] of [['Vibe', led], ['Claude', theirLead]]) {
 }
 const ciClauses = ['step 8\'s full check', 'exact head being merged', 'every project-named CI job', 'repeated after every final-head or base update',
   'Only runs on the very commit you would have checked count', '--commit <head>', 'The jobs pass when every job named has concluded `success` on that commit and none has failed there',
-  'after every final-head, integration or base update', 'exact final head after the last integration edit', 'earlier-head evidence does not count', 'This exact-head check and any resulting warning apply even to a verified clean update', 'fresh human merge decision',
-  'Await pending jobs in the background', 'do not merge while one is pending', 'failed, timed-out or cancelled', 'dependency-skipped jobs return to the implementer', 'skipped because a job it `needs` failed', 'otherwise return the PR to the loop and do not merge',
-  'Missing/absent/unavailable CI', 'non-dependency skip', 'skipped for another reason', 'CI workflow/reusable-action change', 'direct runner change',
-  'graded Not verified item', 'needs-human-review', 'no full-check-pass claim', 'do not silently agent-merge', 'leave the PR for that human review', 'No local full-test fallback is required',
+  'if the change is one that needs it', 'every project-named job remains mandatory on the exact final head',
+  'after every final-head, integration or base update', 'exact final head after the last integration edit', 'earlier-head evidence does not count', 'This exact-head check applies even to a verified clean update', 'only an unavailable or unvalidated case triggers the warning', 'fresh human merge decision',
+  'Await pending jobs in the background', 'do not merge while one is pending', 'failed, timed-out or cancelled', 'Failed, timed-out, cancelled and dependency-skipped jobs return to the implementer, and no local run overrides them', 'dependency-skipped jobs return to the implementer', 'skipped because a job it `needs` failed',
+  'Missing/absent/unavailable CI', 'non-dependency skip', 'skipped for another reason', 'CI workflow/reusable-action change', 'direct runner change', 'each project file defines what counts as a direct runner change',
+  'graded Not verified item', 'needs-human-review', 'no full-check-pass claim', 'do not silently agent-merge', 'leave the PR for that human review', 'Successful required exact-head CI remains merge-eligible through the normal human-review path',
+  'Any optional local run is reported separately', 'never overrides failed CI', 'never claims that the exact-head CI gate passed',
   'Warnings: <explicit warning', 'An unavailable or unvalidated case also gets a graded Not verified item', 'Decision 👀 Needs human review', 'manually migrate', 'stricter existing rule', 'new lead session'];
 for (const clause of ciClauses) {
   check(led?.includes(clause) && theirLead.includes(clause), `both lead formats should say "${clause}"`);
 }
 for (const name of ['implementer', 'implementer-paid']) {
   const text = read(project, `.vibe/agents/${name}.toml`);
-  for (const clause of ['focused tests', 'node --check', 'git diff --check', 'A full `npm test` before every commit is not required']) {
-    check(text.includes(clause), `${name} should retain focused pre-commit verification: ${clause}`);
+  for (const clause of ['focused tests', 'node --check', 'git diff --check', 'Commands and checks', 'stricter existing project rule remains binding', 'manually migrates', 'For unavailable or unvalidated CI only', 'Successful required exact-head CI does not trigger that warning']) {
+    check(text.includes(clause), `${name} should retain focused pre-commit verification and CI boundaries: ${clause}`);
   }
+  check(!text.includes('A full `npm test` before every commit is not required'), `${name} should not universally waive a stricter project rule`);
 }
 for (const old of ['run the full check yourself', 'For other verified clean updates, do not rerun it', 'do not wait for the runs of later heads', 'Once passed, it is a passed full check as above']) {
   check(!led?.includes(old) && !theirLead.includes(old) && !readmeText.includes(old), `old local-fallback/later-head policy should be removed from Vibe, Claude and README: "${old}"`);
+}
+for (const path of ['package.json test script', '`test/all.mjs`', '`test/verdict.mjs`']) {
+  check(!led?.includes(path) && !theirLead.includes(path) && !readmeText.includes(path), `shared lead formats and README should not hard-code ${path}`);
 }
 for (const clause of ['Before each commit, run the focused tests', 'node --check', 'git diff --check', 'A full `npm test` (no dependencies) is not required before every commit']) {
   check(readmeText.includes(clause), `README should document focused development checks: ${clause}`);
