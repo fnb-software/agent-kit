@@ -4,6 +4,11 @@ For a project deciding whether to update: what changes for it and what it has to
 
 To take any update: install `#main` by default, or `#v<version>` for a tagged update when that tag exists; then run `npx --no agent-kit sync`, review the diff and commit what it wrote. A `lead` session started before keeps the old instructions.
 
+## 0.24.0
+
+- **#136:** the `lead` uses full linked Markdown for issue and pull request references in terminal/chat output, including start/task lists, question notifications, status and handover/resume messages, and final reports: `[#<n>](https://github.com/<owner>/<name>/issues/<n>)` for issues and `[#<n>](https://github.com/<owner>/<name>/pull/<n>)` for pull requests, with `<owner>/<name>` equal to the repository owning each reference, not necessarily the current project. In displayed kit-update notes, kit-owned references use `fnb-software/agent-kit`, for example [#136](https://github.com/fnb-software/agent-kit/issues/136). GitHub-bound PR descriptions, review records, handover bodies and `Superseded by #<n>.` comments keep their existing formats; legacy `Resume from issue #<n>` input remains accepted.
+- **Update:** install `#main` by default, or `#v0.24.0` once tagged; run `npx --no agent-kit sync`, review the diff and commit what it wrote, and start a fresh `lead` session (an existing lead keeps old instructions).
+
 ## 0.23.0
 
 - **#127:** new or edited agent-written GitHub content must not add exact or derived session-context values, and internal compaction, capacity, exit/continue, queue, implementation and unrelated handover chatter stays in the terminal unless it directly concerns the issue or pull request. Fixed public kit thresholds are exempt only from the context-value ban; local diagnostics are exempt only from the context-value ban and remain local; aggregate PR token reports are exempt only from that ban, not the internal-chatter rule. Handover issue bodies/labels and `Superseded by #<new>` comments remain allowed. Existing historical and actual-configuration records remain preserved, reviewer verdicts and formal review records stay append-only, and slot accounting and pull-request-report no-read behavior are unchanged. These rules are instruction-only; no runtime enforcement changes.
