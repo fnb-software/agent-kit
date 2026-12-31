@@ -855,9 +855,28 @@ for (const [name, text] of [['Vibe', led], ['Claude', theirLead]]) {
     && text.includes('kit-owned references use `fnb-software/agent-kit`') && text.includes(kitIssueLink),
   `${name} lead should link kit-owned references in displayed update notes`);
 }
-check(['step 8\'s full check', 'exact head being merged', 'every project-named CI job', 'repeated after any base update', 'otherwise return the PR to the loop and do not merge']
-  .every((clause) => led?.includes(clause) && theirLead.includes(clause)),
-  'both lead formats should retain the exact-final-head bare-merge safeguard');
+const ciClauses = ['step 8\'s full check', 'exact head being merged', 'every project-named CI job', 'repeated after every final-head or base update',
+  'Only runs on the very commit you would have checked count', '--commit <head>', 'The jobs pass when every job named has concluded `success` on that commit and none has failed there',
+  'after every final-head, integration or base update', 'exact final head after the last integration edit', 'earlier-head evidence does not count', 'This exact-head check and any resulting warning apply even to a verified clean update', 'fresh human merge decision',
+  'Await pending jobs in the background', 'do not merge while one is pending', 'failed, timed-out or cancelled', 'dependency-skipped jobs return to the implementer', 'skipped because a job it `needs` failed', 'otherwise return the PR to the loop and do not merge',
+  'Missing/absent/unavailable CI', 'non-dependency skip', 'skipped for another reason', 'CI workflow/reusable-action change', 'direct runner change',
+  'graded Not verified item', 'needs-human-review', 'no full-check-pass claim', 'do not silently agent-merge', 'leave the PR for that human review', 'No local full-test fallback is required',
+  'Warnings: <explicit warning', 'An unavailable or unvalidated case also gets a graded Not verified item', 'Decision 👀 Needs human review', 'manually migrate', 'stricter existing rule', 'new lead session'];
+for (const clause of ciClauses) {
+  check(led?.includes(clause) && theirLead.includes(clause), `both lead formats should say "${clause}"`);
+}
+for (const name of ['implementer', 'implementer-paid']) {
+  const text = read(project, `.vibe/agents/${name}.toml`);
+  for (const clause of ['focused tests', 'node --check', 'git diff --check', 'A full `npm test` before every commit is not required']) {
+    check(text.includes(clause), `${name} should retain focused pre-commit verification: ${clause}`);
+  }
+}
+for (const old of ['run the full check yourself', 'For other verified clean updates, do not rerun it', 'do not wait for the runs of later heads', 'Once passed, it is a passed full check as above']) {
+  check(!led?.includes(old) && !theirLead.includes(old) && !readmeText.includes(old), `old local-fallback/later-head policy should be removed from Vibe, Claude and README: "${old}"`);
+}
+for (const clause of ['Before each commit, run the focused tests', 'node --check', 'git diff --check', 'A full `npm test` (no dependencies) is not required before every commit']) {
+  check(readmeText.includes(clause), `README should document focused development checks: ${clause}`);
+}
 for (const [name, text] of [['Vibe lead', led], ['README', readmeText]]) {
   check(text?.includes('other than `vibe.compact_context`, which the lead may call')
     && text?.includes('The explicit-request requirement for compaction is an instruction, not guard enforcement'),

@@ -13,14 +13,16 @@ A shared agent workflow that other projects install from git and sync into thems
 
 ## Rules
 
-- `npm test` (about a minute on Windows, more on a slow or busy machine: give it a timeout of 10 minutes) before every commit; it warns over 60 s, and in CI fails over 120 s; add a case for any behaviour you add or change.
+- Before every commit, run the focused tests for the affected files (the project file's "Commands and checks" maps them), `node --check` on each edited JavaScript file, `node bin/agent-kit.mjs sync .` when generated files change, and `git diff --check`; inspect `git status` and `git diff`. A full `npm test` before every commit is not required.
+- The final merge gate is workflow `test.yml`, jobs `test (ubuntu-latest)` and `test (windows-latest)`, both successful on the exact final head, repeated after every final-head or base update. Pending jobs are awaited; failed, timed-out, cancelled and dependency-skipped jobs return to the implementer, and no local full-test fallback overrides them.
+- Missing, absent or unavailable CI, non-dependency skips, CI workflow/reusable-action changes and direct runner changes require an explicit PR and review-record warning, a graded Not verified item and `needs-human-review`; make no full-check-pass claim and no silent agent merge. No local full-test fallback is required in these cases. Until a project manually migrates its project-owned "Commands and checks" and "Full check" sections, its stricter existing rule remains binding.
 - Never loosen a guard without saying so in the pull request. A guard that cannot run, load its code or read its config blocks.
 - The kit holds nothing of one project: that goes in the project's `.claude/agent-kit.json` and project file (`.claude/rules/agent-kit-project.md`), which `sync` never overwrites.
 - The texts in `core/` are permission rules: dropping or softening one is loosening a guard.
 - A file the installed code needs is listed in `FILES` in `adapters/claude/sync.mjs`, or, when only the Vibe adapter needs it, in `VIBE_FILES` in `adapters/vibe/sync.mjs`. Imports between those files are relative: the folders are copied as they are.
 - No dependencies. Node 20 or later.
 - Every change that reaches a project raises `version` in `package.json`; projects use `#main` by default for setup and manual updates, including when the target version is untagged. Tagged updates may use `#v<version>` when that tag exists. The same change adds its lines to `CHANGELOG.md`, under that version, newest first and short: what changes for a project and what it has to do. The lead of a project shows them when it offers the update.
-- After changing what `sync` writes from (`core/`, `adapters/`, `version` in `package.json`), run `node bin/agent-kit.mjs sync .` and commit `.claude/` and `.vibe/` with the change: `npm test` fails while they differ. A session here runs the guards of the copy in the folder it was started in, so a synced change to them is in force there before its review.
+- After changing what `sync` writes from (`core/`, `adapters/`, `version` in `package.json`), run `node bin/agent-kit.mjs sync .` and commit `.claude/` and `.vibe/` with the change: the focused sync checks (`node test/check-sync.mjs`, and `node test/check-vibe.mjs` with Vibe) fail while they differ. A session here runs the guards of the copy in the folder it was started in, so a synced change to them is in force there before its review.
 - Changes reach `main` through a pull request. Never commit or push to it directly, never force-push.
 
 ## Review

@@ -4,6 +4,11 @@ For a project deciding whether to update: what changes for it and what it has to
 
 To take any update: install `#main` by default, or `#v<version>` for a tagged update when that tag exists; then run `npx --no agent-kit sync`, review the diff and commit what it wrote. A `lead` session started before keeps the old instructions.
 
+## 0.27.0
+
+- **#157 — rules loosened narrowly:** local pre-commit verification now uses focused affected tests plus syntax, sync and diff checks instead of a mandatory full `npm test`; the exact-final-head `test (ubuntu-latest)` and `test (windows-latest)` CI jobs remain the merge gate, with no local fallback when CI is unavailable or cannot validate the change (explicit warning, graded Not verified item and human review). Existing projects must manually review and migrate their project-owned "Commands and checks" and "Full check" sections because `sync` never overwrites that file; until then the stricter existing rule remains binding. Start a fresh `lead` after updating (an existing lead keeps old instructions).
+- **Update:** install `#main` by default, or `#v0.27.0` once tagged; run `npx --no agent-kit sync`, review the diff and commit what it wrote, and start a fresh `lead` session.
+
 ## 0.26.0
 
 - **#130 part A:** `sync` installs a standalone persistent watch-state module and CLI with local Git-metadata state, exact-URL deduplication, replay and acknowledgement commands, atomic writes and fail-closed locking. Existing lead watch behavior is unchanged until part B; polling, retries, pagination and lead integration remain for B, and #130 stays open. State is per checkout/worktree, and items skipped before persistent state existed are not recovered.

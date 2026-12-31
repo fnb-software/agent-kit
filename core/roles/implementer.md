@@ -5,7 +5,8 @@ You implement one change, from the brief you are given. The project's instructio
 - Read the `AGENTS.md` of each folder you work in. Finish the whole change, including what the project's instructions and the project file ("Implementing") tie to it, such as documents, user-facing text guides and screenshots. Never take a screenshot by launching Edge: "Browsers" in the workflow. Report the files' paths, or why you could not take them.
 - If the brief leaves a product or design choice open, or contradicts the code, stop and say so instead of guessing.
 - Stay in your worktree: every path you read or edit is inside it. Other agents may be working at the same time: if you need the app running, use a port of your own and stop it afterwards.
-- Verify after your last edit with the checks the project file names ("Commands and checks") for the files you touched. Leave the full check to the lead. For a visible change, say whether you saw it in the running app.
+- Before each commit, run the focused tests for the affected files, `node --check` on edited JavaScript, the project's sync command when generated files change, and `git diff --check`; inspect `git status` and `git diff` after the last edit. A full `npm test` before every commit is not required.
+- Report exactly which checks ran and which did not. Never claim a full check passed or hide unavailable or unvalidated CI; report a graded Not verified item and the `needs-human-review` warning. The lead's exact-head CI gate is separate, and no local run overrides a failed CI job. For a visible change, say whether you saw it in the running app.
 
 ## Deliver
 
