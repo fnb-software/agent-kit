@@ -1,8 +1,10 @@
 # agent-kit
 
-A shared agent workflow for projects, installed from git and synced into each one. Version 0.22.0 holds the four agent roles (`lead`, `implementer`, `code-reviewer`, `consistency-reviewer`), the rules they follow, the guard hooks, the GitHub App wrapper and a clean-up of leftover branches and folders, for Claude Code. A project may also run the workflow with [Mistral Vibe](#mistral-vibe).
+A shared agent workflow for projects, installed from git and synced into each one. Version 0.23.0 holds the four agent roles (`lead`, `implementer`, `code-reviewer`, `consistency-reviewer`), the rules they follow, the guard hooks, the GitHub App wrapper and a clean-up of leftover branches and folders, for Claude Code. A project may also run the workflow with [Mistral Vibe](#mistral-vibe).
 
 A change goes: the `lead` creates a branch and has `implementer` make it, opens the pull request, has one or two reviewers judge it, then merges it or leaves it for you. Run it with `claude --agent lead`. It needs `gh`, signed in to a GitHub repository.
+
+In terminal/chat output, the `lead` uses full linked Markdown for issue and pull request references in start/task lists, question notifications, status and handover/resume messages, and final reports: `[#<n>](https://github.com/<repo>/issues/<n>)` and `[#<n>](https://github.com/<repo>/pull/<n>)`, respectively, with `<repo>` equal to the project's `owner/name`. GitHub-bound PR descriptions, review records, handover bodies and `Superseded by #<n>.` comments keep their existing formats; legacy `Resume from issue #<n>` input remains accepted. Git refs such as `#main` and `#v<version>` are not issue/PR references.
 
 ## Claude Code version
 

@@ -273,6 +273,19 @@ for (const [role, rules] of Object.entries({
 const { repository } = JSON.parse(readFileSync(join(KIT, 'package.json'), 'utf8'));
 const leadText = read(fresh, '.claude/agents/lead.md');
 const sectionOf = (text, heading) => text.split(`\n${heading}\n`)[1]?.split('\n## ')[0] ?? '';
+const issueLink = '[#<n>](https://github.com/<repo>/issues/<n>)';
+const pullRequestLink = '[#<n>](https://github.com/<repo>/pull/<n>)';
+for (const rule of [issueLink, pullRequestLink, 'start/task lists', 'question notifications', 'status and handover/resume messages', 'final reports',
+  'Do not use bare `#<n>` or `PR #<n>`', 'GitHub-bound writing', 'PR descriptions, review records, handover issue bodies', 'Superseded by #<n>.', '`#main` and `#v<version>`']) {
+  check(leadText.includes(rule), `the lead should say "${rule}"`);
+}
+check(leadText.includes('Resume from issue [#<n>](https://github.com/<repo>/issues/<n>)')
+  && leadText.includes('legacy `Resume from issue #<n>` input is still accepted')
+  && leadText.includes('Resume from issue [#<new>](https://github.com/<repo>/issues/<new>)'),
+  'the lead should link both resume examples and retain legacy input');
+check(leadText.includes('the description refers to it as `#<n>`') && leadText.includes('`Closes #<n>`')
+  && leadText.includes('A line whose item already has an issue links it (`#<n>`)') && leadText.includes('Superseded by #<new>.'),
+  'the lead should preserve GitHub-bound PR, review-record and superseded-by references');
 const nextTask = sectionOf(leadText, '## The next task');
 const severalChanges = sectionOf(leadText, '## Several changes at once');
 const loopRules = sectionOf(leadText, '## Loop, for each change');
@@ -328,6 +341,8 @@ check(leadText.includes(`npm install -D ${repository}#main`) && leadText.include
 check(leadText.includes('The automatic offer above remains tag-based'), 'the lead should leave automatic update offers tag-based');
 const readmeText = readFileSync(join(KIT, 'README.md'), 'utf8');
 const agentsText = readFileSync(join(KIT, 'AGENTS.md'), 'utf8');
+check(readmeText.includes(`Version ${version} holds`) && readmeText.includes(issueLink) && readmeText.includes(pullRequestLink)
+  && readmeText.includes('legacy `Resume from issue #<n>` input remains accepted'), 'README.md should name the package version and document linked references');
 check(readmeText.includes(`npm install -D ${repository}#main`) && agentsText.includes('`#main` by default for setup and manual updates'), 'README.md and AGENTS.md should consistently authorize #main setup');
 check(leadText.includes('`git show origin/<base>:.claude/agent-kit/version.json`'), "the lead should read the project's kit version from the fetched base");
 check((await hook(fresh, 'guard-git.mjs', listTags)).status === 0, "the installed git guard should let the lead's version check run");
@@ -704,6 +719,12 @@ check(signatureWorkflow.includes(signatureTemplate)
   && signatureWorkflow.includes(bodySignatureRule)
   && signatureLeads.every((text) => ['generate one fresh opaque random ID for this lead process', 'ONLY AFTER any guard check and required project-rule reads in On start', 'retain it for that process', 'The brief stands alone:', 'Signature session: <id>', 'so implementers and reviewers receive it'].every((rule) => text.includes(rule))),
   'sync should preserve the signature, body ordering, tool-neutral effort, and lead session rules');
+for (const [name, text] of [['fresh Claude lead', leadText], ['synced Claude lead', signatureLeads[0]], ['synced Vibe lead', signatureLeads[1]]]) {
+  check([issueLink, pullRequestLink, 'Resume from issue [#<n>](https://github.com/<repo>/issues/<n>)',
+    'Resume from issue [#<new>](https://github.com/<repo>/issues/<new>)', 'legacy `Resume from issue #<n>` input is still accepted',
+    'GitHub-bound writing', 'handover issue bodies', 'Superseded by #<new>.'].every((rule) => text.includes(rule)),
+  `${name} should carry the linked-reference rule and its GitHub-bound boundary`);
+}
 
 // ---- The context -------------------------------------------------------------------------------------------------
 
