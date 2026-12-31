@@ -4,6 +4,11 @@ For a project deciding whether to update: what changes for it and what it has to
 
 To take any update: install `#main` by default, or `#v<version>` for a tagged update when that tag exists; then run `npx --no agent-kit sync`, review the diff and commit what it wrote. A `lead` session started before keeps the old instructions.
 
+## 0.27.0
+
+- **#81 — narrow instruction-only rules loosening:** the shared Browsers rule now says to sign into no real account (browser profile, sync or any online service), with the only exception a test sign-in the project file names, on a server on this computer, with no real password and no real data. All browser launch restrictions remain unchanged.
+- **Update:** install `#main` by default, or `#v0.27.0` once tagged; run `npx --no agent-kit sync`, review the diff and commit what it wrote. A project may optionally name each local test sign-in in `.claude/rules/agent-kit-project.md`; start a fresh `lead` session after updating.
+
 ## 0.26.0
 
 - **#130 part A:** `sync` installs a standalone persistent watch-state module and CLI with local Git-metadata state, exact-URL deduplication, replay and acknowledgement commands, atomic writes and fail-closed locking. Existing lead watch behavior is unchanged until part B; polling, retries, pagination and lead integration remain for B, and #130 stays open. State is per checkout/worktree, and items skipped before persistent state existed are not recovered.

@@ -236,6 +236,19 @@ check(opus('code-reviewer') && opus('consistency-reviewer') && read(fresh, '.cla
 check(read(fresh, '.claude/agents/code-reviewer.md').includes('## code-reviewer (<your model>)') && read(fresh, '.claude/agents/consistency-reviewer.md').includes('- Rule: <the rule broken>'), 'each reviewer should have its own report layout');
 // The rules the workflow must never lose.
 const workflow = read(fresh, '.claude/rules/agent-kit.md');
+const browserBoundaries = [
+  ['Edge stays banned', 'Never launch Microsoft Edge'],
+  ['a new empty profile is required', '`--user-data-dir` set to a new empty folder'],
+  ['sync stays disabled', '`--disable-sync`'],
+  ['no real account, profile, sync or online service', 'Sign into no real account (browser profile, sync or any online service).'],
+  ['the project file names the test sign-in', 'The only exception is a test sign-in the project file names'],
+  ['the server is on this computer', 'on a server on this computer'],
+  ['no real password or data', 'with no real password and no real data'],
+];
+for (const [boundary, rule] of browserBoundaries) {
+  check(workflow.includes(rule), `the Browsers rule should keep ${boundary}: "${rule}"`);
+}
+check(!workflow.includes('and sign into nothing'), 'the Browsers rule should not retain the absolute sign-in prohibition');
 const twoReviewerBullet = workflow.split('\n').find((line) => line.includes('Any other change has two')) ?? '';
 check(twoReviewerBullet.includes('.claude/agent-kit/') && twoReviewerBullet.includes('.claude/agent-kit.json'),
   'the two-reviewer rule should name the synced kit code directory and its config');
