@@ -36,4 +36,4 @@ Anything more that needs a human, beyond the workflow's list. What counts as doc
 
 ## Lead
 
-Pull request reports to run at start, after opening a pull request, after it is merged or handed over (scripts that write to GitHub also go in `leadOnlyScripts` in `{{config}}`). Changes that must be queued rather than run side by side, such as those rewriting the same generated file.
+Pull request reports to run at start, after opening a pull request, after it is merged or handed over (scripts that write to GitHub also go in `leadOnlyScripts` in `{{config}}`). Only genuine technical dependencies wait; shared generated files may overlap under declared serial integration.

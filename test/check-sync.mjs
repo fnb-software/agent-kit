@@ -216,6 +216,9 @@ for (const role of ROLES) {
   check(text.includes('agent-kit: managed') && text.includes('.claude/rules/agent-kit-project.md'), `${role}: it should be marked and name the project file`);
 }
 for (const file of [...managedFiles, projectFile]) check(!/\{\{|\r/.test(read(fresh, file)), `${file}: no placeholder or CR should be left`);
+check(!read(fresh, projectFile).includes('such as those rewriting the same generated file')
+  && read(fresh, projectFile).includes('Only genuine technical dependencies wait; shared generated files may overlap under declared serial integration'),
+  'the project-file template should allow shared generated files under declared serial integration');
 const opus = (role) => read(fresh, `.claude/agents/${role}.md`).split('\n---\n')[0].includes('\nmodel: opus');
 check(opus('code-reviewer') && opus('consistency-reviewer') && read(fresh, '.claude/agents/implementer.md').includes('\nmodel: sonnet\n'), 'reviewers and implementer should be on different models');
 check(read(fresh, '.claude/agents/code-reviewer.md').includes('## code-reviewer (<your model>)') && read(fresh, '.claude/agents/consistency-reviewer.md').includes('- Rule: <the rule broken>'), 'each reviewer should have its own report layout');
@@ -286,9 +289,12 @@ for (const [name, text, clauses] of [
 check(!severalChanges.includes('changes that edit the same code or the same generated file'), 'shared files must not trigger blanket same-file serialization');
 check(['Agents may resolve textual conflicts', 'integration brief', 'semantic/source resolution', 'Regenerate generated files from the resolved sources', 'never hand-merge generated hunks', 'non-clean updates', 'fresh review', 'new bare `merge` word'].every((clause) => severalChanges.includes(clause)), 'the lead should distinguish textual and semantic/source conflicts and require fresh review');
 check(['merge-tree command alone is insufficient', 'preserves the pull request\'s own diff', 'integration-time `package.json` version or `CHANGELOG.md` edit', 'exact final head', 'earlier-head evidence does not count', 'every job named by the project file must succeed on that exact head'].every((clause) => loopRules.includes(clause)), 'the lead should require verified clean updates and exact-final-head checks');
-check(['--match-head-commit', '`--admin`'].every((clause) => loopRules.includes(clause)) && ['`merge` comment', 'new bare `merge` word'].every((clause) => `${severalChanges}\n${mergeWordRules}`.includes(clause)), 'the lead should retain human-review, no-admin and bare-merge safeguards');
+check(!loopRules.includes('a fix, or any commit that fails either check')
+  && ['Non-fix changes that are not clean updates', 'Fixes are handled only under steps 5 and 9', '🔴 or 🟠 fixes and fixes for a failed clean-update check need a new record and fresh review', 'other 🟡 fixes follow step 5\'s exception and step 9'].every((clause) => loopRules.includes(clause)),
+  'clean-update review must preserve the step-5 minor-fix exception');
+check(['--match-head-commit', '`--admin`'].every((clause) => loopRules.includes(clause)) && ['`merge` comment', 'new bare `merge` word', 'bare `merge` comment or chat path', 'step 8\'s full check', 'exact head being merged', 'every project-named CI job', 'repeated after any base update', 'otherwise return the PR to the loop and do not merge'].every((clause) => `${severalChanges}\n${mergeWordRules}`.includes(clause)), 'the lead should retain human-review, no-admin, bare-merge and exact-final-head merge safeguards');
 check(['verified clean, conflict-free merges', 'no integration-time version/changelog edit', 'exclusive ownership by its loop', 'textual conflicts', 'semantic/source resolutions', 'Regenerate generated files from resolved sources', 'non-clean updates'].every((clause) => pullRequestRules.includes(clause)), 'the shared workflow should bind every role to the integration rules');
-check(['verified clean update', 'merge-tree command alone is insufficient', 'fresh review', 'new bare `merge` word', 'a `merge` comment on it, or in chat'].every((clause) => mergingRules.includes(clause)), 'the shared workflow should narrow the prior-merge exception without weakening merge safeguards');
+check(['verified clean update', 'merge-tree command alone is insufficient', 'fresh review', 'new bare `merge` word', 'a `merge` comment on it, or in chat', 'exact head being merged', 'repeated after any base update', 'otherwise return the PR to the loop and do not merge'].every((clause) => mergingRules.includes(clause)), 'the shared workflow should narrow the prior-merge exception without weakening merge safeguards');
 check(['- it changes, or may change', '- it touches the guardrails', '- there is doubt', '- a Mistral Vibe reviewer of the free set reviewed it', '- the project file names it'].every((clause) => humanReviewRules.includes(clause)), 'the shared workflow should retain its human-review list');
 const newIssuesText = leadText.split('## New issues\n')[1]?.split('\n## ')[0] ?? '';
 for (const rule of [
@@ -513,6 +519,9 @@ for (const limit of ['Only where the "Full check" section of the project file sa
   'For other verified clean updates, do not rerun it']) {
   check(leadText.includes(limit), `the lead's CI full check should keep "${limit}"`);
 }
+check(!loopRules.includes('Once passed, it is a passed full check as above: do not wait for the runs of later heads')
+  && ['for changes other than overlapping or generated changes, do not wait for the runs of later heads', 'every job named by the project file must succeed on the exact later/final head', 'including after a verified clean base merge'].every((clause) => loopRules.includes(clause)),
+  'later-head CI must not waive exact-final-head checks for overlapping or generated changes');
 
 // A second run changes nothing, and clears what an older version left in the managed folder.
 const before = snapshot(fresh);
