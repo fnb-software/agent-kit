@@ -7,14 +7,16 @@ import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 const VERSION = 1;
 const KINDS = new Set(['comment', 'issue']);
+const SHELLS = new Set(['cmd', 'powershell', 'posix']);
 const REPOSITORY = /^[\w.-]+\/[\w.-]+$/;
-const SINCE = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z$/;
 const ISO = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z$/;
-const USAGE = 'usage: watch-cli.mjs <owner>/<name> <time of the newest comment read, as 1970-01-01T00:00:00Z> <highest number of the open issues read, or 0> | --resume | --ack <exact-html_url>';
+const USAGE = 'usage: watch-cli.mjs [--shell <cmd|powershell|posix>] <owner>/<name> <time of the newest comment read, as 1970-01-01T00:00:00Z> <highest number of the open issues read, or 0> | --resume | --ack <exact-html_url>';
 const object = (value) => typeof value === 'object' && value !== null && !Array.isArray(value);
 export function validateLegacy(repo, since, seen) {
-  if (!REPOSITORY.test(repo ?? '') || !SINCE.test(since ?? '') || !/^\d+$/.test(seen ?? '')) throw new Error(USAGE);
-  return { repository: repo, since: String(since), seen: String(seen) };
+  const comment = String(since ?? '');
+  const issue = String(seen ?? '');
+  if (!REPOSITORY.test(repo ?? '') || !validPosition('comment', comment) || !validPosition('issue', issue)) throw new Error(USAGE);
+  return { repository: repo, since: comment, seen: issue };
 }
 /** Resolve only with `git rev-parse --git-dir`; never substitute another state location. */
 export function resolveGitDir(root, run = execFileSync) {
@@ -35,49 +37,43 @@ export function statePaths(gitDir) {
   const statePath = join(directory, 'state.json');
   return { directory, statePath, lockPath: `${statePath}.lock` };
 }
-/** Quote one argument for the platform's command shell; in particular, # starts no comment inside the quotes. */
-export function shellQuote(value) {
+/** Quote one literal argument for the explicitly selected shell. */
+export function shellQuote(value, shell = process.platform === 'win32' ? 'cmd' : 'posix') {
   const text = String(value);
-  if (/^[A-Za-z0-9_./:=@%+,,-]+$/.test(text)) return text;
-  // Double quotes also work in cmd.exe and PowerShell for the paths and URLs this command prints.
-  if (process.platform === 'win32') return `"${text.replaceAll('"', '""')}"`;
-  return `'${text.replaceAll("'", "'\"'\"'")}'`;
+  if (!SHELLS.has(shell)) throw new Error('shell must be cmd, powershell or posix');
+  if (shell === 'cmd') return text.split('%').map((part) => `"${part.replaceAll('"', '""')}"`).join('^%');
+  // PowerShell 5.1 needs three double quotes to preserve one in native argv.
+  const escaped = shell === 'powershell' ? text.replaceAll("'", "''").replaceAll('"', '"""') : text.replaceAll("'", "'\"'\"'");
+  return `'${escaped}'`;
 }
-function position(value) {
-  if ((typeof value !== 'string' && typeof value !== 'number') || (typeof value === 'number' && !Number.isFinite(value)) || !String(value).trim()) {
-    throw new Error('orderedPosition must be a non-empty string or finite number');
-  }
-  return String(value);
+function validPosition(wanted, value) {
+  if (typeof value !== 'string' || !value) return false;
+  return wanted === 'comment' ? ISO.test(value) && Number.isFinite(Date.parse(value)) : /^\d+$/.test(value);
+}
+function position(wanted, value) {
+  const text = String(value ?? '');
+  if (!validPosition(wanted, text)) throw new Error(`invalid ${wanted} position/cursor`);
+  return text;
 }
 function kind(value) {
   const normalized = value === 'comments' ? 'comment' : value === 'issues' ? 'issue' : value;
   if (!KINDS.has(normalized)) throw new Error('kind must be comment or issue');
   return normalized;
 }
-/** A total order for cursor positions; equal timestamps/numbers stay in one safety group. */
+/** A total order within one kind; equal timestamps/numbers stay in one safety group. */
 function compare(a, b) {
   if (a === b) return 0;
-  if (ISO.test(a) && ISO.test(b)) {
-    const difference = Date.parse(a) - Date.parse(b);
-    if (Number.isFinite(difference)) return difference || 0;
-  }
-  if (/^\d+$/.test(a) && /^\d+$/.test(b)) {
-    const left = BigInt(a);
-    const right = BigInt(b);
-    return left === right ? 0 : left < right ? -1 : 1;
-  }
-  if (/^\d+(?:\.\d+)?$/.test(a) && /^\d+(?:\.\d+)?$/.test(b)) {
-    const difference = Number(a) - Number(b);
-    if (Number.isFinite(difference)) return difference;
-  }
-  return a < b ? -1 : 1;
+  if (ISO.test(a) && ISO.test(b)) return Date.parse(a) - Date.parse(b);
+  const left = BigInt(a);
+  const right = BigInt(b);
+  return left === right ? 0 : left < right ? -1 : 1;
 }
 function validateState(state, path = 'watch state') {
   const fail = (why) => { throw new Error(`Invalid watch state ${path}: ${why}`); };
   if (!object(state) || state.version !== VERSION) fail('unsupported version or shape');
   if (typeof state.repository !== 'string' || !REPOSITORY.test(state.repository)) fail('repository');
-  if (!object(state.cursors) || typeof state.cursors.comment !== 'string' || !state.cursors.comment
-    || typeof state.cursors.issue !== 'string' || !state.cursors.issue) fail('cursors');
+  if (!object(state.cursors) || !validPosition('comment', state.cursors.comment)
+    || !validPosition('issue', state.cursors.issue)) fail('cursors');
   if (!Array.isArray(state.pending) || !Array.isArray(state.acknowledged)) fail('pending/acknowledged must be lists');
   const urls = new Set();
   const orders = new Set();
@@ -85,8 +81,7 @@ function validateState(state, path = 'watch state') {
     let previous = -1;
     for (const entry of list) {
       if (!object(entry) || !KINDS.has(entry.kind) || typeof entry.url !== 'string' || !entry.url
-        || typeof entry.orderedPosition !== 'string' || !entry.orderedPosition
-        || !Number.isSafeInteger(entry.order) || entry.order < 0) fail(`invalid ${name} entry`);
+        || !validPosition(entry.kind, entry.orderedPosition) || !Number.isSafeInteger(entry.order) || entry.order < 0) fail(`invalid ${name} entry`);
       if (urls.has(entry.url) || orders.has(entry.order)) fail('duplicate URL or discovery order');
       if (name === 'pending' && (!Object.hasOwn(entry, 'payload') || entry.payload === undefined)) fail('pending entry has no replay payload');
       if (entry.order <= previous) fail(`${name} is not in stable discovery order`);
@@ -184,26 +179,38 @@ function advanceCursor(state, wanted) {
   if (next !== current) state.cursors = { ...state.cursors, [wanted]: next };
 }
 function command(session, args) {
-  return `cd ${shellQuote(session.root)} && node ${shellQuote(session.cliPath)} ${args.map(shellQuote).join(' ')}`;
+  const quote = (value) => shellQuote(value, session.shell);
+  const node = `node ${quote(session.cliPath)} ${['--shell', session.shell, ...args].map(quote).join(' ')}`;
+  if (session.shell === 'powershell') return `cd ${quote(session.root)}; if ($?) { & ${node}; exit $LASTEXITCODE } else { exit 1 }`;
+  return `cd ${session.shell === 'cmd' ? '/d ' : ''}${quote(session.root)} && ${node}`;
 }
-export class WatchState {
-  constructor({ root, cliPath, state, lock, paths, rename }) {
+class WatchState {
+  constructor({ root, cliPath, state, lock, paths, rename, shell }) {
     this.root = root;
     this.cliPath = resolve(cliPath);
     this.state = state;
     this.lock = lock;
     this.paths = paths;
     this.rename = rename;
+    this.shell = shell;
     this.closed = false;
     this.onExit = () => { try { this.close(); } catch { /* a stale lock still fails closed next time */ } };
     process.once('exit', this.onExit);
   }
   get statePath() { return this.paths.statePath; }
   get lockPath() { return this.paths.lockPath; }
+  assertOpen() {
+    if (this.closed) throw new Error('Watch state session is closed');
+    let owner;
+    try { owner = JSON.parse(readFileSync(this.lock.path, 'utf8')); }
+    catch { throw new Error('Watch state lock is missing or unreadable'); }
+    if (owner?.token !== this.lock.owner.token) throw new Error('Watch state session no longer owns its lock');
+  }
   enqueue(wanted, url, orderedPosition, payload) {
+    this.assertOpen();
     const normalized = kind(wanted);
     if (typeof url !== 'string' || !url) throw new Error('url must be a non-empty exact html_url');
-    const at = position(orderedPosition);
+    const at = position(normalized, orderedPosition);
     let replay;
     try { replay = JSON.parse(JSON.stringify(payload)); }
     catch (error) { throw new Error(`Replay payload must be JSON: ${error.message}`); }
@@ -217,6 +224,7 @@ export class WatchState {
     return true;
   }
   acknowledge(url) {
+    this.assertOpen();
     const pending = this.state.pending.findIndex((entry) => entry.url === url);
     if (pending < 0) {
       if (this.state.acknowledged.some((entry) => entry.url === url)) return false;
@@ -232,9 +240,9 @@ export class WatchState {
     this.state = next;
     return true;
   }
-  replay() { return structuredClone(this.state.pending); }
-  resumeCommand() { return command(this, ['--resume']); }
-  ackCommand(url) { return command(this, ['--ack', url]); }
+  replay() { this.assertOpen(); return structuredClone(this.state.pending); }
+  resumeCommand() { this.assertOpen(); return command(this, ['--resume']); }
+  ackCommand(url) { this.assertOpen(); return command(this, ['--ack', url]); }
   close() {
     if (this.closed) return;
     this.closed = true;
@@ -246,6 +254,8 @@ export class WatchState {
 export function openWatchState(root = process.cwd(), options = {}) {
   const rootPath = resolve(root);
   const init = options.initialize ?? null;
+  const shell = options.shell ?? (process.platform === 'win32' ? 'cmd' : 'posix');
+  if (!SHELLS.has(shell)) throw new Error('shell must be cmd, powershell or posix');
   if (init) validateLegacy(init.repository ?? init.repo, init.since, init.seen);
   if (options.gitDir !== undefined && !String(options.gitDir).trim()) throw new Error('gitDir must not be empty');
   const gitDir = options.gitDir === undefined ? resolveGitDir(rootPath, options.git) : resolve(rootPath, String(options.gitDir));
@@ -262,7 +272,7 @@ export function openWatchState(root = process.cwd(), options = {}) {
       writeState(paths.statePath, state, options.rename ?? renameSync);
     }
     return new WatchState({ root: rootPath, cliPath: options.cliPath ?? fileURLToPath(new URL('./watch-cli.mjs', import.meta.url)),
-      state, lock, paths, rename: options.rename ?? renameSync });
+      state, lock, paths, rename: options.rename ?? renameSync, shell });
   } catch (error) {
     try { releaseLock(lock); } catch { /* keep the original failure */ }
     throw error;

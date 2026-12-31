@@ -30,9 +30,11 @@ const repo = (name) => {
 };
 const run = (dir, args, { env = {}, ...options } = {}) => spawnSync(process.execPath, [CLI, ...args],
   { cwd: dir, encoding: 'utf8', ...options, env: { ...environment, ...env } });
-const shell = (command, cwd) => process.platform === 'win32'
-  ? spawnSync(command, { shell: true, cwd, encoding: 'utf8', env: environment })
-  : spawnSync('bash', ['-c', command], { cwd, encoding: 'utf8', env: environment });
+const shell = (command, cwd, name = process.platform === 'win32' ? 'cmd' : 'posix') => {
+  if (name === 'powershell') return spawnSync('powershell.exe', ['-NoProfile', '-Command', command], { cwd, encoding: 'utf8', env: environment });
+  if (name === 'cmd') return spawnSync(command, { shell: process.env.ComSpec ?? 'cmd.exe', cwd, encoding: 'utf8', env: environment });
+  return spawnSync('bash', ['-c', command], { cwd, encoding: 'utf8', env: environment });
+};
 const gitDirs = new Map(), pathCache = new Map();
 const gitDir = (dir) => gitDirs.get(dir) ?? gitDirs.set(dir, resolveGitDir(dir)).get(dir);
 const paths = (dir) => pathCache.get(dir) ?? pathCache.set(dir, statePaths(gitDir(dir))).get(dir);
@@ -45,19 +47,21 @@ const ok = (done) => assert.equal(done.status, 0, done.stderr);
 const bad = (done) => assert.notEqual(done.status, 0);
 try {
   // Legacy validation, first-run initialization and no reset or repository switch.
-  const project = repo('project with spaces');
+  const project = repo("project with spaces % $ & ^ # ; '");
   let done = run(project, ['o/r', SINCE, '0']);
   ok(done);
   const original = read(project);
   assert.deepEqual(stateOf(project).cursors, { comment: SINCE, issue: '0' });
   assert.deepEqual(stateOf(project).pending, []);
   for (const args of [['bad', SINCE, '0'], ['o/r', 'bad', '0'], ['o/r', SINCE, 'x']]) assert.throws(() => validateLegacy(...args), /usage/);
-  done = run(project, ['bad', SINCE, '0']); bad(done); assert.match(done.stderr, /usage/); assert.equal(read(project), original);
+  for (const args of [['bad', SINCE, '0'], ['o/r', 'bad', '0'], ['o/r', SINCE, 'x']]) {
+    done = run(project, args); bad(done); assert.match(done.stderr, /usage/); assert.equal(read(project), original);
+  }
   done = run(project, ['o/r', '2020-01-01T00:00:00Z', '99']); ok(done);
   assert.equal(read(project), original); assert.match(done.stdout, /Resume:/);
   done = run(project, ['other/r', SINCE, '0']); bad(done); assert.equal(read(project), original);
   // Injected discoveries deduplicate by exact URL and replay in discovery order.
-  const a = url('a'), b = url('b'), issue = 'https://github.com/o/r/issues/8';
+  const a = 'https://github.com/o/r/issues/1?next=%24&cost=$&x=1#issuecomment-a', b = url('b'), issue = 'https://github.com/o/r/issues/8';
   const session = open(project);
   assert.equal(session.enqueue('comment', a, '2026-01-01T00:00:01Z', 'first'), true);
   assert.equal(session.enqueue('comments', b, '2026-01-01T00:00:02Z', 'second'), true);
@@ -69,32 +73,58 @@ try {
   done = run(project, ['--resume']); ok(done);
   assert.deepEqual(payloads(done.stdout), ['first', 'second', 'issue']); assert.equal(read(project), beforeReplay);
   const elsewhere = join(root, 'another cwd'); mkdirSync(elsewhere);
-  const resume = line(done.stdout, 'Resume: '); assert.ok(resume);
-  done = shell(resume.slice('Resume: '.length), elsewhere); ok(done);
-  assert.deepEqual(payloads(done.stdout), ['first', 'second', 'issue']);
-  // Out-of-order acknowledgement cannot pass an earlier pending comment; repetition is idempotent.
-  const ackB = line(done.stdout, `Acknowledge ${b}: `); assert.ok(ackB);
-  done = shell(ackB.slice(`Acknowledge ${b}: `.length), elsewhere); ok(done);
+  // Capture every shell's commands before the first acknowledgement; cmd/PowerShell run on Windows, POSIX everywhere.
+  const shellNames = process.platform === 'win32' ? ['cmd', 'powershell', 'posix'] : ['posix'];
+  const commands = new Map();
+  for (const name of shellNames) {
+    done = run(project, ['--shell', name, '--resume']); ok(done);
+    const resume = line(done.stdout, 'Resume: ');
+    const ackB = line(done.stdout, `Acknowledge ${b}: `);
+    const ackA = line(done.stdout, `Acknowledge ${a}: `);
+    assert.ok(resume && ackB && ackA);
+    commands.set(name, { resume: resume.slice('Resume: '.length), ackB: ackB.slice(`Acknowledge ${b}: `.length), ackA: ackA.slice(`Acknowledge ${a}: `.length) });
+    const replayed = shell(commands.get(name).resume, elsewhere, name); ok(replayed);
+    assert.deepEqual(payloads(replayed.stdout), ['first', 'second', 'issue']);
+  }
+  // Every shell executes both acknowledgement commands; later shells repeat them idempotently.
+  for (const [index, name] of shellNames.entries()) {
+    const command = commands.get(name);
+    done = shell(command.ackB, elsewhere, name); ok(done);
+    if (index === 0) {
+      const state = stateOf(project);
+      assert.deepEqual(state.pending.map((entry) => entry.url), [a, issue]);
+      assert.equal(state.cursors.comment, SINCE); assert.equal(state.cursors.issue, '0');
+    }
+    done = shell(command.ackA, elsewhere, name); ok(done);
+  }
   let state = stateOf(project);
-  assert.deepEqual(state.pending.map((entry) => entry.url), [a, issue]);
-  assert.equal(state.cursors.comment, SINCE); assert.equal(state.cursors.issue, '0');
+  assert.equal(state.cursors.comment, '2026-01-01T00:00:02Z'); assert.equal(state.cursors.issue, '0');
+  assert.deepEqual(state.pending.map((entry) => entry.url), [issue]);
   const afterAck = read(project);
   ok(run(project, ['--ack', b])); assert.equal(read(project), afterAck);
   bad(run(project, ['--ack', url('unknown')])); assert.equal(read(project), afterAck);
-  const ackA = line(done.stdout, `Acknowledge ${a}: `); assert.ok(ackA);
-  done = shell(ackA.slice(`Acknowledge ${a}: `.length), elsewhere); ok(done);
-  state = stateOf(project);
-  assert.equal(state.cursors.comment, '2026-01-01T00:00:02Z'); assert.equal(state.cursors.issue, '0');
-  assert.deepEqual(state.pending.map((entry) => entry.url), [issue]);
   const dedup = open(project);
   assert.equal(dedup.enqueue('comment', a, '2026-01-01T00:00:04Z', 'again'), false); dedup.close();
-  // Delivery without acknowledgement, including an interrupted process, is replayed again.
+  // A closed session cannot overwrite a newer session's state.
+  const closedSession = open(project); closedSession.close();
+  const current = open(project);
+  current.enqueue('issue', 'https://github.com/o/r/issues/9', '9', 'nine');
+  assert.throws(() => closedSession.enqueue('comment', url('stale'), '2026-01-01T00:00:05Z', 'stale'), /closed/);
+  assert.throws(() => closedSession.acknowledge(issue), /closed/);
+  assert.deepEqual(current.replay().map((entry) => entry.payload), ['issue', 'nine']); current.close();
+  // SIGKILL skips exit handlers: verify stale-lock refusal, then remove only the confirmed-dead owner's lock manually.
   const interrupted = spawnSync(process.execPath, ['--input-type=module', '-e',
-    `import { openWatchState } from ${JSON.stringify(pathToFileURL(MODULE).href)}; const s = openWatchState(${JSON.stringify(project)}); console.log(s.replay().map((e) => e.payload).join('\\n')); process.exit(9);`],
+    `import { openWatchState } from ${JSON.stringify(pathToFileURL(MODULE).href)}; const s = openWatchState(${JSON.stringify(project)}); console.log(s.replay().map((e) => e.payload).join('\\n')); process.kill(process.pid, 'SIGKILL');`],
   { cwd: project, encoding: 'utf8', env: environment });
-  bad(interrupted); assert.match(interrupted.stdout, /issue/);
+  assert.notEqual(interrupted.status, 0); assert.match(interrupted.stdout, /nine/);
+  const staleLock = paths(project).lockPath;
+  assert.ok(existsSync(staleLock));
+  done = run(project, ['--resume']); bad(done); assert.match(done.stderr, /lock/);
+  const crashedOwner = JSON.parse(readFileSync(staleLock, 'utf8')).pid;
+  assert.throws(() => process.kill(crashedOwner, 0));
+  rmSync(staleLock);
   done = run(project, ['--resume']); ok(done);
-  assert.deepEqual(payloads(done.stdout), ['issue']); assert.equal(stateOf(project).cursors.comment, '2026-01-01T00:00:02Z');
+  assert.deepEqual(payloads(done.stdout), ['issue', 'nine']); assert.equal(stateOf(project).cursors.comment, '2026-01-01T00:00:02Z');
   // Equal positions and out-of-order discoveries stop cursor advancement; issue cursors are independent.
   const ordering = repo('ordering');
   const ordered = open(ordering, { initialize: { repository: 'o/r', since: SINCE, seen: '0' } });
@@ -110,20 +140,31 @@ try {
   ordered.enqueue('issue', 'https://github.com/o/r/issues/9', '9', 'nine');
   ordered.acknowledge('https://github.com/o/r/issues/10'); assert.equal(ordered.state.cursors.issue, '0');
   ordered.acknowledge('https://github.com/o/r/issues/9'); assert.equal(ordered.state.cursors.issue, '10');
-  assert.equal(ordered.state.cursors.comment, '2026-01-01T00:00:02Z'); ordered.close();
+  assert.equal(ordered.state.cursors.comment, '2026-01-01T00:00:02Z');
+  assert.throws(() => ordered.enqueue('issue', url('bad'), 'abc', 'bad'), /invalid issue/);
+  assert.throws(() => ordered.enqueue('comment', url('bad'), '123', 'bad'), /invalid comment/); ordered.close();
   // A failed rename leaves the old state and no temporary file; malformed/unreadable state is never reset.
   const atomic = open(ordering, { rename: () => { throw new Error('interrupted rename'); } });
   const atomicBefore = readFileSync(atomic.statePath, 'utf8');
   assert.throws(() => atomic.enqueue('comment', url('atomic'), '2026-01-01T00:00:03Z', 'atomic'), /Cannot write/);
   assert.equal(readFileSync(atomic.statePath, 'utf8'), atomicBefore);
   assert.equal(readdirSync(dirname(atomic.statePath)).some((file) => file.endsWith('.tmp')), false); atomic.close();
-  const broken = repo('broken');
-  const brokenInit = open(broken, { initialize: { repository: 'o/r', since: SINCE, seen: '0' } }); brokenInit.close();
+  const broken = repo('broken'); ok(run(broken, ['o/r', SINCE, '0']));
   const brokenPath = paths(broken).statePath;
+  const validBroken = JSON.parse(readFileSync(brokenPath, 'utf8'));
   for (const content of ['{bad', '{"version":1}']) {
-    writeFileSync(brokenPath, content); assert.throws(() => open(broken)); assert.equal(readFileSync(brokenPath, 'utf8'), content);
+    writeFileSync(brokenPath, content); assert.throws(() => open(broken));
+    done = run(broken, ['--resume']); bad(done); assert.equal(readFileSync(brokenPath, 'utf8'), content);
   }
-  rmSync(brokenPath); mkdirSync(brokenPath); assert.throws(() => open(broken), /Cannot read/);
+  for (const [kind, value] of [['comment', 'garbage'], ['issue', 'abc']]) {
+    const state = structuredClone(validBroken); state.cursors[kind] = value;
+    writeFileSync(brokenPath, JSON.stringify(state)); bad(run(broken, ['--resume']));
+  }
+  for (const [kind, at] of [['issue', 'abc'], ['comment', '123']]) {
+    const state = structuredClone(validBroken); state.pending = [{ kind, url: 'u', orderedPosition: at, order: 0, payload: 'x' }];
+    writeFileSync(brokenPath, JSON.stringify(state)); bad(run(broken, ['--resume']));
+  }
+  rmSync(brokenPath); mkdirSync(brokenPath); assert.throws(() => open(broken), /Cannot read/); bad(run(broken, ['--resume']));
   // A second writer is refused with owner/path; normal close releases; stale and corrupt locks stay closed.
   const locked = repo('locked');
   const lockedInit = open(locked, { initialize: { repository: 'o/r', since: SINCE, seen: '0' } }); lockedInit.close();
@@ -133,9 +174,9 @@ try {
   assert.match(done.stderr, new RegExp(held.lockPath.replaceAll('\\', '\\\\'))); assert.match(done.stderr, new RegExp(String(owner)));
   held.close(); ok(run(locked, ['--resume']));
   const stale = JSON.stringify({ pid: 99999999, token: 'stale' }); writeFileSync(held.lockPath, stale);
-  assert.throws(() => open(locked)); assert.equal(readFileSync(held.lockPath, 'utf8'), stale);
+  assert.throws(() => open(locked)); done = run(locked, ['--resume']); bad(done); assert.equal(readFileSync(held.lockPath, 'utf8'), stale);
   writeFileSync(held.lockPath, 'not json'); assert.throws(() => open(locked), /unreadable lock/);
-  rmSync(held.lockPath);
+  done = run(locked, ['--resume']); bad(done); assert.match(done.stderr, /unreadable lock/); rmSync(held.lockPath);
   // Git-dir resolution is relative to the root, accepts absolute paths, and never falls back on failure.
   const calls = [];
   assert.equal(resolveGitDir(project, (program, args, options) => { calls.push([program, args, options.cwd]); return '.git\n'; }), join(project, '.git'));
@@ -151,9 +192,9 @@ try {
   const linked = join(root, 'linked worktree');
   ok(spawnSync('git', ['worktree', 'add', '--detach', linked], { cwd: main, encoding: 'utf8' }));
   assert.notEqual(paths(main).statePath, paths(linked).statePath);
-  const mainState = open(main, { initialize: { repository: 'o/r', since: SINCE, seen: '0' } });
+  const mainState = openWatchState(main, { initialize: { repository: 'o/r', since: SINCE, seen: '0' } });
   mainState.enqueue('issue', issue, '8', 'issue'); mainState.close();
-  const linkedState = open(linked, { initialize: { repository: 'o/r', since: SINCE, seen: '0' } });
+  const linkedState = openWatchState(linked, { initialize: { repository: 'o/r', since: SINCE, seen: '0' } });
   assert.deepEqual(linkedState.replay(), []); linkedState.close();
   assert.equal(JSON.parse(readFileSync(paths(main).statePath, 'utf8')).pending.length, 1);
   assert.equal(existsSync(marker), false, 'the CLI must not invoke gh or write GitHub');
