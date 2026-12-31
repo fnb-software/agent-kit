@@ -1,6 +1,6 @@
 # agent-kit
 
-A shared agent workflow for projects, installed from git and synced into each one. Version 0.20.0 holds the four agent roles (`lead`, `implementer`, `code-reviewer`, `consistency-reviewer`), the rules they follow, the guard hooks, the GitHub App wrapper and a clean-up of leftover branches and folders, for Claude Code. A project may also run the workflow with [Mistral Vibe](#mistral-vibe).
+A shared agent workflow for projects, installed from git and synced into each one. Version 0.21.0 holds the four agent roles (`lead`, `implementer`, `code-reviewer`, `consistency-reviewer`), the rules they follow, the guard hooks, the GitHub App wrapper and a clean-up of leftover branches and folders, for Claude Code. A project may also run the workflow with [Mistral Vibe](#mistral-vibe).
 
 A change goes: the `lead` creates a branch and has `implementer` make it, opens the pull request, has one or two reviewers judge it, then merges it or leaves it for you. Run it with `claude --agent lead`. It needs `gh`, signed in to a GitHub repository.
 
@@ -109,6 +109,8 @@ A rules or agent file without the kit's `agent-kit: managed` comment where the k
 ## The shared rules and the project file
 
 Claude Code loads `.claude/rules/*.md` in every session and in the kit's agents (its built-in Explore and Plan agents do not get them, only the hooks), beside `AGENTS.md` or `CLAUDE.md`, so nothing has to be added to those. A rules section of theirs that repeats the workflow can be removed.
+
+New agent-written GitHub comments and issue/PR descriptions keep `<!-- agent -->` on line one and end with a blank line followed by **Agent:** model `<model-or-unknown>`; effort `<effort-or-unknown>`; session `<session-id-or-unknown>`. Model and effort are stated labels, independently `unknown` when unstated; the session is the lead's opaque brief ID or `unknown`. These labels are not verified runtime metadata or proof of different-model review.
 
 The roles and rules are the same in every project. What differs goes in the project file, under the headings `sync` creates it with: the product, commands and checks, the full check, what a change must bring with it, what each reviewer looks for, what more needs a human, and the lead's pull request reports. It can add to the shared rules, not loosen them. One thing they leave to it: the full check may be a CI run, which the `lead` then reads instead of running the command itself. Only where the project file says so, naming the workflow and every job that has to pass, and only a run on the very commit the lead would have checked counts: a failed, missing or pending one does not. A job that failed, timed out or was cancelled, or was skipped because a job it `needs` did, goes back to the implementer, and a pending one is waited for. With no result to wait for (no run on that commit, or a job skipped for another reason or absent), and for a pull request that changes the workflow or what it takes its steps from in the repository, the `lead` runs the command itself. A later version may ask for a new heading: on an update, the `lead` tells you which ones your project file lacks (by hand, compare with `core/project.md` in the installed package).
 

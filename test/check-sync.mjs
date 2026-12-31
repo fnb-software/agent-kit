@@ -655,6 +655,14 @@ for (const file of new Set([...Object.keys(snapshot(self)), ...inSynced('--cache
   check(lf(self, file) === lf(KIT, file), `${file} is not what sync writes: run \`node bin/agent-kit.mjs sync .\` and commit, or delete a file the kit no longer writes`);
 }
 
+const signatureTemplate = '**Agent:** model `<model-or-unknown>`; effort `<effort-or-unknown>`; session `<session-id-or-unknown>`';
+const signatureWorkflow = read(self, '.claude/rules/agent-kit.md');
+const signatureLeads = [read(self, '.claude/agents/lead.md'), read(self, '.vibe/agents/lead.toml')];
+check(signatureWorkflow.includes(signatureTemplate)
+  && [signatureWorkflow, ...signatureLeads].every((text) => text.includes('independently `unknown` when unstated'))
+  && signatureLeads.every((text) => ['generate one fresh opaque random ID for this lead process', 'retain it for that process', 'The brief stands alone:', 'Signature session: <id>', 'so implementers and reviewers receive it'].every((rule) => text.includes(rule))),
+  'sync should preserve the exact signature and lead session rules in the shared rules and both lead files');
+
 // ---- The context -------------------------------------------------------------------------------------------------
 
 const contextScript = join(fresh, '.claude/agent-kit/adapters/claude/context.mjs');

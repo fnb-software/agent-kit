@@ -4,6 +4,11 @@ For a project deciding whether to update: what changes for it and what it has to
 
 To take any update: install `#main` by default, or `#v<version>` for a tagged update when that tag exists; then run `npx --no agent-kit sync`, review the diff and commit what it wrote. A `lead` session started before keeps the old instructions.
 
+## 0.21.0
+
+- **#123:** new agent-written GitHub comments and issue/PR descriptions end after a blank line with a visible model, effort and opaque lead-session signature; unstated model/effort values are independently `unknown`. The labels are not verified runtime metadata or proof of different-model review; no retroactive signing.
+- **Update:** install `#main` by default, or `#v0.21.0` once tagged; run `npx --no agent-kit sync`, review the diff and commit what it wrote, and start a fresh `lead` session (an existing lead keeps old instructions).
+
 ## 0.20.0
 
 - **#141:** pull requests now state the expected size/complexity estimate, an explicit rescope trigger, what is out of scope and an observable definition of done. Leads stop oversized work to clarify, split or reduce scope and require your explicit decision for rollback; implementers and reviewers stay on scope, label out-of-scope findings **Not addressed**, and prefer removal of unnecessary code, text or features over added complexity.
