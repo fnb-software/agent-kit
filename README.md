@@ -1,6 +1,6 @@
 # agent-kit
 
-A shared agent workflow for projects, installed from git and synced into each one. Version 0.21.0 holds the four agent roles (`lead`, `implementer`, `code-reviewer`, `consistency-reviewer`), the rules they follow, the guard hooks, the GitHub App wrapper and a clean-up of leftover branches and folders, for Claude Code. A project may also run the workflow with [Mistral Vibe](#mistral-vibe).
+A shared agent workflow for projects, installed from git and synced into each one. Version 0.22.0 holds the four agent roles (`lead`, `implementer`, `code-reviewer`, `consistency-reviewer`), the rules they follow, the guard hooks, the GitHub App wrapper and a clean-up of leftover branches and folders, for Claude Code. A project may also run the workflow with [Mistral Vibe](#mistral-vibe).
 
 A change goes: the `lead` creates a branch and has `implementer` make it, opens the pull request, has one or two reviewers judge it, then merges it or leaves it for you. Run it with `claude --agent lead`. It needs `gh`, signed in to a GitHub repository.
 
@@ -167,6 +167,8 @@ It leaves registered worktrees (locked ones included), the current and default b
 When it cannot tell, it leaves: a branch whose pull requests or rules cannot be asked for is left; with GitHub unread, or an `origin` that is not on github.com, no branch is deleted, here or there; nothing on `origin` is deleted when it is a fork or pushes elsewhere. A folder that could not be removed is tried again the next time. On GitHub it deletes through `agent-gh.mjs`, as the app, with `git push --force-with-lease` on the commit it checked, so a branch that moved since stays. A first run over many branches may take minutes. A failure never holds up a session. A branch whose merged pull request is older than the 1000 latest is left.
 
 ## How far a lead goes
+
+Independent work may run on parallel feature branches from the base, with exclusive branch/worktree ownership and a hard cap of two active implementation/review loops. Each batch declares its serial integration order in the existing handover/task order and merges one PR at a time in that order; shared source, generated, version and changelog files may overlap. Stacked PRs and a release train are not used.
 
 A `lead` session measures the tokens in its context when it resumes a handover and before each new task:
 
