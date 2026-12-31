@@ -237,7 +237,8 @@ for (const rule of ['Never commit or push to the base branch directly', 'never f
   'The exception does not apply to a reviewer running in Claude Code, whichever tool wrote the change',
   'Where the plan does serve a second model there, the verdicts of those reviewers do not count as the required review',
   '- a Mistral Vibe reviewer of the free set reviewed it',
-  "The paid reviewers have no exception: the verdict of one that ran on the model that wrote the change, or any part of it"]) {
+  "The paid reviewers have no exception: the verdict of one that ran on the model that wrote the change, or any part of it",
+  'expected size/complexity estimate', 'explicit rescope trigger', 'what is out of scope', 'an observable definition of done']) {
   check(workflow.includes(rule), `the shared rules should say "${rule}"`);
 }
 check(workflow.includes('To choose a missing label, read the body of only the issues that lack one')
@@ -245,10 +246,22 @@ check(workflow.includes('To choose a missing label, read the body of only the is
   'the shared rules should say how to choose a missing severity label');
 for (const [role, rules] of Object.entries({
   lead: ["never write an answer or `merge` in the user's place", 'you can add a reason, never remove one', '--match-head-commit', 'No change is merged or handed over before step 9 holds', "Never update without the user's yes",
-    'never work around it (`--admin`, force)', "never approve a pull request, or merge one that needs a human without the user", 'a change is never reviewed by the model that wrote it'],
-  implementer: ['You do not create branches, open or edit pull requests, label, merge, close, rebase, amend or force', 'never work around it', 'Stay in your worktree'],
-  'code-reviewer': ['Never `gh pr review` or an approval', 'Never edit', 'one write: the comment', 'first line is still `<!-- agent -->`'],
-  'consistency-reviewer': ['Never `gh pr review` or an approval', 'Never edit', 'one write: the comment', 'first line is still `<!-- agent -->`', 'A broken mandatory rule is 🔴 Blocking'],
+    'never work around it (`--admin`, force)', "never approve a pull request, or merge one that needs a human without the user", 'a change is never reviewed by the model that wrote it',
+    'Require an expected size/complexity estimate and an explicit rescope trigger before delegation',
+    'If the estimate is excessive or complexity is too high, stop and ask the user to clarify, split, or reduce scope',
+    'Where triage/backlog already shows a large change, flag that on the issue before delegation',
+    'Rollback of existing work requires an explicit user decision',
+    'the expected size/complexity estimate, an explicit rescope trigger, what is out of scope', 'an observable definition of done',
+    'A problem outside its scope is "Not addressed"', 'removal of unnecessary code, text or features over added complexity'],
+  implementer: ['You do not create branches, open or edit pull requests, label, merge, close, rebase, amend or force', 'never work around it', 'Stay in your worktree',
+    'Report other problems you notice as **Not addressed**, with their level and why; do not fix them or expand scope',
+    'When addressing findings or writing dispositions, prefer simplicity and removal of unnecessary code, text or features over added complexity'],
+  'code-reviewer': ['Never `gh pr review` or an approval', 'Never edit', 'one write: the comment', 'first line is still `<!-- agent -->`',
+    'Stay on scope; clearly identify out-of-scope findings under **Not addressed** in the report, not as in-scope fixes',
+    'prefer the simplest removal-first option: remove unnecessary code, text or features rather than add complexity'],
+  'consistency-reviewer': ['Never `gh pr review` or an approval', 'Never edit', 'one write: the comment', 'first line is still `<!-- agent -->`', 'A broken mandatory rule is 🔴 Blocking',
+    'Stay on scope; clearly identify out-of-scope findings under **Not addressed** in the report, not as required changes',
+    'prefer the simplest removal-first option: remove unnecessary text, rules or features rather than add complexity'],
 })) {
   const text = read(fresh, `.claude/agents/${role}.md`);
   for (const rule of rules) check(text.includes(rule), `${role} should say "${rule}"`);
@@ -256,6 +269,14 @@ for (const [role, rules] of Object.entries({
 // The lead's version check: it reads this kit's own tags and version file, and the installed git guard lets the command run.
 const { repository } = JSON.parse(readFileSync(join(KIT, 'package.json'), 'utf8'));
 const leadText = read(fresh, '.claude/agents/lead.md');
+const newIssuesText = leadText.split('## New issues\n')[1]?.split('\n## ')[0] ?? '';
+for (const rule of [
+  'Before the decision becomes a brief, record the expected size/complexity estimate, explicit rescope trigger, out-of-scope limits, and observable definition of done',
+  'Flag a large estimate on the issue before delegation',
+  'A later Loop brief reuses that record',
+]) {
+  check(newIssuesText.includes(rule), `the New issues section should say "${rule}"`);
+}
 for (const label of ['🔴 blocking', '🟠 major', '🟡 minor']) {
   check(leadText.includes(`gh label create "${label}" -R <repo>`), `the lead should create the ${label} label in its repository`);
 }
