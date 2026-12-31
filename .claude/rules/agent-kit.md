@@ -97,4 +97,4 @@ Without any of these, a change can be merged: a bug fix the user of the product 
 
 ## Browsers
 
-A browser started from a shell or a script can sign in the user's account and sync their data. Never launch Microsoft Edge. Launch another Chromium browser (Chrome, Chromium, Brave) only with a throwaway profile: `--user-data-dir` set to a new empty folder, `--disable-sync`, and sign into nothing. This holds for every session, the main one included; the browser guard refuses the launches it can read and is not a sandbox.
+A browser started from a shell or a script can sign in the user's account and sync their data. Never launch Microsoft Edge. Launch another Chromium browser (Chrome, Chromium, Brave) only with a throwaway profile: `--user-data-dir` set to a new empty folder and `--disable-sync`. Sign into no real account (browser profile, sync or any online service). The only exception is a test sign-in the project file names, on a server on this computer, with no real password and no real data. This holds for every session, the main one included; the browser guard refuses the launches it can read and is not a sandbox.
