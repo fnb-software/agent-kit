@@ -4,6 +4,11 @@ For a project deciding whether to update: what changes for it and what it has to
 
 To take any update: install `#main` by default, or `#v<version>` for a tagged update when that tag exists; then run `npx --no agent-kit sync`, review the diff and commit what it wrote. A `lead` session started before keeps the old instructions.
 
+## 0.26.0
+
+- **#130 part A:** `sync` installs a standalone persistent watch-state module and CLI with local Git-metadata state, exact-URL deduplication, replay and acknowledgement commands, atomic writes and fail-closed locking. Existing lead watch behavior is unchanged until part B; polling, retries, pagination and lead integration remain for B, and #130 stays open. State is per checkout/worktree, and items skipped before persistent state existed are not recovered.
+- **Update:** install `#main` by default, or `#v0.26.0` once tagged; run `npx --no agent-kit sync`, review the diff and commit what it wrote, and start a fresh `lead` session (an existing lead keeps old instructions).
+
 ## 0.25.0
 
 - **#137:** Binding project instructions and prohibitions override `.worktreeinclude`: protected files must not be listed, and listing a file does not authorize copying it. The README, seeded project file and Vibe lead now say this; the copy command does not check project instructions or prohibitions. No copying behavior changes. Existing projects must review their `.worktreeinclude` lists and project file, then start a fresh `lead` after updating.

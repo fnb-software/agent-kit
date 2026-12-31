@@ -181,6 +181,15 @@ check(first.status === 0, `sync into an empty folder should pass: ${first.stderr
 allWired(JSON.parse(read(fresh, '.claude/settings.json')), 'fresh project');
 const { version } = JSON.parse(readFileSync(join(KIT, 'package.json'), 'utf8'));
 check(JSON.parse(read(fresh, '.claude/agent-kit/version.json')).version === version, 'the kit version should be recorded');
+for (const file of ['core/watch-cli.mjs', 'core/watch-state.mjs']) check(existsSync(join(fresh, '.claude/agent-kit', file)) && read(fresh, `.claude/agent-kit/${file}`) === readFileSync(join(KIT, file), 'utf8'), `${file} should be installed from common FILES`);
+const stateProject = folder('state-preservation');
+check(spawnSync('git', ['init', '--quiet'], { cwd: stateProject }).status === 0, 'the state-preservation fixture should be a Git repository');
+const stateGit = spawnSync('git', ['rev-parse', '--git-dir'], { cwd: stateProject, encoding: 'utf8' });
+const statePath = join(resolve(stateProject, stateGit.stdout.trim()), 'agent-kit/watch/state.json');
+mkdirSync(dirname(statePath), { recursive: true });
+writeFileSync(statePath, 'local Git-metadata state\n');
+const stateSync = run('sync', stateProject);
+check(stateSync.status === 0 && readFileSync(statePath, 'utf8') === 'local Git-metadata state\n', 'sync should preserve pre-existing Git-metadata watch state');
 check(read(fresh, '.claude/agent-kit.json').includes('"githubApp": null'), 'a default config should be created');
 check((await hook(fresh, 'guard-git.mjs', 'ls')).status === 0, 'the installed git guard should let a plain command run');
 check((await hook(fresh, 'guard-git.mjs', 'git push')).status === 2, 'the installed git guard should block a bare push');

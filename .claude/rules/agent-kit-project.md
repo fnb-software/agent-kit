@@ -8,7 +8,7 @@ The agent kit itself: a shared agent workflow that other projects install from g
 
 ## Commands and checks
 
-After the last edit, `npm test` (about a minute on Windows, more on a slow or busy machine: give it a timeout of 10 minutes), whatever was touched: it is the only check (no type check, lint or build). It warns over 60 s, and in CI fails over 120 s. One part alone: `node test/check-git.mjs`, `node test/check-browser.mjs`, `node test/check-project.mjs`, `node test/check-sync.mjs`, `node test/check-cleanup.mjs`, `node test/check-vibe.mjs` or `node test/check-time.mjs`.
+After the last edit, `npm test` (about a minute on Windows, more on a slow or busy machine: give it a timeout of 10 minutes), whatever was touched: it is the only check (no type check, lint or build). It warns over 60 s, and in CI fails over 120 s. One part alone: `node test/check-git.mjs`, `node test/check-browser.mjs`, `node test/check-project.mjs`, `node test/check-sync.mjs`, `node test/check-watch-state.mjs`, `node test/check-cleanup.mjs`, `node test/check-vibe.mjs` or `node test/check-time.mjs`.
 
 ## Full check
 
