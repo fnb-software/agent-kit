@@ -20,7 +20,9 @@ The command the lead runs on a finished pull request, and which changes need it.
 
 What else a change must bring with it (documents, generated files, screenshots and their sizes and folder), and how to run the app on a port of one's own.
 
-An agent's worktree holds committed files only. List the gitignored ones it needs, such as env files and local data, in `.worktreeinclude` at the project's root: `.gitignore` syntax, copied into each new worktree.
+An agent's worktree holds committed files only. List only the gitignored ones it needs and your project permits, such as env files and local data, in `.worktreeinclude` at the project's root: `.gitignore` syntax, copied into each new worktree.
+
+Binding project instructions and prohibitions override `.worktreeinclude`: protected files must not be listed, and listing a file does not authorize copying it. The copy command does not check project instructions or prohibitions; review the list before copying.
 
 ## Correctness review
 

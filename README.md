@@ -1,6 +1,6 @@
 # agent-kit
 
-A shared agent workflow for projects, installed from git and synced into each one. Version 0.24.0 holds the four agent roles (`lead`, `implementer`, `code-reviewer`, `consistency-reviewer`), the rules they follow, the guard hooks, the GitHub App wrapper and a clean-up of leftover branches and folders, for Claude Code. A project may also run the workflow with [Mistral Vibe](#mistral-vibe).
+A shared agent workflow for projects, installed from git and synced into each one. Version 0.25.0 holds the four agent roles (`lead`, `implementer`, `code-reviewer`, `consistency-reviewer`), the rules they follow, the guard hooks, the GitHub App wrapper and a clean-up of leftover branches and folders, for Claude Code. A project may also run the workflow with [Mistral Vibe](#mistral-vibe).
 
 A change goes: the `lead` creates a branch and has `implementer` make it, opens the pull request, has one or two reviewers judge it, then merges it or leaves it for you. Run it with `claude --agent lead`. It needs `gh`, signed in to a GitHub repository.
 
@@ -42,13 +42,15 @@ Then commit `.gitignore` and `.claude/`: a fresh clone or worktree has only what
 
 ### Local files in agent worktrees
 
-A worktree holds committed files only, so the gitignored env files and local data of your folder are not in an agent's one. List those it needs in a `.worktreeinclude` file at the project's root, and commit it:
+A worktree holds committed files only, so the gitignored env files and local data of your folder are not in an agent's one. List only those it needs and your project permits in a `.worktreeinclude` file at the project's root, and commit it:
 
 ```gitignore
 .env
 .env.local
 data/
 ```
+
+Binding project instructions and prohibitions override `.worktreeinclude`: protected files must not be listed, and listing a file does not authorize copying it. The copy command does not check project instructions or prohibitions; review the list before copying.
 
 It uses `.gitignore` syntax, and only files that are also gitignored are copied. They are copies: a change in a worktree leaves yours as they were. Claude Code copies them by itself into the worktrees it creates ([its documentation](https://code.claude.com/docs/en/worktrees#copy-gitignored-files-into-worktrees)); Vibe creates none, so [its lead](#the-lead) copies the same list with a script of the kit. A worktree made by hand gets nothing. What is listed is read by the agents like any file of their worktree. Large folders are copied whole, into every worktree: list samples.
 
