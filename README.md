@@ -1,6 +1,6 @@
 # agent-kit
 
-A shared agent workflow for projects, installed from git and synced into each one. Version 0.23.0 holds the four agent roles (`lead`, `implementer`, `code-reviewer`, `consistency-reviewer`), the rules they follow, the guard hooks, the GitHub App wrapper and a clean-up of leftover branches and folders, for Claude Code. A project may also run the workflow with [Mistral Vibe](#mistral-vibe).
+A shared agent workflow for projects, installed from git and synced into each one. Version 0.24.0 holds the four agent roles (`lead`, `implementer`, `code-reviewer`, `consistency-reviewer`), the rules they follow, the guard hooks, the GitHub App wrapper and a clean-up of leftover branches and folders, for Claude Code. A project may also run the workflow with [Mistral Vibe](#mistral-vibe).
 
 A change goes: the `lead` creates a branch and has `implementer` make it, opens the pull request, has one or two reviewers judge it, then merges it or leaves it for you. Run it with `claude --agent lead`. It needs `gh`, signed in to a GitHub repository.
 
@@ -87,6 +87,12 @@ With [Vibe](#mistral-vibe) listed, also:
 | `.vibe/hooks/agent-kit-guard-git.mjs`, `agent-kit-guard-browser.mjs`, `agent-kit-guard-project.mjs`, `agent-kit-guard-role.mjs` | the kit: replaced on every run |
 | `.vibe/agents/{lead,implementer,code-reviewer,consistency-reviewer,explore}.toml` and `{implementer,code-reviewer,consistency-reviewer}-paid.toml` | the kit: replaced on every run, unless the project wrote the file itself (it is then left and reported) |
 | the block between `# >>> agent-kit >>>` and `# <<< agent-kit <<<` in `.vibe/hooks.toml` | the kit: put right on every run and kept last; the rest of the file is the project's |
+
+### Watch-state foundation (#130 part A)
+
+`sync` installs `core/watch-state.mjs` and `core/watch-cli.mjs` as a standalone persistent outbox. It is **not wired into the current lead watch**: existing lead delivery behavior is unchanged until part B, and #130 remains open. Part A has no polling, retries, pagination or lead integration.
+
+State is `<absolute git-dir>/agent-kit/watch/state.json`, with `state.json.lock` beside it, resolved using `git rev-parse --git-dir` in the project root. It is per checkout/linked worktree and may be removed with that worktree's Git metadata; there is no fallback to project-root, home or synced files. Legacy `<repo> <since> <seen>` initializes only absent state and does not recover items skipped before it existed. `--resume` replays pending payloads without acknowledging them; `--ack '<exact-html_url>'` acknowledges one exact URL and prints the safe resume/acknowledgement commands. Delivery is not acknowledgement, and stale locks fail closed rather than being stolen.
 
 ### Entry-point collisions
 

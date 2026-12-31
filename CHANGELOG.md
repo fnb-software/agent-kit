@@ -4,6 +4,11 @@ For a project deciding whether to update: what changes for it and what it has to
 
 To take any update: install `#main` by default, or `#v<version>` for a tagged update when that tag exists; then run `npx --no agent-kit sync`, review the diff and commit what it wrote. A `lead` session started before keeps the old instructions.
 
+## 0.24.0
+
+- **#130 part A:** `sync` installs a standalone persistent watch-state module and CLI with local Git-metadata state, exact-URL deduplication, replay and acknowledgement commands, atomic writes and fail-closed locking. Existing lead watch behavior is unchanged until part B; polling, retries, pagination and lead integration remain for B, and #130 stays open. State is per checkout/worktree, and items skipped before persistent state existed are not recovered.
+- **Update:** install `#main` by default, or `#v0.24.0` once tagged; run `npx --no agent-kit sync`, review the diff and commit what it wrote, and start a fresh `lead` session (an existing lead keeps old instructions).
+
 ## 0.23.0
 
 - **#127:** new or edited agent-written GitHub content must not add exact or derived session-context values, and internal compaction, capacity, exit/continue, queue, implementation and unrelated handover chatter stays in the terminal unless it directly concerns the issue or pull request. Fixed public kit thresholds are exempt only from the context-value ban; local diagnostics are exempt only from the context-value ban and remain local; aggregate PR token reports are exempt only from that ban, not the internal-chatter rule. Handover issue bodies/labels and `Superseded by #<new>` comments remain allowed. Existing historical and actual-configuration records remain preserved, reviewer verdicts and formal review records stay append-only, and slot accounting and pull-request-report no-read behavior are unchanged. These rules are instruction-only; no runtime enforcement changes.
