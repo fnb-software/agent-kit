@@ -37,18 +37,24 @@ export function statePaths(gitDir) {
   const statePath = join(directory, 'state.json');
   return { directory, statePath, lockPath: `${statePath}.lock` };
 }
-/** Quote one literal argument for the explicitly selected shell. */
+/** Quote a literal argument, or the fixed cmd launcher script after argv encoding. */
 export function shellQuote(value, shell = process.platform === 'win32' ? 'cmd' : 'posix') {
   const text = String(value);
   if (!SHELLS.has(shell)) throw new Error('shell must be cmd, powershell or posix');
-  if (shell === 'cmd') return text.split('%').map((part) => `"${part.replaceAll('"', '""')}"`).join('^%');
+  if (shell === 'cmd') {
+    if (/[%!]/.test(text)) throw new Error('cmd argv must be encoded before quoting');
+    return `"${text.replaceAll('"', '""')}"`;
+  }
   // PowerShell 5.1 needs three double quotes to preserve one in native argv.
   const escaped = shell === 'powershell' ? text.replaceAll("'", "''").replaceAll('"', '"""') : text.replaceAll("'", "'\"'\"'");
   return `'${escaped}'`;
 }
 function validPosition(wanted, value) {
   if (typeof value !== 'string' || !value) return false;
-  return wanted === 'comment' ? ISO.test(value) && Number.isFinite(Date.parse(value)) : /^\d+$/.test(value);
+  if (wanted !== 'comment') return /^\d+$/.test(value);
+  if (!ISO.test(value)) return false;
+  const time = Date.parse(value);
+  return Number.isFinite(time) && new Date(time).toISOString().slice(0, 19) === value.slice(0, 19);
 }
 function position(wanted, value) {
   const text = String(value ?? '');
@@ -180,9 +186,15 @@ function advanceCursor(state, wanted) {
 }
 function command(session, args) {
   const quote = (value) => shellQuote(value, session.shell);
+  if (session.shell === 'cmd') {
+    // Encode argv so cmd /v:on cannot expand literal % or !; the child cmd also disables delayed expansion.
+    const payload = Buffer.from(JSON.stringify({ cwd: session.root, args: [session.cliPath, '--shell', 'cmd', ...args] })).toString('base64');
+    const script = `const{spawnSync}=require("child_process");const p=JSON.parse(Buffer.from("${payload}","base64").toString());const r=spawnSync(process.execPath,p.args,{cwd:p.cwd,stdio:"inherit"});process.exitCode=r.status??1`;
+    return `cmd /v:off /d /s /c node -e ${quote(script)}`;
+  }
   const node = `node ${quote(session.cliPath)} ${['--shell', session.shell, ...args].map(quote).join(' ')}`;
-  if (session.shell === 'powershell') return `cd ${quote(session.root)}; if ($?) { & ${node}; exit $LASTEXITCODE } else { exit 1 }`;
-  return `cd ${session.shell === 'cmd' ? '/d ' : ''}${quote(session.root)} && ${node}`;
+  if (session.shell === 'powershell') return `cd ${quote(session.root)}; if ($?) { & ${node}; if ($LASTEXITCODE -ne 0) { throw 'watch-state command failed' } } else { throw 'watch-state cd failed' }`;
+  return `cd ${quote(session.root)} && ${node}`;
 }
 class WatchState {
   constructor({ root, cliPath, state, lock, paths, rename, shell }) {

@@ -1,6 +1,6 @@
 // Focused part-A checks: injected discoveries, durable cursors, commands, locks and fail-closed files.
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, join, resolve } from 'node:path';
@@ -10,6 +10,8 @@ const KIT = fileURLToPath(new URL('..', import.meta.url));
 const CLI = join(KIT, 'core/watch-cli.mjs');
 const MODULE = join(KIT, 'core/watch-state.mjs');
 const SINCE = '1970-01-01T00:00:00Z';
+const INVALID_TIMES = ['2026-02-29T00:00:00Z', '2026-02-30T00:00:00Z', '2026-01-01T24:00:00Z', '2026-01-01T23:60:00Z'];
+const INVALID_LEGACY = [['bad', SINCE, '0'], ['o/r', 'bad', '0'], ['o/r', SINCE, 'x'], ...INVALID_TIMES.map((at) => ['o/r', at, '0'])];
 const root = mkdtempSync(join(tmpdir(), 'agent-kit-watch-state-'));
 const url = (name) => `https://github.com/o/r/issues/1#issuecomment-${name}`;
 const environment = { ...process.env };
@@ -21,6 +23,7 @@ writeFileSync(join(fakeBin, process.platform === 'win32' ? 'gh.cmd' : 'gh'), pro
 if (process.platform !== 'win32') chmodSync(join(fakeBin, 'gh'), 0o755);
 environment.PATH = `${fakeBin}${delimiter}${process.env.PATH ?? ''}`;
 environment.MARKER = marker;
+environment.IMPORTANT = 'DELAYED';
 const repo = (name) => {
   const dir = join(root, name);
   mkdirSync(dir, { recursive: true });
@@ -35,6 +38,15 @@ const shell = (command, cwd, name = process.platform === 'win32' ? 'cmd' : 'posi
   if (name === 'cmd') return spawnSync(command, { shell: process.env.ComSpec ?? 'cmd.exe', cwd, encoding: 'utf8', env: environment });
   return spawnSync('bash', ['-c', command], { cwd, encoding: 'utf8', env: environment });
 };
+const interactive = (program, args, input, cwd) => new Promise((resolve, reject) => {
+  const child = spawn(program, args, { cwd, env: environment, stdio: ['pipe', 'pipe', 'pipe'] });
+  let stdout = '', stderr = '';
+  child.stdout.on('data', (chunk) => { stdout += chunk; }); child.stderr.on('data', (chunk) => { stderr += chunk; });
+  child.on('error', reject); child.on('close', (status) => resolve({ status, stdout, stderr }));
+  child.stdin.end(input);
+});
+const interactivePowerShell = (command, cwd) => interactive('powershell.exe', ['-NoProfile'], `${command}\nWrite-Output 'HOST-ALIVE'\n`, cwd);
+const interactiveCmd = (command, cwd) => interactive(process.env.ComSpec ?? 'cmd.exe', ['/v:on', '/d', '/q'], `${command}\r\nexit\r\n`, cwd);
 const gitDirs = new Map(), pathCache = new Map();
 const gitDir = (dir) => gitDirs.get(dir) ?? gitDirs.set(dir, resolveGitDir(dir)).get(dir);
 const paths = (dir) => pathCache.get(dir) ?? pathCache.set(dir, statePaths(gitDir(dir))).get(dir);
@@ -42,26 +54,26 @@ const open = (dir, options = {}) => openWatchState(dir, { gitDir: gitDir(dir), .
 const read = (dir) => readFileSync(paths(dir).statePath, 'utf8');
 const stateOf = (dir) => JSON.parse(read(dir));
 const line = (output, prefix) => output.split(/\r?\n/).find((text) => text.startsWith(prefix));
-const payloads = (output) => output.split(/\r?\n/).filter((text) => ['first', 'second', 'issue', 'late', 'early', 'equal', 'ten', 'nine'].includes(text));
+const payloads = (output) => output.split(/\r?\n/).map((text) => text.replace(/^.*>/, '')).filter((text) => ['first', 'second', 'issue', 'late', 'early', 'equal', 'ten', 'nine'].includes(text));
 const ok = (done) => assert.equal(done.status, 0, done.stderr);
 const bad = (done) => assert.notEqual(done.status, 0);
 try {
   // Legacy validation, first-run initialization and no reset or repository switch.
-  const project = repo("project with spaces % $ & ^ # ; '");
+  const project = repo("project with spaces % $ & ^ # ; ' !IMPORTANT!");
   let done = run(project, ['o/r', SINCE, '0']);
   ok(done);
   const original = read(project);
   assert.deepEqual(stateOf(project).cursors, { comment: SINCE, issue: '0' });
   assert.deepEqual(stateOf(project).pending, []);
-  for (const args of [['bad', SINCE, '0'], ['o/r', 'bad', '0'], ['o/r', SINCE, 'x']]) assert.throws(() => validateLegacy(...args), /usage/);
-  for (const args of [['bad', SINCE, '0'], ['o/r', 'bad', '0'], ['o/r', SINCE, 'x']]) {
+  for (const args of INVALID_LEGACY) assert.throws(() => validateLegacy(...args), /usage/);
+  for (const args of INVALID_LEGACY) {
     done = run(project, args); bad(done); assert.match(done.stderr, /usage/); assert.equal(read(project), original);
   }
   done = run(project, ['o/r', '2020-01-01T00:00:00Z', '99']); ok(done);
   assert.equal(read(project), original); assert.match(done.stdout, /Resume:/);
   done = run(project, ['other/r', SINCE, '0']); bad(done); assert.equal(read(project), original);
   // Injected discoveries deduplicate by exact URL and replay in discovery order.
-  const a = 'https://github.com/o/r/issues/1?next=%24&cost=$&x=1#issuecomment-a', b = url('b'), issue = 'https://github.com/o/r/issues/8';
+  const a = 'https://github.com/o/r/issues/1?next=%24&cost=$&x=1!IMPORTANT!#issuecomment-a', b = url('b'), issue = 'https://github.com/o/r/issues/8';
   const session = open(project);
   assert.equal(session.enqueue('comment', a, '2026-01-01T00:00:01Z', 'first'), true);
   assert.equal(session.enqueue('comments', b, '2026-01-01T00:00:02Z', 'second'), true);
@@ -85,17 +97,38 @@ try {
     commands.set(name, { resume: resume.slice('Resume: '.length), ackB: ackB.slice(`Acknowledge ${b}: `.length), ackA: ackA.slice(`Acknowledge ${a}: `.length) });
     const replayed = shell(commands.get(name).resume, elsewhere, name); ok(replayed);
     assert.deepEqual(payloads(replayed.stdout), ['first', 'second', 'issue']);
+    if (name === 'cmd') {
+      done = await interactiveCmd(commands.get(name).resume, elsewhere); ok(done);
+      assert.deepEqual(payloads(done.stdout), ['first', 'second', 'issue']);
+    }
+    if (name === 'powershell') {
+      const interactive = await interactivePowerShell(commands.get(name).resume, elsewhere);
+      ok(interactive); assert.match(interactive.stdout, /HOST-ALIVE/);
+      assert.deepEqual(payloads(interactive.stdout), ['first', 'second', 'issue']);
+    }
   }
   // Every shell executes both acknowledgement commands; later shells repeat them idempotently.
   for (const [index, name] of shellNames.entries()) {
     const command = commands.get(name);
     done = shell(command.ackB, elsewhere, name); ok(done);
+    if (name === 'cmd') { done = await interactiveCmd(command.ackB, elsewhere); ok(done); }
     if (index === 0) {
       const state = stateOf(project);
       assert.deepEqual(state.pending.map((entry) => entry.url), [a, issue]);
       assert.equal(state.cursors.comment, SINCE); assert.equal(state.cursors.issue, '0');
     }
     done = shell(command.ackA, elsewhere, name); ok(done);
+    if (name === 'cmd') { done = shell(command.ackA, elsewhere, name, true); ok(done); }
+  }
+  if (process.platform === 'win32') {
+    const commandSession = open(project, { shell: 'powershell' });
+    const unknown = commandSession.ackCommand(url('unknown')); commandSession.close();
+    done = shell(unknown, elsewhere, 'powershell'); bad(done);
+    const interactive = await interactivePowerShell(unknown, elsewhere);
+    assert.match(interactive.stdout, /HOST-ALIVE/); assert.match(interactive.stderr, /watch-state command failed/);
+    const cmdSession = open(project, { shell: 'cmd' });
+    const unknownCmd = cmdSession.ackCommand(url('unknown')); cmdSession.close();
+    done = shell(unknownCmd, elsewhere, 'cmd'); bad(done);
   }
   let state = stateOf(project);
   assert.equal(state.cursors.comment, '2026-01-01T00:00:02Z'); assert.equal(state.cursors.issue, '0');
@@ -105,6 +138,18 @@ try {
   bad(run(project, ['--ack', url('unknown')])); assert.equal(read(project), afterAck);
   const dedup = open(project);
   assert.equal(dedup.enqueue('comment', a, '2026-01-01T00:00:04Z', 'again'), false); dedup.close();
+  // A replaced lock makes the old live owner fail closed and cannot remove the new owner's lock.
+  const older = open(project);
+  const olderToken = JSON.parse(readFileSync(older.lockPath, 'utf8')).token;
+  rmSync(older.lockPath);
+  const newer = open(project);
+  const newerToken = JSON.parse(readFileSync(newer.lockPath, 'utf8')).token;
+  assert.notEqual(newerToken, olderToken);
+  assert.throws(() => older.replay(), /owns its lock/);
+  assert.throws(() => older.enqueue('comment', url('stale-live'), '2026-01-01T00:00:05Z', 'stale'), /owns its lock/);
+  assert.throws(() => older.acknowledge(issue), /owns its lock/);
+  older.close();
+  assert.equal(JSON.parse(readFileSync(newer.lockPath, 'utf8')).token, newerToken); newer.close();
   // A closed session cannot overwrite a newer session's state.
   const closedSession = open(project); closedSession.close();
   const current = open(project);
@@ -142,7 +187,8 @@ try {
   ordered.acknowledge('https://github.com/o/r/issues/9'); assert.equal(ordered.state.cursors.issue, '10');
   assert.equal(ordered.state.cursors.comment, '2026-01-01T00:00:02Z');
   assert.throws(() => ordered.enqueue('issue', url('bad'), 'abc', 'bad'), /invalid issue/);
-  assert.throws(() => ordered.enqueue('comment', url('bad'), '123', 'bad'), /invalid comment/); ordered.close();
+  for (const at of ['123', ...INVALID_TIMES]) assert.throws(() => ordered.enqueue('comment', url('bad'), at, 'bad'), /invalid comment/);
+  ordered.close();
   // A failed rename leaves the old state and no temporary file; malformed/unreadable state is never reset.
   const atomic = open(ordering, { rename: () => { throw new Error('interrupted rename'); } });
   const atomicBefore = readFileSync(atomic.statePath, 'utf8');
@@ -156,11 +202,11 @@ try {
     writeFileSync(brokenPath, content); assert.throws(() => open(broken));
     done = run(broken, ['--resume']); bad(done); assert.equal(readFileSync(brokenPath, 'utf8'), content);
   }
-  for (const [kind, value] of [['comment', 'garbage'], ['issue', 'abc']]) {
+  for (const [kind, value] of [['comment', 'garbage'], ['issue', 'abc'], ...INVALID_TIMES.map((at) => ['comment', at])]) {
     const state = structuredClone(validBroken); state.cursors[kind] = value;
     writeFileSync(brokenPath, JSON.stringify(state)); bad(run(broken, ['--resume']));
   }
-  for (const [kind, at] of [['issue', 'abc'], ['comment', '123']]) {
+  for (const [kind, at] of [['issue', 'abc'], ['comment', '123'], ...INVALID_TIMES.map((at) => ['comment', at])]) {
     const state = structuredClone(validBroken); state.pending = [{ kind, url: 'u', orderedPosition: at, order: 0, payload: 'x' }];
     writeFileSync(brokenPath, JSON.stringify(state)); bad(run(broken, ['--resume']));
   }
