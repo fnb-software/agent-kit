@@ -280,6 +280,36 @@ const mergeWordRules = sectionOf(leadText, "## The user's comments and issues");
 const pullRequestRules = sectionOf(workflow, '## Pull requests');
 const mergingRules = sectionOf(workflow, '## Merging');
 const humanReviewRules = sectionOf(workflow, '## When a human must review');
+const githubRules = sectionOf(workflow, '## GitHub content and terminal');
+for (const rule of [
+  'New or edited agent-written GitHub content must not add exact or derived session-context values',
+  'current/maximum/remaining tokens',
+  'percentages or threshold bands',
+  'Fixed public kit thresholds and local diagnostics are exempt from this context-value ban',
+  'diagnostics remain local',
+  'Existing historical values are not retroactively scrubbed',
+  'routine edits may preserve them but cannot add new ones',
+  'Actual-configuration records remain preserved',
+  'Reviewer verdicts and formal review records are append-only',
+  'prevent disclosure proactively',
+  'Compaction, capacity, exit/continue, queue, implementation and unrelated handover chatter',
+  'unless it directly concerns the issue or pull request',
+  'substantive technical, decision, review or requested-action content',
+  'merely naming an item while narrating session scheduling',
+  'Handover issue bodies/labels',
+  '`Superseded by #<new>` comments remain allowed',
+  'without the lead reading what they post',
+  'Aggregate PR token reports are exempt from the context-value ban only',
+  'not the internal-chatter rule',
+]) {
+  check(githubRules.includes(rule), `the GitHub/terminal rules should say "${rule}"`);
+}
+const slotAccounting = 'Each new session counts from zero, plus the tasks it takes over that were started and are neither merged nor closed. A task takes its slots when started (side-by-side ones all before any spawn) and keeps them once finished.';
+check(nextTask.includes(slotAccounting), 'the lead should preserve fresh-session and started-task slot accounting');
+const handoverRules = sectionOf(leadText, '## Handover');
+check(handoverRules.includes("each task's weight and state") && handoverRules.includes('no slot total'), 'handovers should record task weight/state without a slot total');
+const reportRules = sectionOf(leadText, '## Pull request reports');
+check(reportRules.includes('Run them without reading what they post'), 'the lead should run pull request reports without reading their posts');
 for (const [name, text, clauses] of [
   ['The next task', nextTask, ['declare the integration order', 'existing handover/task order', 'exclusive ownership', 'at most two active implementation/review loops', 'Only genuine technical dependencies wait', 'shared source, generated, version and changelog files may overlap', 'separate feature branches from the base', 'not stacked PRs or a release train', 'merge one pull request at a time']],
   ['Several changes at once', severalChanges, ['declared integration order', 'exclusive branch/worktree ownership', 'at most two active implementation/review loops', 'genuine technical dependencies', 'shared source, generated, version or changelog files may overlap', 'separate feature branches from the base', 'not stacked PRs or a release train', 'merge one PR at a time']],
@@ -328,6 +358,7 @@ check(leadText.includes(`npm install -D ${repository}#main`) && leadText.include
 check(leadText.includes('The automatic offer above remains tag-based'), 'the lead should leave automatic update offers tag-based');
 const readmeText = readFileSync(join(KIT, 'README.md'), 'utf8');
 const agentsText = readFileSync(join(KIT, 'AGENTS.md'), 'utf8');
+check(readmeText.includes(`Version ${version}`), 'README.md should record the package version');
 check(readmeText.includes(`npm install -D ${repository}#main`) && agentsText.includes('`#main` by default for setup and manual updates'), 'README.md and AGENTS.md should consistently authorize #main setup');
 check(leadText.includes('`git show origin/<base>:.claude/agent-kit/version.json`'), "the lead should read the project's kit version from the fetched base");
 check((await hook(fresh, 'guard-git.mjs', listTags)).status === 0, "the installed git guard should let the lead's version check run");
