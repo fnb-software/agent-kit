@@ -269,6 +269,14 @@ for (const [role, rules] of Object.entries({
 // The lead's version check: it reads this kit's own tags and version file, and the installed git guard lets the command run.
 const { repository } = JSON.parse(readFileSync(join(KIT, 'package.json'), 'utf8'));
 const leadText = read(fresh, '.claude/agents/lead.md');
+const newIssuesText = leadText.split('## New issues\n')[1]?.split('\n## ')[0] ?? '';
+for (const rule of [
+  'Before the decision becomes a brief, record the expected size/complexity estimate, explicit rescope trigger, out-of-scope limits, and observable definition of done',
+  'Flag a large estimate on the issue before delegation',
+  'A later Loop brief reuses that record',
+]) {
+  check(newIssuesText.includes(rule), `the New issues section should say "${rule}"`);
+}
 for (const label of ['🔴 blocking', '🟠 major', '🟡 minor']) {
   check(leadText.includes(`gh label create "${label}" -R <repo>`), `the lead should create the ${label} label in its repository`);
 }
