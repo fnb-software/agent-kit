@@ -4,6 +4,11 @@ For a project deciding whether to update: what changes for it and what it has to
 
 To take any update: install `#main` by default, or `#v<version>` for a tagged update when that tag exists; then run `npx --no agent-kit sync`, review the diff and commit what it wrote. A `lead` session started before keeps the old instructions.
 
+## 0.23.0
+
+- **#127:** new or edited agent-written GitHub content must not add exact or derived session-context values, and internal compaction, capacity, exit/continue, queue, implementation and unrelated handover chatter stays in the terminal unless it directly concerns the issue or pull request. Fixed public kit thresholds are exempt only from the context-value ban; local diagnostics are exempt only from the context-value ban and remain local; aggregate PR token reports are exempt only from that ban, not the internal-chatter rule. Handover issue bodies/labels and `Superseded by #<new>` comments remain allowed. Existing historical and actual-configuration records remain preserved, reviewer verdicts and formal review records stay append-only, and slot accounting and pull-request-report no-read behavior are unchanged. These rules are instruction-only; no runtime enforcement changes.
+- **Update:** install `#main` by default, or `#v0.23.0` once tagged; run `npx --no agent-kit sync`, review the diff and commit what it wrote, and start a fresh `lead` session (an existing lead keeps old instructions).
+
 ## 0.22.0
 
 - **#133:** parallel feature branches are allowed with a declared serial integration order, exclusive branch/worktree ownership and a hard two-loop cap. Shared source, generated, version and changelog files may overlap; conflicts and integration-time edits require explicit resolution/regeneration and fresh review, with exact-final-head CI for overlapping/generated changes. Stacked PRs and release trains remain out of scope.
