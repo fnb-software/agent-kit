@@ -118,7 +118,7 @@ try {
       assert.equal(state.cursors.comment, SINCE); assert.equal(state.cursors.issue, '0');
     }
     done = shell(command.ackA, elsewhere, name); ok(done);
-    if (name === 'cmd') { done = shell(command.ackA, elsewhere, name, true); ok(done); }
+    if (name === 'cmd') { done = await interactiveCmd(command.ackA, elsewhere); ok(done); assert.ok(done.stdout.includes('Resume: ') && done.stdout.includes(`Acknowledge ${issue}: `)); }
   }
   if (process.platform === 'win32') {
     const commandSession = open(project, { shell: 'powershell' });
