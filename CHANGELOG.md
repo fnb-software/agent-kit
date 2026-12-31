@@ -4,6 +4,11 @@ For a project deciding whether to update: what changes for it and what it has to
 
 To take any update: install `#main` by default, or `#v<version>` for a tagged update when that tag exists; then run `npx --no agent-kit sync`, review the diff and commit what it wrote. A `lead` session started before keeps the old instructions.
 
+## 0.22.0
+
+- **#133:** parallel feature branches are allowed with a declared serial integration order, exclusive branch/worktree ownership and a hard two-loop cap. Shared source, generated, version and changelog files may overlap; conflicts and integration-time edits require explicit resolution/regeneration and fresh review, with exact-final-head CI for overlapping/generated changes. Stacked PRs and release trains remain out of scope.
+- **Update:** install `#main` by default, or `#v0.22.0` once tagged; run `npx --no agent-kit sync`, review the diff and commit what it wrote, and start a fresh `lead` session (an existing lead keeps old instructions).
+
 ## 0.21.0
 
 - **#123:** new agent-written GitHub comments and issue/PR descriptions end after a blank line with a visible model, effort and opaque lead-session signature; unstated model/effort values are independently `unknown`. The labels are not verified runtime metadata or proof of different-model review; no retroactive signing.

@@ -758,9 +758,36 @@ const sharedSections = {
     'counts from zero',
     'keeps them once finished',
     'Never compact without their explicit request',
+    'declare the integration order',
+    'existing handover/task order',
+    'no new state file or configuration',
+    'exclusive ownership',
+    'at most two active implementation/review loops',
+    'Only genuine technical dependencies wait',
+    'shared source, generated, version and changelog files may overlap',
+    'separate feature branches from the base',
+    'not stacked PRs or a release train',
+    'merge one pull request at a time',
   ],
   '## Handover': ['"The next task"', "each task's weight and state", 'no slot total'],
-  '## Several changes at once': ['"The next task"'],
+  '## Several changes at once': [
+    '"The next task"',
+    'declared integration order',
+    'exclusive branch/worktree ownership',
+    'at most two active implementation/review loops',
+    'genuine technical dependencies',
+    'shared source, generated, version or changelog files may overlap',
+    'separate feature branches from the base',
+    'not stacked PRs or a release train',
+    'merge one PR at a time',
+    'Agents may resolve textual conflicts',
+    'semantic/source resolution',
+    'Regenerate generated files from the resolved sources',
+    'never hand-merge generated hunks',
+    'non-clean updates',
+    'fresh review',
+    'new bare `merge` word',
+  ],
   '## Questions for the user': [
     'In chat, send only the link and one line.',
     'Go on with the work that does not depend on the answer.',
@@ -793,6 +820,9 @@ for (const [heading, clauses] of Object.entries(sharedSections)) {
     && clauses.every((clause) => vibeSection.includes(clause) && claudeSection.includes(clause)),
   `the Vibe lead's complete ${heading} section should equal Claude Code's and contain every shared clause`);
 }
+check(['step 8\'s full check', 'exact head being merged', 'every project-named CI job', 'repeated after any base update', 'otherwise return the PR to the loop and do not merge']
+  .every((clause) => led?.includes(clause) && theirLead.includes(clause)),
+  'both lead formats should retain the exact-final-head bare-merge safeguard');
 for (const [name, text] of [['Vibe lead', led], ['README', readmeText]]) {
   check(text?.includes('other than `vibe.compact_context`, which the lead may call')
     && text?.includes('The explicit-request requirement for compaction is an instruction, not guard enforcement'),

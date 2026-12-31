@@ -46,6 +46,6 @@ Documentation is Markdown only, and the Markdown in `core/` is not documentation
 
 - No pull request reports.
 - No publishing by default. Creating a release tag `v<version>` is optional and comes after a handover; otherwise it is created only when the user asks for it.
-- Queue changes that each raise the version in `package.json`: they rewrite the same files.
+- For this repository, each batch declares its integration order in the existing handover/task order, keeps branch/worktree ownership exclusive and runs at most two active implementation/review loops; independent work starts when a slot is free, only genuine technical dependencies wait, and shared source, generated, version or changelog files may overlap. Merge one PR at a time in that order from separate feature branches based on the base, never stacked PRs or a release train.
 - The GitHub App is `fnb-gh-agents`.
 - The GitHub App lacks the `workflows` permission; when `agent-gh.mjs` acts as the app, an agent push changing `.github/workflows/` is refused, so the owner must push them. If it falls back to the user account, that account’s permissions apply.

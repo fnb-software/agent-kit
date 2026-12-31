@@ -216,6 +216,9 @@ for (const role of ROLES) {
   check(text.includes('agent-kit: managed') && text.includes('.claude/rules/agent-kit-project.md'), `${role}: it should be marked and name the project file`);
 }
 for (const file of [...managedFiles, projectFile]) check(!/\{\{|\r/.test(read(fresh, file)), `${file}: no placeholder or CR should be left`);
+check(!read(fresh, projectFile).includes('such as those rewriting the same generated file')
+  && read(fresh, projectFile).includes('Only genuine technical dependencies wait; shared generated files may overlap under declared serial integration'),
+  'the project-file template should allow shared generated files under declared serial integration');
 const opus = (role) => read(fresh, `.claude/agents/${role}.md`).split('\n---\n')[0].includes('\nmodel: opus');
 check(opus('code-reviewer') && opus('consistency-reviewer') && read(fresh, '.claude/agents/implementer.md').includes('\nmodel: sonnet\n'), 'reviewers and implementer should be on different models');
 check(read(fresh, '.claude/agents/code-reviewer.md').includes('## code-reviewer (<your model>)') && read(fresh, '.claude/agents/consistency-reviewer.md').includes('- Rule: <the rule broken>'), 'each reviewer should have its own report layout');
@@ -269,6 +272,30 @@ for (const [role, rules] of Object.entries({
 // The lead's version check: it reads this kit's own tags and version file, and the installed git guard lets the command run.
 const { repository } = JSON.parse(readFileSync(join(KIT, 'package.json'), 'utf8'));
 const leadText = read(fresh, '.claude/agents/lead.md');
+const sectionOf = (text, heading) => text.split(`\n${heading}\n`)[1]?.split('\n## ')[0] ?? '';
+const nextTask = sectionOf(leadText, '## The next task');
+const severalChanges = sectionOf(leadText, '## Several changes at once');
+const loopRules = sectionOf(leadText, '## Loop, for each change');
+const mergeWordRules = sectionOf(leadText, "## The user's comments and issues");
+const pullRequestRules = sectionOf(workflow, '## Pull requests');
+const mergingRules = sectionOf(workflow, '## Merging');
+const humanReviewRules = sectionOf(workflow, '## When a human must review');
+for (const [name, text, clauses] of [
+  ['The next task', nextTask, ['declare the integration order', 'existing handover/task order', 'exclusive ownership', 'at most two active implementation/review loops', 'Only genuine technical dependencies wait', 'shared source, generated, version and changelog files may overlap', 'separate feature branches from the base', 'not stacked PRs or a release train', 'merge one pull request at a time']],
+  ['Several changes at once', severalChanges, ['declared integration order', 'exclusive branch/worktree ownership', 'at most two active implementation/review loops', 'genuine technical dependencies', 'shared source, generated, version or changelog files may overlap', 'separate feature branches from the base', 'not stacked PRs or a release train', 'merge one PR at a time']],
+]) {
+  check(clauses.every((clause) => text.includes(clause)), `${name} should declare ordered, bounded parallel integration with shared files allowed`);
+}
+check(!severalChanges.includes('changes that edit the same code or the same generated file'), 'shared files must not trigger blanket same-file serialization');
+check(['Agents may resolve textual conflicts', 'integration brief', 'semantic/source resolution', 'Regenerate generated files from the resolved sources', 'never hand-merge generated hunks', 'non-clean updates', 'fresh review', 'new bare `merge` word'].every((clause) => severalChanges.includes(clause)), 'the lead should distinguish textual and semantic/source conflicts and require fresh review');
+check(['merge-tree command alone is insufficient', 'preserves the pull request\'s own diff', 'integration-time `package.json` version or `CHANGELOG.md` edit', 'exact final head', 'earlier-head evidence does not count', 'every job named by the project file must succeed on that exact head'].every((clause) => loopRules.includes(clause)), 'the lead should require verified clean updates and exact-final-head checks');
+check(!loopRules.includes('a fix, or any commit that fails either check')
+  && ['Non-fix changes that are not clean updates', 'Fixes are handled only under steps 5 and 9', '🔴 or 🟠 fixes and fixes for a failed clean-update check need a new record and fresh review', 'other 🟡 fixes follow step 5\'s exception and step 9'].every((clause) => loopRules.includes(clause)),
+  'clean-update review must preserve the step-5 minor-fix exception');
+check(['--match-head-commit', '`--admin`'].every((clause) => loopRules.includes(clause)) && ['`merge` comment', 'new bare `merge` word', 'bare `merge` comment or chat path', 'step 8\'s full check', 'exact head being merged', 'every project-named CI job', 'repeated after any base update', 'otherwise return the PR to the loop and do not merge'].every((clause) => `${severalChanges}\n${mergeWordRules}`.includes(clause)), 'the lead should retain human-review, no-admin, bare-merge and exact-final-head merge safeguards');
+check(['verified clean, conflict-free merges', 'no integration-time version/changelog edit', 'exclusive ownership by its loop', 'textual conflicts', 'semantic/source resolutions', 'Regenerate generated files from resolved sources', 'non-clean updates'].every((clause) => pullRequestRules.includes(clause)), 'the shared workflow should bind every role to the integration rules');
+check(['verified clean update', 'merge-tree command alone is insufficient', 'fresh review', 'new bare `merge` word', 'a `merge` comment on it, or in chat', 'exact head being merged', 'repeated after any base update', 'otherwise return the PR to the loop and do not merge'].every((clause) => mergingRules.includes(clause)), 'the shared workflow should narrow the prior-merge exception without weakening merge safeguards');
+check(['- it changes, or may change', '- it touches the guardrails', '- there is doubt', '- a Mistral Vibe reviewer of the free set reviewed it', '- the project file names it'].every((clause) => humanReviewRules.includes(clause)), 'the shared workflow should retain its human-review list');
 const newIssuesText = leadText.split('## New issues\n')[1]?.split('\n## ')[0] ?? '';
 for (const rule of [
   'Before the decision becomes a brief, record the expected size/complexity estimate, explicit rescope trigger, out-of-scope limits, and observable definition of done',
@@ -485,9 +512,16 @@ for (const limit of ['Only where the "Full check" section of the project file sa
   'A failed, missing or pending one does not count',
   'A job that failed, timed out or was cancelled (a job stopped at its time limit can end as `cancelled`), or was skipped because a job it `needs` failed in one of these ways, is a failed one: it goes back to the implementer, and no run of your own overrides it',
   'no run on that commit, or skipped for another reason, or absent',
-  'A pass does not count for a pull request that changes the workflow named, or a reusable workflow or action of the repository that it uses']) {
+  'A pass does not count for a pull request that changes the workflow named, or a reusable workflow or action of the repository that it uses',
+  'For overlapping or generated changes, require the full check on the exact final head after the last integration edit',
+  'earlier-head evidence does not count',
+  'Where CI stands in, every job named by the project file must succeed on that exact head',
+  'For other verified clean updates, do not rerun it']) {
   check(leadText.includes(limit), `the lead's CI full check should keep "${limit}"`);
 }
+check(!loopRules.includes('Once passed, it is a passed full check as above: do not wait for the runs of later heads')
+  && ['for changes other than overlapping or generated changes, do not wait for the runs of later heads', 'every job named by the project file must succeed on the exact later/final head', 'including after a verified clean base merge'].every((clause) => loopRules.includes(clause)),
+  'later-head CI must not waive exact-final-head checks for overlapping or generated changes');
 
 // A second run changes nothing, and clears what an older version left in the managed folder.
 const before = snapshot(fresh);
@@ -640,6 +674,11 @@ const self = folder('self');
 for (const file of OWN) if (existsSync(join(KIT, file))) cpSync(join(KIT, file), join(self, file), { recursive: true });
 const selfSync = run('sync', self);
 check(selfSync.status === 0, `sync on this repository's own config should pass: ${selfSync.stderr}`);
+const repositoryProject = readFileSync(join(KIT, projectFile), 'utf8');
+check(read(self, projectFile) === repositoryProject && !repositoryProject.includes("Queue changes that each raise the version in `package.json`: they rewrite the same files.")
+  && repositoryProject.includes('declares its integration order') && repositoryProject.includes('at most two active implementation/review loops'),
+  'the repository project file should adopt declared-order, two-loop integration without sync overwriting it');
+check(repositoryProject.includes('`test (ubuntu-latest)`') && repositoryProject.includes('`test (windows-latest)`'), 'the repository project file should keep both named CI jobs');
 const syncedExplore = read(self, '.vibe/agents/explore.toml');
 check(syncedExplore.startsWith('# agent-kit: managed.') && syncedExplore.includes('\nenabled_tools = ["bash","git_bash","powershell","read_file","skill"]\n') && syncedExplore.includes('\ndisabled_tools = ["write_file","edit"]\n') && !syncedExplore.includes('"grep"'), 'sync should install the kit-managed explore profile with its portable shell/read catalogue and disabled file writers');
 const inSynced = (...which) => {
