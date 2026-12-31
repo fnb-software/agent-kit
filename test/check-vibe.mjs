@@ -744,10 +744,17 @@ for (const needed of ['enabled_tools = ["bash","git_bash","powershell","read_fil
 check(!readmeText.includes('`bash`, `read_file` and `grep`') && !readmeText.includes('under `auto-approve` Vibe may bypass profile lists'),
   'README should not retain the separate-grep or auto-approve claims');
 const wholeSection = (text, heading) => text?.split(`\n${heading}\n`)[1]?.split('\n## ')[0];
+const kitIssueLink = '[#136](https://github.com/fnb-software/agent-kit/issues/136)';
+const resumeExamples = [
+  'Resume from issue [#<n>](https://github.com/<owner>/<name>/issues/<n>)',
+  'Resume from issue [#<new>](https://github.com/<owner>/<name>/issues/<new>)',
+];
 const sharedSections = {
   '## Terminal and chat references': [
-    '[#<n>](https://github.com/<repo>/issues/<n>)',
-    '[#<n>](https://github.com/<repo>/pull/<n>)',
+    '[#<n>](https://github.com/<owner>/<name>/issues/<n>)',
+    '[#<n>](https://github.com/<owner>/<name>/pull/<n>)',
+    kitIssueLink,
+    'repository owning',
     'start/task lists',
     'question notifications',
     'status and handover/resume messages',
@@ -783,7 +790,7 @@ const sharedSections = {
     'merge one pull request at a time',
   ],
   '## Handover': ['"The next task"', "each task's weight and state", 'no slot total',
-    'Resume from issue [#<new>](https://github.com/<repo>/issues/<new>)', 'Superseded by #<new>.'],
+    resumeExamples[1], 'Superseded by #<new>.'],
   '## Several changes at once': [
     '"The next task"',
     'declared integration order',
@@ -837,10 +844,14 @@ for (const [heading, clauses] of Object.entries(sharedSections)) {
   `the Vibe lead's complete ${heading} section should equal Claude Code's and contain every shared clause`);
 }
 for (const [name, text] of [['Vibe', led], ['Claude', theirLead]]) {
-  check(text?.includes('Resume from issue [#<n>](https://github.com/<repo>/issues/<n>)')
-    && text.includes('legacy `Resume from issue #<n>` input is still accepted')
-    && text.includes('Resume from issue [#<new>](https://github.com/<repo>/issues/<new>)'),
+  check(typeof text === 'string' && resumeExamples.every((example) => text.includes(example))
+    && text.includes('legacy `Resume from issue #<n>` input is still accepted'),
   `${name} lead should link resume examples and retain legacy input`);
+  check(typeof text === 'string' && resumeExamples.every((example) => !text.includes('`' + example + '`')),
+    `${name} lead should not code-wrap linked resume examples`);
+  check(typeof text === 'string' && text.includes('When you display the kit-update notes in chat')
+    && text.includes('kit-owned references use `fnb-software/agent-kit`') && text.includes(kitIssueLink),
+  `${name} lead should link kit-owned references in displayed update notes`);
 }
 check(['step 8\'s full check', 'exact head being merged', 'every project-named CI job', 'repeated after any base update', 'otherwise return the PR to the loop and do not merge']
   .every((clause) => led?.includes(clause) && theirLead.includes(clause)),

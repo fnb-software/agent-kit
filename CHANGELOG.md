@@ -6,7 +6,7 @@ To take any update: install `#main` by default, or `#v<version>` for a tagged up
 
 ## 0.23.0
 
-- **#136:** the `lead` uses full linked Markdown for issue and pull request references in terminal/chat output, including start/task lists, question notifications, status and handover/resume messages, and final reports: `[#<n>](https://github.com/<repo>/issues/<n>)` for issues and `[#<n>](https://github.com/<repo>/pull/<n>)` for pull requests. GitHub-bound PR descriptions, review records, handover bodies and `Superseded by #<n>.` comments keep their existing formats; legacy `Resume from issue #<n>` input remains accepted.
+- **#136:** the `lead` uses full linked Markdown for issue and pull request references in terminal/chat output, including start/task lists, question notifications, status and handover/resume messages, and final reports: `[#<n>](https://github.com/<owner>/<name>/issues/<n>)` for issues and `[#<n>](https://github.com/<owner>/<name>/pull/<n>)` for pull requests, with `<owner>/<name>` equal to the repository owning each reference, not necessarily the current project. In displayed kit-update notes, kit-owned references use `fnb-software/agent-kit`, for example [#136](https://github.com/fnb-software/agent-kit/issues/136). GitHub-bound PR descriptions, review records, handover bodies and `Superseded by #<n>.` comments keep their existing formats; legacy `Resume from issue #<n>` input remains accepted.
 - **Update:** install `#main` by default, or `#v0.23.0` once tagged; run `npx --no agent-kit sync`, review the diff and commit what it wrote, and start a fresh `lead` session (an existing lead keeps old instructions).
 
 ## 0.22.0
