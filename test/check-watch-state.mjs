@@ -5,7 +5,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSyn
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { openWatchState, resolveGitDir, statePaths } from '../core/watch-state.mjs';
+import { openWatchState, resolveGitDir, statePaths, validateLegacy } from '../core/watch-state.mjs';
 const KIT = fileURLToPath(new URL('..', import.meta.url));
 const CLI = join(KIT, 'core/watch-cli.mjs');
 const MODULE = join(KIT, 'core/watch-state.mjs');
@@ -33,8 +33,10 @@ const run = (dir, args, { env = {}, ...options } = {}) => spawnSync(process.exec
 const shell = (command, cwd) => process.platform === 'win32'
   ? spawnSync(command, { shell: true, cwd, encoding: 'utf8', env: environment })
   : spawnSync('bash', ['-c', command], { cwd, encoding: 'utf8', env: environment });
-const pathCache = new Map();
-const paths = (dir) => pathCache.get(dir) ?? pathCache.set(dir, statePaths(resolveGitDir(dir))).get(dir);
+const gitDirs = new Map(), pathCache = new Map();
+const gitDir = (dir) => gitDirs.get(dir) ?? gitDirs.set(dir, resolveGitDir(dir)).get(dir);
+const paths = (dir) => pathCache.get(dir) ?? pathCache.set(dir, statePaths(gitDir(dir))).get(dir);
+const open = (dir, options = {}) => openWatchState(dir, { gitDir: gitDir(dir), ...options });
 const read = (dir) => readFileSync(paths(dir).statePath, 'utf8');
 const stateOf = (dir) => JSON.parse(read(dir));
 const line = (output, prefix) => output.split(/\r?\n/).find((text) => text.startsWith(prefix));
@@ -49,15 +51,14 @@ try {
   const original = read(project);
   assert.deepEqual(stateOf(project).cursors, { comment: SINCE, issue: '0' });
   assert.deepEqual(stateOf(project).pending, []);
-  for (const args of [['bad', SINCE, '0'], ['o/r', 'bad', '0'], ['o/r', SINCE, 'x']]) {
-    done = run(project, args); bad(done); assert.match(done.stderr, /usage/); assert.equal(read(project), original);
-  }
+  for (const args of [['bad', SINCE, '0'], ['o/r', 'bad', '0'], ['o/r', SINCE, 'x']]) assert.throws(() => validateLegacy(...args), /usage/);
+  done = run(project, ['bad', SINCE, '0']); bad(done); assert.match(done.stderr, /usage/); assert.equal(read(project), original);
   done = run(project, ['o/r', '2020-01-01T00:00:00Z', '99']); ok(done);
   assert.equal(read(project), original); assert.match(done.stdout, /Resume:/);
   done = run(project, ['other/r', SINCE, '0']); bad(done); assert.equal(read(project), original);
   // Injected discoveries deduplicate by exact URL and replay in discovery order.
   const a = url('a'), b = url('b'), issue = 'https://github.com/o/r/issues/8';
-  const session = openWatchState(project);
+  const session = open(project);
   assert.equal(session.enqueue('comment', a, '2026-01-01T00:00:01Z', 'first'), true);
   assert.equal(session.enqueue('comments', b, '2026-01-01T00:00:02Z', 'second'), true);
   assert.equal(session.enqueue('issue', issue, '8', 'issue'), true);
@@ -85,7 +86,7 @@ try {
   state = stateOf(project);
   assert.equal(state.cursors.comment, '2026-01-01T00:00:02Z'); assert.equal(state.cursors.issue, '0');
   assert.deepEqual(state.pending.map((entry) => entry.url), [issue]);
-  const dedup = openWatchState(project);
+  const dedup = open(project);
   assert.equal(dedup.enqueue('comment', a, '2026-01-01T00:00:04Z', 'again'), false); dedup.close();
   // Delivery without acknowledgement, including an interrupted process, is replayed again.
   const interrupted = spawnSync(process.execPath, ['--input-type=module', '-e',
@@ -95,8 +96,8 @@ try {
   done = run(project, ['--resume']); ok(done);
   assert.deepEqual(payloads(done.stdout), ['issue']); assert.equal(stateOf(project).cursors.comment, '2026-01-01T00:00:02Z');
   // Equal positions and out-of-order discoveries stop cursor advancement; issue cursors are independent.
-  const ordering = repo('ordering'); ok(run(ordering, ['o/r', SINCE, '0']));
-  const ordered = openWatchState(ordering);
+  const ordering = repo('ordering');
+  const ordered = open(ordering, { initialize: { repository: 'o/r', since: SINCE, seen: '0' } });
   const late = url('late'), early = url('early'), equal = url('equal');
   ordered.enqueue('comment', late, '2026-01-01T00:00:02Z', 'late');
   ordered.enqueue('comment', early, '2026-01-01T00:00:01Z', 'early');
@@ -111,27 +112,29 @@ try {
   ordered.acknowledge('https://github.com/o/r/issues/9'); assert.equal(ordered.state.cursors.issue, '10');
   assert.equal(ordered.state.cursors.comment, '2026-01-01T00:00:02Z'); ordered.close();
   // A failed rename leaves the old state and no temporary file; malformed/unreadable state is never reset.
-  const atomic = openWatchState(ordering, { rename: () => { throw new Error('interrupted rename'); } });
+  const atomic = open(ordering, { rename: () => { throw new Error('interrupted rename'); } });
   const atomicBefore = readFileSync(atomic.statePath, 'utf8');
   assert.throws(() => atomic.enqueue('comment', url('atomic'), '2026-01-01T00:00:03Z', 'atomic'), /Cannot write/);
   assert.equal(readFileSync(atomic.statePath, 'utf8'), atomicBefore);
   assert.equal(readdirSync(dirname(atomic.statePath)).some((file) => file.endsWith('.tmp')), false); atomic.close();
-  const broken = repo('broken'); ok(run(broken, ['o/r', SINCE, '0']));
+  const broken = repo('broken');
+  const brokenInit = open(broken, { initialize: { repository: 'o/r', since: SINCE, seen: '0' } }); brokenInit.close();
   const brokenPath = paths(broken).statePath;
   for (const content of ['{bad', '{"version":1}']) {
-    writeFileSync(brokenPath, content); done = run(broken, ['--resume']); bad(done); assert.equal(readFileSync(brokenPath, 'utf8'), content);
+    writeFileSync(brokenPath, content); assert.throws(() => open(broken)); assert.equal(readFileSync(brokenPath, 'utf8'), content);
   }
-  rmSync(brokenPath); mkdirSync(brokenPath); bad(run(broken, ['--resume']));
+  rmSync(brokenPath); mkdirSync(brokenPath); assert.throws(() => open(broken), /Cannot read/);
   // A second writer is refused with owner/path; normal close releases; stale and corrupt locks stay closed.
-  const locked = repo('locked'); ok(run(locked, ['o/r', SINCE, '0']));
-  const held = openWatchState(locked);
+  const locked = repo('locked');
+  const lockedInit = open(locked, { initialize: { repository: 'o/r', since: SINCE, seen: '0' } }); lockedInit.close();
+  const held = open(locked);
   const owner = JSON.parse(readFileSync(held.lockPath, 'utf8')).pid;
   done = run(locked, ['--resume']); bad(done);
   assert.match(done.stderr, new RegExp(held.lockPath.replaceAll('\\', '\\\\'))); assert.match(done.stderr, new RegExp(String(owner)));
   held.close(); ok(run(locked, ['--resume']));
   const stale = JSON.stringify({ pid: 99999999, token: 'stale' }); writeFileSync(held.lockPath, stale);
-  bad(run(locked, ['--resume'])); assert.equal(readFileSync(held.lockPath, 'utf8'), stale);
-  writeFileSync(held.lockPath, 'not json'); done = run(locked, ['--resume']); bad(done); assert.match(done.stderr, /unreadable lock/);
+  assert.throws(() => open(locked)); assert.equal(readFileSync(held.lockPath, 'utf8'), stale);
+  writeFileSync(held.lockPath, 'not json'); assert.throws(() => open(locked), /unreadable lock/);
   rmSync(held.lockPath);
   // Git-dir resolution is relative to the root, accepts absolute paths, and never falls back on failure.
   const calls = [];
@@ -148,9 +151,9 @@ try {
   const linked = join(root, 'linked worktree');
   ok(spawnSync('git', ['worktree', 'add', '--detach', linked], { cwd: main, encoding: 'utf8' }));
   assert.notEqual(paths(main).statePath, paths(linked).statePath);
-  const mainState = openWatchState(main, { initialize: { repository: 'o/r', since: SINCE, seen: '0' } });
+  const mainState = open(main, { initialize: { repository: 'o/r', since: SINCE, seen: '0' } });
   mainState.enqueue('issue', issue, '8', 'issue'); mainState.close();
-  const linkedState = openWatchState(linked, { initialize: { repository: 'o/r', since: SINCE, seen: '0' } });
+  const linkedState = open(linked, { initialize: { repository: 'o/r', since: SINCE, seen: '0' } });
   assert.deepEqual(linkedState.replay(), []); linkedState.close();
   assert.equal(JSON.parse(readFileSync(paths(main).statePath, 'utf8')).pending.length, 1);
   assert.equal(existsSync(marker), false, 'the CLI must not invoke gh or write GitHub');

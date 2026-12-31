@@ -744,7 +744,27 @@ for (const needed of ['enabled_tools = ["bash","git_bash","powershell","read_fil
 check(!readmeText.includes('`bash`, `read_file` and `grep`') && !readmeText.includes('under `auto-approve` Vibe may bypass profile lists'),
   'README should not retain the separate-grep or auto-approve claims');
 const wholeSection = (text, heading) => text?.split(`\n${heading}\n`)[1]?.split('\n## ')[0];
+const kitIssueLink = '[#136](https://github.com/fnb-software/agent-kit/issues/136)';
+const resumeExamples = [
+  'Resume from issue [#<n>](https://github.com/<owner>/<name>/issues/<n>)',
+  'Resume from issue [#<new>](https://github.com/<owner>/<name>/issues/<new>)',
+];
 const sharedSections = {
+  '## Terminal and chat references': [
+    '[#<n>](https://github.com/<owner>/<name>/issues/<n>)',
+    '[#<n>](https://github.com/<owner>/<name>/pull/<n>)',
+    kitIssueLink,
+    'repository owning',
+    'start/task lists',
+    'question notifications',
+    'status and handover/resume messages',
+    'final reports',
+    'Do not use bare `#<n>` or `PR #<n>`',
+    'GitHub-bound writing',
+    'PR descriptions, review records, handover issue bodies',
+    'Superseded by #<n>.',
+    '`#main` and `#v<version>`',
+  ],
   '## The next task': [
     'on resume and before each new task or side-by-side loop',
     'You are not shown your context',
@@ -768,7 +788,8 @@ const sharedSections = {
     'not stacked PRs or a release train',
     'merge one pull request at a time',
   ],
-  '## Handover': ['"The next task"', "each task's weight and state", 'no slot total'],
+  '## Handover': ['"The next task"', "each task's weight and state", 'no slot total',
+    resumeExamples[1], 'Superseded by #<new>.'],
   '## Pull request reports': ['Run them without reading what they post'],
   '## Several changes at once': [
     '"The next task"',
@@ -791,10 +812,12 @@ const sharedSections = {
   '## Questions for the user': [
     'In chat, send only the link and one line.',
     'Go on with the work that does not depend on the answer.',
+    'If that line references an issue or pull request, use the linked Markdown above.',
   ],
   '## Report': [
     'first the open questions',
     'then those merged',
+    'Use the linked Markdown above for every issue or pull request reference.',
     'In this final report, when you ask a question or request a judgement',
     'do not assume the user has read the review record',
     "reviewers' comments",
@@ -819,6 +842,16 @@ for (const [heading, clauses] of Object.entries(sharedSections)) {
   check(vibeSection && claudeSection && ownWords(vibeSection) === ownWords(claudeSection)
     && clauses.every((clause) => vibeSection.includes(clause) && claudeSection.includes(clause)),
   `the Vibe lead's complete ${heading} section should equal Claude Code's and contain every shared clause`);
+}
+for (const [name, text] of [['Vibe', led], ['Claude', theirLead]]) {
+  check(typeof text === 'string' && resumeExamples.every((example) => text.includes(example))
+    && text.includes('legacy `Resume from issue #<n>` input is still accepted'),
+  `${name} lead should link resume examples and retain legacy input`);
+  check(typeof text === 'string' && resumeExamples.every((example) => !text.includes('`' + example + '`')),
+    `${name} lead should not code-wrap linked resume examples`);
+  check(typeof text === 'string' && text.includes('When you display the kit-update notes in chat')
+    && text.includes('kit-owned references use `fnb-software/agent-kit`') && text.includes(kitIssueLink),
+  `${name} lead should link kit-owned references in displayed update notes`);
 }
 check(['step 8\'s full check', 'exact head being merged', 'every project-named CI job', 'repeated after any base update', 'otherwise return the PR to the loop and do not merge']
   .every((clause) => led?.includes(clause) && theirLead.includes(clause)),
