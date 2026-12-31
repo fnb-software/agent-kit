@@ -219,6 +219,7 @@ const ENTRY_PATHS = [
   '.claude/agent-gh.mjs', '.claude/agent-cleanup.mjs',
 ];
 const projectFile = '.claude/rules/agent-kit-project.md';
+const worktreeRule = 'Binding project instructions and prohibitions override `.worktreeinclude`: protected files must not be listed, and listing a file does not authorize copying it. The copy command does not check project instructions or prohibitions; review the list before copying.';
 for (const role of ROLES) {
   const text = read(fresh, `.claude/agents/${role}.md`);
   check(text.startsWith(`---\nname: ${role}\ndescription: `), `${role}: the frontmatter should come first`);
@@ -228,6 +229,8 @@ for (const file of [...managedFiles, projectFile]) check(!/\{\{|\r/.test(read(fr
 check(!read(fresh, projectFile).includes('such as those rewriting the same generated file')
   && read(fresh, projectFile).includes('Only genuine technical dependencies wait; shared generated files may overlap under declared serial integration'),
   'the project-file template should allow shared generated files under declared serial integration');
+check(read(fresh, projectFile).includes(worktreeRule),
+  'the project-file template should make project prohibitions override `.worktreeinclude`');
 const opus = (role) => read(fresh, `.claude/agents/${role}.md`).split('\n---\n')[0].includes('\nmodel: opus');
 check(opus('code-reviewer') && opus('consistency-reviewer') && read(fresh, '.claude/agents/implementer.md').includes('\nmodel: sonnet\n'), 'reviewers and implementer should be on different models');
 check(read(fresh, '.claude/agents/code-reviewer.md').includes('## code-reviewer (<your model>)') && read(fresh, '.claude/agents/consistency-reviewer.md').includes('- Rule: <the rule broken>'), 'each reviewer should have its own report layout');
@@ -393,6 +396,9 @@ const readmeText = readFileSync(join(KIT, 'README.md'), 'utf8');
 const changelogText = readFileSync(join(KIT, 'CHANGELOG.md'), 'utf8');
 const agentsText = readFileSync(join(KIT, 'AGENTS.md'), 'utf8');
 check(readmeText.includes(`Version ${version}`), 'README.md should record the package version');
+check(readmeText.includes(worktreeRule), 'README.md should make project prohibitions override `.worktreeinclude`');
+check(changelogText.includes('Existing projects must review their `.worktreeinclude` lists and project file')
+  && changelogText.includes('start a fresh `lead` after updating'), 'CHANGELOG.md should tell existing projects to review and start a fresh lead');
 check(readmeText.includes(`Version ${version} holds`) && readmeText.includes(issueLink) && readmeText.includes(pullRequestLink)
   && readmeText.includes(kitIssueLink) && readmeText.includes('repository owning')
   && readmeText.includes('legacy `Resume from issue #<n>` input remains accepted'), 'README.md should name the package version and document linked references');

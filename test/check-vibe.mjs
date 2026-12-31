@@ -714,6 +714,8 @@ check(lead.startsWith('# agent-kit: managed.') && lead.includes('\nagent_type = 
 // Vibe would deny its subagents what the lead's file denies.
 check(!/^(disabled_tools|enabled_tools|\[tools)/m.test(lead.split("instructions = '''")[0]), "the lead's file should deny no tool");
 const [, led] = /\ninstructions = '''\n([\s\S]*)'''\n$/.exec(lead) ?? [];
+const worktreeRule = 'Binding project instructions and prohibitions override `.worktreeinclude`: protected files must not be listed, and listing a file does not authorize copying it. The copy command does not check project instructions or prohibitions; review the list before copying.';
+check(led?.includes(worktreeRule), 'the Vibe lead should make project prohibitions override `.worktreeinclude`');
 check(led && !led.includes("'''") && !/\{\{|\r/.test(lead), 'the lead: instructions, with no placeholder or CR left');
 for (const needed of ['git commit --dry-run', '.agent-kit-guard-check', 'git worktree add', 'node .claude/agent-kit/adapters/vibe/worktree-files.mjs .claude/worktrees/<short-name>', 'node .claude/agent-kit/adapters/vibe/watch.mjs <repo> <since> <seen>',
   'node .claude/agent-kit/adapters/vibe/plan.mjs', 'node .claude/agent-kit/adapters/vibe/context.mjs', 'Take the paid set only on an answer that starts with `paid`', 'take the free set and warn the user', 'every change they review: it needs a human review, never merge one without the user\'s `merge`',
