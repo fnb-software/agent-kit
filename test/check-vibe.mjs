@@ -371,6 +371,7 @@ await unknown(here('child-n', 'lead'), 'a child that was never recorded');
 // The clean-up deletes branches: a subagent's only as a dry run.
 for (const who of [impl, here('child-n', 'lead')]) {
   check((await sh(who, 'node .claude/agent-cleanup.mjs'))?.includes('run by the lead') && (await sh(who, 'node .claude/agent-cleanup.mjs --dry-run')) === null, `a subagent may only dry-run the clean-up: ${await sh(who, 'node .claude/agent-cleanup.mjs')}`);
+  check((await sh(who, 'node .claude/agent-screenshots.mjs 7 a.png --dry-run'))?.includes('run by the lead only'), `a subagent may never run the screenshot publisher: ${await sh(who, 'node .claude/agent-screenshots.mjs 7 a.png')}`);
 }
 check((await sh(here('lead', null), 'node .claude/agent-gh.mjs git commit -m x')) === null && (await writes(here('lead', null), 'a.txt')) === null, 'the main session keeps its rights');
 

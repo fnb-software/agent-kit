@@ -13,7 +13,7 @@ const NANO = 'mistral-5-0-nano';
 const FLASH = 'mistral-5-0-flash';
 // These profiles alone request maximum thinking; the shared reviewer settings must not pin the consistency reviewers.
 const MAX_THINKING = new Set(['implementer', 'implementer-paid', 'code-reviewer-paid']);
-const VALUES = { gh: 'node .claude/agent-gh.mjs', cleanup: 'node .claude/agent-cleanup.mjs', workflow: RULES, project: PROJECT };
+const VALUES = { gh: 'node .claude/agent-gh.mjs', cleanup: 'node .claude/agent-cleanup.mjs', screenshots: 'node .claude/agent-screenshots.mjs', workflow: RULES, project: PROJECT };
 const READ_FIRST = "- These instructions are all you start with. Before anything else, read in full `AGENTS.md` (when the project has one), `{{workflow}}` and `{{project}}`: none of the three is in your context, and all are binding.";
 
 const reviewer = (lines) => `## In Mistral Vibe

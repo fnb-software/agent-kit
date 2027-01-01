@@ -1,6 +1,6 @@
 # agent-kit
 
-A shared agent workflow for projects, installed from git and synced into each one. Version 0.30.0 holds the four agent roles (`lead`, `implementer`, `code-reviewer`, `consistency-reviewer`), the rules they follow, the guard hooks, the GitHub App wrapper and a clean-up of leftover branches, folders and expired screenshot refs, for Claude Code. A project may also run the workflow with [Mistral Vibe](#mistral-vibe).
+A shared agent workflow for projects, installed from git and synced into each one. Version 0.32.0 holds the four agent roles (`lead`, `implementer`, `code-reviewer`, `consistency-reviewer`), the rules they follow, the guard hooks, the GitHub App wrapper a clean-up of leftover branches, folders and expired screenshot refs, and a screenshot publisher for pull requests, for Claude Code. A project may also run the workflow with [Mistral Vibe](#mistral-vibe).
 
 A change goes: the `lead` creates a branch and has `implementer` make it, opens the pull request, has one or two reviewers judge it, then merges it or leaves it for you. Run it with `claude --agent lead`. It needs `gh`, signed in to a GitHub repository.
 
@@ -76,7 +76,7 @@ With one, what agents write shows as the app, not as you. To create it:
 | Path | Owner |
 | --- | --- |
 | `.claude/agent-kit/` (code and `version.json`) | the kit: replaced on every run |
-| `.claude/hooks/guard-git.mjs`, `guard-browser.mjs`, `guard-project.mjs`, `.claude/agent-gh.mjs`, `.claude/agent-cleanup.mjs` | the kit: replaced on every run when marked; an unmarked project-owned file needs `--overwrite` (below) |
+| `.claude/hooks/guard-git.mjs`, `guard-browser.mjs`, `guard-project.mjs`, `.claude/agent-gh.mjs`, `.claude/agent-cleanup.mjs`, `.claude/agent-screenshots.mjs` | the kit: replaced on every run when marked; an unmarked project-owned file needs `--overwrite` (below) |
 | the guard entries in `.claude/settings.json`: under `PreToolUse`, two on `Bash\|PowerShell` and `guard-project.mjs` also on the file tools; under `PreSkillShellCommand`, all three on `Bash\|PowerShell`; all `"onFailure": "block"` | the kit: put right on every run; every other setting is kept |
 | `worktree.baseRef: "head"` in `.claude/settings.json` | added when the project sets none |
 | `.claude/rules/agent-kit.md` (the shared rules), `.claude/agents/{lead,implementer,code-reviewer,consistency-reviewer}.md` | the kit: replaced on every run, unless the project wrote the file itself (below) |
@@ -156,7 +156,7 @@ Missing, absent or unavailable CI (including no run or an absent job), non-depen
 
 ### What `leadOnlyScripts` catches
 
-The kit's own clean-up, `agent-cleanup.mjs` ([Leftovers](#leftovers)), counts as one in every project, listed or not.
+The kit's own clean-up, `agent-cleanup.mjs` ([Leftovers](#leftovers)), counts as one in every project, listed or not. So does the screenshot publisher, `agent-screenshots.mjs` ([Screenshots](#screenshots)), which has no `--dry-run` form.
 
 Only these invocations by a subagent, also inside `bash -c`, after `timeout` and the like:
 
@@ -181,13 +181,27 @@ With `--dry-run` it only lists. It acts on this repository and its `origin` only
 - `worktree-agent-*` branches with no commit missing from the base (the current branch, here or as `origin` last had it);
 - branches of **merged** pull requests of this repository that still point at the merged head, locally and on GitHub, unless they may be long-lived: GitHub protects them or has rules on them, they have been the base of a pull request (in any state), or more than one pull request was merged from them.
 
-It also removes one thing whose content is then lost: on `origin`, a screenshot ref named exactly `refs/screenshots/pr-<number>`, once that pull request of this repository has been merged or closed for three calendar months (UTC; closed on 30 November, it is kept until the last day of February). Images embedded from it in the pull request's comments then no longer display. A normal clone or fetch downloads none of these refs. Nothing in the kit creates them yet.
+It also removes one thing whose content is then lost: on `origin`, a screenshot ref named exactly `refs/screenshots/pr-<number>`, once that pull request of this repository has been merged or closed for three calendar months (UTC; closed on 30 November, it is kept until the last day of February). Images embedded from it in the pull request's comments then no longer display. A normal clone or fetch downloads none of these refs, which the [screenshot publisher](#screenshots) creates.
 
 A long-lived branch that shows none of this, such as a `staging` branch fed by direct pushes and merged by a pull request once, cannot be told from a task branch and **is deleted**: protect it on GitHub.
 
 It leaves registered worktrees (locked ones included), the current and default branches, `main` and `master`, a branch a worktree uses (checked out, being rebased, or an agent's whose worktree is still there), a head or base of an open pull request, the branch of a pull request closed without merging, any other name under `refs/screenshots/`, and the screenshot ref of a pull request that is open, reopened, closed too recently or unreadable. It prints what it removed, with each branch's commit, and what it left and why.
 
 When it cannot tell, it leaves: a branch whose pull requests or rules cannot be asked for is left; with GitHub unread, or an `origin` that is not on github.com, no branch is deleted, here or there, and no screenshot ref; nothing on `origin` is deleted when it is a fork or pushes elsewhere. A folder that could not be removed is tried again the next time. On GitHub it deletes through `agent-gh.mjs`, as the app, with `git push --force-with-lease` on the commit it checked, so a branch or ref that moved since stays. A first run over many branches may take minutes. A failure never holds up a session. A branch whose merged pull request is older than the 1000 latest is left.
+
+## Screenshots
+
+To show a change on its pull request without putting images in the repository's history, the `lead` (or the main session without one) runs:
+
+```sh
+node .claude/agent-screenshots.mjs <pull request number> <image>...
+```
+
+It adds the images to `refs/screenshots/pr-<number>` on `origin`, one commit on the last, so that earlier links keep working, and prints a line of Markdown for each, `![<name>](https://github.com/<owner>/<repo>/blob/<commit>/<name>?raw=true)`. It commits and pushes as the app, with a lease on what it read: if the ref moved meanwhile, it fails and can be run again. Subagents may not run it. The [clean-up](#leftovers) deletes the ref three months after the pull request is merged or closed.
+
+It refuses the whole batch, having published nothing, unless: the number is an open pull request of this repository, whose `origin` is on GitHub, is no fork and pushes where it fetches; each file is a PNG, JPEG, GIF or WebP by its content, with an extension that agrees (no SVG), at most 5 MiB, a regular file in a registered worktree of this project, reached through no link; and each name holds only letters, digits, `.`, `_` and `-`, starts with a letter or digit, and differs, without case, from the others and from those already on the ref. Relative paths are read from the folder it runs in.
+
+**It cannot tell what an image shows.** Anyone who can read the repository can see it: whoever runs it must check that no account, secret or private data is in it.
 
 ## How far a lead goes
 
