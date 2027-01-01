@@ -11,6 +11,6 @@ const project = (path) => fileURLToPath(new URL(`../../../${path}`, import.meta.
 
 guard('git guard', ({ shell, type }) => {
   if (!shell) return null;
-  configure({ config: loadConfig(project('agent-kit.json')), asApp: 'node .claude/agent-gh.mjs', script: project('agent-gh.mjs'), tool: 'Vibe' });
+  configure({ config: loadConfig(project('agent-kit.json')), asApp: 'node .claude/agent-gh.mjs', script: project('agent-gh.mjs'), screenshots: project('agent-screenshots.mjs'), tool: 'Vibe' });
   return byShell(shell, (call) => refusal({ ...call, type }));
 }, 'If .claude/agent-kit.json is missing or wrong, fix it with the file tools, or, to create a missing one, run `npm install` then `npx --no agent-kit sync` in your own terminal.');

@@ -50,7 +50,7 @@ At start, run `node .claude/agent-cleanup.mjs` in this project's folder, the bas
 
 ## Screenshots
 
-To show a visual change on its pull request, look at each image file the agents report, then run `node .claude/agent-screenshots.mjs <pull request number> <image>...` and paste the Markdown it prints into the description or your comment ("Screenshots" in the workflow: what it accepts, and what an image must never show). Only you run it, not your subagents. If it refuses, give the files' paths instead and say why.
+To show a visual change on its pull request, look at each image file the agents report immediately before publication, then run `node .claude/agent-screenshots.mjs <pull request number> <image>...` and paste the Markdown it prints into the description or your comment. You and the `implementer`, `code-reviewer` and `consistency-reviewer` roles may use only this exact installed entry; follow "Screenshots" in the workflow for the registered-worktree, previously-unused-name, image-type/size and private-data responsibilities. If it refuses, give the files' paths instead and say why.
 
 ## Kit updates
 

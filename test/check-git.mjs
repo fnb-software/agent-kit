@@ -4,7 +4,7 @@
 import { spawn, spawnSync, execFileSync } from 'node:child_process';
 import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { delimiter, join } from 'node:path';
+import { delimiter, dirname, join } from 'node:path';
 import { fixture } from './fixture.mjs';
 import { inProcess } from './hooks.mjs';
 
@@ -125,16 +125,46 @@ for (const agent of ['Explore', 'code-reviewer', 'consistency-reviewer', 'implem
 }
 add(false, 'implementer', ['node .claude\\agent-cleanup.mjs'], { tool: 'PowerShell' });
 add(true, null, ['node .claude/agent-cleanup.mjs'], { cwd: main });
-// The screenshot publisher has no dry run: no subagent runs it in any form.
-for (const agent of ['implementer', 'code-reviewer', 'consistency-reviewer', 'general-purpose']) {
-  add(true, agent, ['cat .claude/agent-screenshots.mjs', 'node --check core/agent-screenshots.mjs', 'node -c .claude/agent-screenshots.mjs']);
-  add(false, agent, ['node .claude/agent-screenshots.mjs 7 a.png', 'node .claude/agent-screenshots.mjs --dry-run', 'node .claude/agent-screenshots.mjs 7 a.png --dry-run',
-    'node .claude/agent-screenshots.mjs 7 a.png --check', 'node .claude/agent-screenshots.mjs 7 a.png --run', 'node .claude/agent-screenshots.mjs 7 -c', './.claude/agent-screenshots.mjs', 'node core/agent-screenshots.mjs',
-    'node .claude/agent-kit/core/agent-screenshots.mjs', 'timeout 60 node .claude/agent-screenshots.mjs 7 a.png', 'bash -c "node .claude/agent-screenshots.mjs 7 a.png"',
-    'node .claude/agent-screenshots.mjs "unclosed', `${AS_APP} git commit-tree abc -m x`]);
+// The publisher has one exact-entry exception for the three workflow roles; every other subagent form stays refused.
+const screenshotEntry = join(project, '.claude', 'agent-screenshots.mjs');
+const bashEntry = process.platform === 'win32' ? slashed(screenshotEntry).replace(/^([a-z]):/i, (_, drive) => `/${drive.toLowerCase()}`) : slashed(screenshotEntry);
+const screenshotCommand = 'node .claude/agent-screenshots.mjs 7 a.png';
+const screenshotRoles = ['implementer', 'code-reviewer', 'consistency-reviewer'];
+for (const path of ['.claude/agent-screenshots.mjs', 'core/agent-screenshots.mjs', '.claude/agent-kit/core/agent-screenshots.mjs']) {
+  const file = join(tree, path);
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(file, '// a lookalike, not the installed entry\n');
 }
-add(false, 'implementer', ['node .claude\\agent-screenshots.mjs 7 a.png --run', 'node .claude\\agent-screenshots.mjs 7 a.png', '& node .claude\\agent-screenshots.mjs 7 a.png'], { tool: 'PowerShell' });
-add(true, null, ['node .claude/agent-screenshots.mjs 7 a.png', `${AS_APP} git commit-tree abc -m x`], { cwd: main });
+const screenshotChecks = ['cat .claude/agent-screenshots.mjs', 'node --check core/agent-screenshots.mjs', 'node -c .claude/agent-screenshots.mjs'];
+const screenshotRefusals = [
+  'node core/agent-screenshots.mjs 7 a.png', 'node .claude/agent-kit/core/agent-screenshots.mjs 7 a.png', 'node ./agent-screenshots.mjs 7 a.png', 'node .claude/agent-screenshots.mjs/ 7 a.png',
+  `node "${slashed(join(tree, '.claude/agent-screenshots.mjs'))}" 7 a.png`, 'node .claude/agent-screenshots.mjs', 'node .claude/agent-screenshots.mjs 7',
+  'node .claude/agent-screenshots.mjs 07 a.png', 'node .claude/agent-screenshots.mjs 7 a.png --dry-run', 'node .claude/agent-screenshots.mjs 7 a.png --check',
+  'node .claude/agent-screenshots.mjs 7 a.png --run', 'node .claude/agent-screenshots.mjs 7 -c', 'node --run .claude/agent-screenshots.mjs 7 a.png',
+  'node --check .claude/agent-screenshots.mjs --run', 'node --trace-warnings .claude/agent-screenshots.mjs 7 a.png', 'nodejs .claude/agent-screenshots.mjs 7 a.png',
+  './.claude/agent-screenshots.mjs 7 a.png', 'npm run .claude/agent-screenshots.mjs 7 a.png', 'npx .claude/agent-screenshots.mjs 7 a.png',
+  'bun .claude/agent-screenshots.mjs 7 a.png', 'bunx .claude/agent-screenshots.mjs 7 a.png', 'deno .claude/agent-screenshots.mjs 7 a.png',
+  'node --run=.claude/agent-screenshots.mjs 7 a.png', 'timeout 60 node .claude/agent-screenshots.mjs 7 a.png', 'bash -c "node .claude/agent-screenshots.mjs 7 a.png"',
+  'node .claude/agent-screenshots.mjs "unclosed', 'node .claude/agent-screenshots.mjs 7 a.png && echo ok', 'node .claude/agent-screenshots.mjs 7 a.png > out.txt',
+  'git commit-tree abc -m x', 'git push origin HEAD:refs/screenshots/pr-7', `${AS_APP} git commit-tree abc -m x`, `${AS_APP} git push origin HEAD:refs/screenshots/pr-7`,
+];
+for (const tool of ['Bash', 'PowerShell']) {
+  for (const agent of screenshotRoles) {
+    const allowed = [screenshotCommand, 'node ./.claude/agent-screenshots.mjs 7 a.png', `node "${slashed(screenshotEntry)}" 7 a.png`, 'node .claude/agent-screenshots.mjs 7 a.png b.JPG'];
+    if (tool === 'Bash' && process.platform === 'win32') allowed.push(`node "${bashEntry}" 7 a.png`);
+    if (tool === 'PowerShell' && process.platform === 'win32') allowed.push(`node "${screenshotEntry}" 7 a.png`, 'node .claude\\agent-screenshots.mjs 7 a.png');
+    add(true, agent, allowed, { cwd: project, tool });
+    add(true, agent, screenshotChecks, { tool });
+    add(false, agent, screenshotRefusals, { cwd: project, tool });
+    add(false, agent, [screenshotCommand], { cwd: tree, tool }); // the same relative word is a lookalike from another cwd
+    add(false, agent, [`cd "${slashed(project)}" && ${screenshotCommand}`, `cd "${slashed(tree)}" && ${screenshotCommand}`], { cwd: tree, tool });
+  }
+  for (const agent of ['Explore', 'unknown', 'general-purpose']) {
+    add(true, agent, screenshotChecks, { tool });
+    add(false, agent, [screenshotCommand, `node "${slashed(screenshotEntry)}" 7 a.png`, 'node core/agent-screenshots.mjs 7 a.png', 'npm run .claude/agent-screenshots.mjs 7 a.png', './.claude/agent-screenshots.mjs 7 a.png'], { cwd: project, tool });
+  }
+}
+add(true, null, [screenshotCommand, `${AS_APP} git commit-tree abc -m x`], { cwd: main });
 
 // Explore and unknown agents write nothing; neither do reviewers, comments apart.
 add(false, 'Explore', [REVIEW, 'git add -A', 'git commit -m x', 'git push -u origin fix-scrum']);

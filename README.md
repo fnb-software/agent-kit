@@ -1,6 +1,6 @@
 # agent-kit
 
-A shared agent workflow for projects, installed from git and synced into each one. Version 0.33.0 holds the four agent roles (`lead`, `implementer`, `code-reviewer`, `consistency-reviewer`), the rules they follow, the guard hooks, the GitHub App wrapper, a clean-up of leftover branches, folders and expired screenshot refs, and a screenshot publisher for pull requests, for Claude Code. A project may also run the workflow with [Mistral Vibe](#mistral-vibe).
+A shared agent workflow for projects, installed from git and synced into each one. Version 0.34.0 holds the four agent roles (`lead`, `implementer`, `code-reviewer`, `consistency-reviewer`), the rules they follow, the guard hooks, the GitHub App wrapper, a clean-up of leftover branches, folders and expired screenshot refs, and a screenshot publisher for pull requests, for Claude Code. A project may also run the workflow with [Mistral Vibe](#mistral-vibe).
 
 A change goes: the `lead` creates a branch and has `implementer` make it, opens the pull request, has one or two reviewers judge it, then merges it or leaves it for you. Run it with `claude --agent lead`. It needs `gh`, signed in to a GitHub repository.
 
@@ -156,14 +156,14 @@ Missing, absent or unavailable CI (including no run or an absent job), non-depen
 
 ### What `leadOnlyScripts` catches
 
-The kit's own clean-up, `agent-cleanup.mjs` ([Leftovers](#leftovers)), counts as one in every project, listed or not. So does the screenshot publisher, `agent-screenshots.mjs` ([Screenshots](#screenshots)), which has no `--dry-run` form.
+The kit's own clean-up, `agent-cleanup.mjs` ([Leftovers](#leftovers)), counts as one in every project, listed or not. The screenshot publisher, `agent-screenshots.mjs` ([Screenshots](#screenshots)), has no `--dry-run` form; its narrow subagent exception is only the exact installed `node .claude/agent-screenshots.mjs <pull request> <image>...` entry for `implementer`, `code-reviewer` and `consistency-reviewer` (including paid Vibe variants through role normalization). Explore, unknown and general-purpose roles remain refused; npm, npx, bun, direct execution, other node options and lookalike paths do not become permissions.
 
-Only these invocations by a subagent, also inside `bash -c`, after `timeout` and the like:
+For the clean-up and a project's `leadOnlyScripts`, only these invocations by a subagent, also inside `bash -c`, after `timeout` and the like:
 
 - `npm` with the `npmScript` among its words (`npm run report:pr`), and `node --run report:pr`: allowed with `--dry-run` after `--`;
 - `node` running the `file` (`node tools/pr-report.mjs`), or the file run by its own name (`./tools/pr-report.mjs`): allowed with `--dry-run` after it.
 
-Everything else gets past: `pnpm`, `yarn`, `bun`, `npx`, `tsx` and other runners, `bash` or `python` running the file, another script that calls it. The main session is not restricted. This is not a sandbox.
+For project lead-only scripts, everything else gets past: `pnpm`, `yarn`, `bun`, `npx`, `tsx` and other runners, `bash` or `python` running the file, another script that calls it. The main session is not restricted. This is not a sandbox.
 
 When the file is missing or wrong, the git guard blocks every shell command and `agent-gh.mjs` stops. Fix it in an editor; for a missing one, `npx --no agent-kit sync` creates the default again. The browser and own-project guards read no config and keep working.
 
@@ -191,17 +191,17 @@ When it cannot tell, it leaves: a branch whose pull requests or rules cannot be 
 
 ## Screenshots
 
-To show a change on its pull request without putting images in the repository's history, the `lead` (or the main session without one) runs:
+To show a change on its pull request without putting images in the repository's history, the `lead` (or the main session without one), or an `implementer`, `code-reviewer` or `consistency-reviewer`, runs only this exact installed entry:
 
 ```sh
 node .claude/agent-screenshots.mjs <pull request number> <image>...
 ```
 
-It adds the images to `refs/screenshots/pr-<number>` on `origin`, one commit on the last, so that earlier links keep working, and prints a line of Markdown for each, `![<name>](https://github.com/<owner>/<repo>/blob/<commit>/<name>?raw=true)`. It commits and pushes as the app, with a lease on what it read: if the ref moved meanwhile, it fails and can be run again. If the push gives no answer, such as on a timeout, it says that the result is unknown and how to tell. Subagents may not run it. The [clean-up](#leftovers) deletes the ref three months after the pull request is merged or closed.
+It adds the images to `refs/screenshots/pr-<number>` on `origin`, one commit on the last, so that earlier links keep working, and prints a line of Markdown for each, `![<name>](https://github.com/<owner>/<repo>/blob/<commit>/<name>?raw=true)`. It commits and pushes as the app with `--force-with-lease` on what it read: if the ref moved meanwhile, it fails and can be run again. If the push gives no answer, such as on a timeout, it says that the result is unknown and how to tell. Only the three named roles and the lead/main session may use the exact entry; Explore, unknown and general-purpose roles remain refused. This deliberately loosens the former lead-only guard, and is not a sandbox. Reviewers receive no file-edit or other git/GitHub write permission beyond their report comment and this publisher; direct commit-tree, refs/screenshots pushes, clean-up and project lead-only script restrictions remain unchanged. The [clean-up](#leftovers) deletes the ref three months after the pull request is merged or closed.
 
-It refuses the whole batch, having published nothing, unless: the number is an open pull request of this repository, whose `origin` is on GitHub, is no fork and pushes where it fetches; each file is a PNG, JPEG, GIF or WebP by its content, with an extension that agrees (no SVG), at most 5 MiB, a regular file in a registered worktree of this project, reached through no link; and each name holds only letters, digits, `.`, `_` and `-`, starts with a letter or digit, is at most 100 characters long, and differs, without case, from the others and from those already on the ref. Relative paths are read from the folder it runs in.
+Before any invocation, the invoker must inspect every image immediately before publication and ensure these conditions hold. It refuses the whole batch, having published nothing, unless: the number is an open pull request of this repository, whose `origin` is on GitHub, is no fork and pushes where it fetches; each file is a PNG, JPEG, GIF or WebP by its content, with an extension that agrees (no SVG), at most 5 MiB, a regular file in a registered worktree of this project, reached through no link; and each name holds only letters, digits, `.`, `_` and `-`, starts with a letter or digit, is at most 100 characters long, and differs, without case, from the others and from those already on the ref. Relative paths are read from the folder it runs in.
 
-**It cannot tell what an image shows.** Anyone who can read the repository can see it: whoever runs it must check that no account, secret or private data is in it.
+**It cannot tell what an image shows.** Anyone who can read the repository can see it: whoever runs it must inspect every image immediately before publication and check that no account, secret or private data is in it.
 
 ## How far a lead goes
 
@@ -225,7 +225,7 @@ Neither tool shows the lead its context, so a kit script reads it from the tool'
 
 ## What the guards do
 
-- **git and gh**: in every session, a `commit`, `merge`, `push` or `gh` write goes through `node .claude/agent-gh.mjs <git|gh> ...`. The guard knows subagents by these exact names: `implementer` may write on its branch, in its worktree, and comment on pull requests; `code-reviewer` and `consistency-reviewer` may only comment on pull requests. Any other subagent only reads (in Vibe, the three also exist [with `-paid`](#the-two-sets), with the same rights, and the kit-managed `explore` is limited to reads by the guards, with no comment right).
+- **git and gh**: in every session, a `commit`, `merge`, `push` or `gh` write goes through `node .claude/agent-gh.mjs <git|gh> ...`. The guard knows subagents by these exact names: `implementer` may write on its branch, in its worktree, comment on pull requests, and run only the exact installed screenshot publisher; `code-reviewer` and `consistency-reviewer` may comment on pull requests and run only that publisher, with no file edit or other git/GitHub write. Any other subagent only reads (in Vibe, the three also exist [with `-paid`](#the-two-sets), with the same rights through role normalization, and the kit-managed `explore` is limited to reads by the guards, with no comment right). This is a deliberate narrow loosening of the former lead-only publisher rule, not a sandbox.
 - **own project**: in every session, the main one and the lead included, nothing outside the project changes (below).
 - **browsers**: Microsoft Edge is never launched; Chrome, Chromium and Brave only with their own `--user-data-dir` and `--disable-sync`.
 
@@ -268,7 +268,7 @@ Its text is the Claude Code lead's, with Vibe's own ways for what differs:
 
 ### The subagents
 
-The implementer and reviewers' texts are the ones of the Claude Code agents. The guards refuse the reviewers' `write_file` and `edit` calls and their git writes, but not a shell command of theirs that writes a file in the project. Their agent files also set `disabled_tools` for `write_file` and `edit`: by the source of Vibe 3.2.9 that denies the calls, though the tools stay listed and the guard answers first.
+The implementer and reviewers' texts are the ones of the Claude Code agents. The guards refuse the reviewers' `write_file` and `edit` calls and their git writes other than the exact installed screenshot publisher, but not a shell command of theirs that writes a file in the project. All three roles, free and paid, may use that exact publisher through `bash` or `process.start`; no separate background-process permission is added. Their agent files also set `disabled_tools` for `write_file` and `edit`: by the source of Vibe 3.2.9 that denies the calls, though the tools stay listed and the guard answers first.
 
 `explore` is different: `sync` writes `.vibe/agents/explore.toml`, replacing Vibe 3.2.9's built-in no-shell profile. Its portable catalogue is `enabled_tools = ["bash","git_bash","powershell","read_file","skill"]` and `disabled_tools = ["write_file","edit"]`; on Windows the active `git_bash` or `powershell` variant matters, and project skills remain readable through `skill.read`. There is no separate `grep` tool: searches go through shell `grep` or `rg`. It can research the local repository and read-only GitHub state with shell `git` and `gh` commands. `write_file` and `edit` are disabled in the profile as a second barrier and are refused by the guards. Explore is recognized as the exploration role, has no write role and is not a commenter: the guards refuse every git or gh write they recognize, including pull-request comments. The shell/process catalogue also includes `process.start`, `process.output`, `process.write`, `process.list` and `process.stop`: the guards judge `process.start` like a shell command, allow `process.output`, `process.list` and `process.stop`, and always refuse `process.write`. **This is not a hard read-only sandbox.** Profile `enabled_tools`/`disabled_tools`, allowlists and denylists are not a sandbox. The command classifier and text-reading shell guards are not a sandbox either: shell writes not understood by the guards remain possible inside the project, as for reviewers. Never write; human review is required.
 

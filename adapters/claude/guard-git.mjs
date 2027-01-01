@@ -13,7 +13,7 @@ const project = (path) => fileURLToPath(new URL(`../../../${path}`, import.meta.
 // is caught by the entry file, and by "onFailure": "block" in .claude/settings.json.
 try {
   const input = JSON.parse(readFileSync(0, 'utf8'));
-  configure({ config: loadConfig(project('agent-kit.json')), asApp: 'node .claude/agent-gh.mjs', script: project('agent-gh.mjs'), tool: 'Claude Code' });
+  configure({ config: loadConfig(project('agent-kit.json')), asApp: 'node .claude/agent-gh.mjs', script: project('agent-gh.mjs'), screenshots: project('agent-screenshots.mjs'), tool: 'Claude Code' });
   // `claude --agent lead` also gives the main session an agent_type, so only agent_id tells a subagent.
   const type = input.agent_id ? input.agent_type || 'unknown' : null;
   const command = input.tool_input?.command;

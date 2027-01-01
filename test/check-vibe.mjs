@@ -245,6 +245,11 @@ const writes = (who, path, tool = 'file_system.write_file') => as(who, tool, { f
 const slashed = (path) => path.replaceAll('\\', '/');
 const commit = `cd "${slashed(inner)}" && node .claude/agent-gh.mjs git commit -m x`;
 const comment = "node .claude/agent-gh.mjs gh pr comment 1 --body-file - <<'REPORT'\n<!-- agent -->\nfine\nREPORT";
+const publisher = 'node .claude/agent-screenshots.mjs 7 a.png';
+const publisherAllowed = async (who, label) => {
+  check((await sh(who, publisher)) === null, `${label} may use the exact screenshot publisher in a shell: ${await sh(who, publisher)}`);
+  check((await as(who, 'process.start', { command: publisher })) === null, `${label} may use the exact screenshot publisher in process.start: ${await as(who, 'process.start', { command: publisher })}`);
+};
 
 check((await turn('lead', 'default', null)).status === 0 && (await turn('lead', 'default', null)).stdout === '', 'the main session should be recorded in silence');
 const impl = here('child-i', 'lead');
@@ -252,6 +257,7 @@ check((await sh(impl, commit))?.includes('unknown') && (await writes(impl, join(
 await turn('child-i', 'implementer', 'lead');
 check((await sh(impl, commit)) === null, `an implementer may commit in its worktree: ${(await sh(impl, commit))}`);
 check((await sh(impl, comment)) === null, 'an implementer may comment');
+await publisherAllowed(impl, 'implementer');
 check((await sh(impl, 'node .claude/agent-gh.mjs gh pr merge 1')) !== null && (await sh(impl, 'git push origin main')) !== null, 'an implementer may not merge or push to the base');
 check((await sh(impl, 'node .claude/agent-gh.mjs git commit -m x'))?.includes('main checkout'), 'an implementer may not commit in the main tree');
 for (const tool of ['file_system.write_file', 'file_system.edit']) {
@@ -277,6 +283,7 @@ for (const role of ['code-reviewer', 'consistency-reviewer']) {
   await turn(id, role, 'lead');
   const who = here(id, 'lead');
   check((await sh(who, comment)) === null, `${role} may comment: ${(await sh(who, comment))}`);
+  await publisherAllowed(who, role);
   check((await sh(who, commit))?.includes(role) && (await sh(who, 'git add a')) !== null && (await sh(who, 'git diff')) === null, `${role} only reads with git`);
   for (const tool of ['file_system.write_file', 'file_system.edit']) {
     check((await writes(who, join(inner, 'a.txt'), tool))?.includes('writes no file') && (await writes(who, join(tmpdir(), 'x'), tool)) !== null, `${role}: the guard should refuse its ${tool}`);
@@ -288,6 +295,7 @@ for (const role of ['code-reviewer', 'consistency-reviewer']) {
 await turn('child-pi', 'implementer-paid', 'lead');
 const paidImpl = here('child-pi', 'lead');
 check((await sh(paidImpl, commit)) === null && (await writes(paidImpl, join(inner, 'a.txt'))) === null, `implementer-paid may commit and write in its worktree: ${await sh(paidImpl, commit)}`);
+await publisherAllowed(paidImpl, 'implementer-paid');
 check((await writes(paidImpl, 'a.txt'))?.includes('main working tree') && (await sh(paidImpl, 'echo x > a.txt'))?.includes('main working tree'), 'implementer-paid writes nothing in the main tree');
 check((await sh(paidImpl, 'git push origin main')) !== null && (await sh(paidImpl, 'node .claude/agent-gh.mjs gh pr merge 1')) !== null && (await sh(paidImpl, 'node .claude/agent-cleanup.mjs'))?.includes('run by the lead'), 'implementer-paid may not merge, push to the base or run the clean-up');
 for (const role of ['code-reviewer', 'consistency-reviewer']) {
@@ -295,6 +303,7 @@ for (const role of ['code-reviewer', 'consistency-reviewer']) {
   await turn(id, `${role}-paid`, 'lead');
   const who = here(id, 'lead');
   check((await sh(who, comment)) === null, `${role}-paid may comment: ${(await sh(who, comment))}`);
+  await publisherAllowed(who, `${role}-paid`);
   for (const command of [commit, 'git add a', 'git switch -c x', 'node .claude/agent-gh.mjs git push origin x', 'node .claude/agent-gh.mjs gh pr merge 1']) {
     check((await sh(who, command))?.includes(`subagent ${role}:`), `${role}-paid should be refused as ${role}: ${command} ${await sh(who, command)}`);
   }
@@ -329,6 +338,7 @@ for (const command of ['grep -n explore README.md', 'rg -n explore README.md']) 
   check(said === null, `explore may start a read-only search process with ${command}: ${said}`);
 }
 check((await as(explorer, 'process.start', { command: 'git push origin main' }))?.includes('subagent explore'), 'explore must not start a git write process');
+check((await as(explorer, 'process.start', { command: publisher }))?.includes('subagent explore'), 'explore must not start the screenshot publisher');
 if (WINDOWS) {
   for (const [variant, shell] of [['Git Bash', '5.2.0(1)-release'], ['PowerShell', '']]) {
     for (const command of ['grep -n explore README.md', 'rg -n explore README.md']) {
@@ -343,7 +353,7 @@ for (const tool of ['file_system.write_file', 'file_system.edit']) {
   const said = await writes(explorer, join(inner, 'a.txt'), tool);
   check(said?.includes('subagent explore'), `explore must not use ${tool}: ${said}`);
 }
-for (const command of [commit, 'git add a', 'git push origin main', 'gh pr create --base main', 'gh issue comment 1 --body x', 'gh pr comment 1 --body x', comment]) {
+for (const command of [commit, publisher, 'git add a', 'git push origin main', 'gh pr create --base main', 'gh issue comment 1 --body x', 'gh pr comment 1 --body x', comment]) {
   const said = await sh(explorer, command);
   check(said?.includes('subagent explore'), `explore must not write with ${command}: ${said}`);
 }
@@ -368,11 +378,15 @@ await turn('fork-2', 'default', 'child-i');
 await unknown(here('fork-2', 'child-i'), 'a fork of an implementer');
 await unknown(here('child-i', 'other'), 'a call naming another parent than the record');
 await unknown(here('child-n', 'lead'), 'a child that was never recorded');
-// The clean-up deletes branches: a subagent's only as a dry run.
+// The clean-up deletes branches: a subagent's only as a dry run. The publisher has only its exact-entry exception.
 for (const who of [impl, here('child-n', 'lead')]) {
   check((await sh(who, 'node .claude/agent-cleanup.mjs'))?.includes('run by the lead') && (await sh(who, 'node .claude/agent-cleanup.mjs --dry-run')) === null, `a subagent may only dry-run the clean-up: ${await sh(who, 'node .claude/agent-cleanup.mjs')}`);
-  check((await sh(who, 'node .claude/agent-screenshots.mjs 7 a.png --dry-run'))?.includes('run by the lead only'), `a subagent may never run the screenshot publisher: ${await sh(who, 'node .claude/agent-screenshots.mjs 7 a.png')}`);
 }
+const unknownPublisher = here('child-n', 'lead');
+check((await sh(unknownPublisher, publisher))?.includes('subagent unknown'), 'an unknown role may not use the screenshot publisher');
+check((await as(unknownPublisher, 'process.start', { command: publisher }))?.includes('subagent unknown'), 'an unknown role may not start the screenshot publisher');
+check((await sh(unknownPublisher, `${publisher} --dry-run`))?.includes('run by the lead only'), 'the publisher has no dry-run permission');
+check((await sh(impl, `${publisher} --dry-run`))?.includes('run by the lead only'), 'an allowed role gets no dry-run permission either');
 check((await sh(here('lead', null), 'node .claude/agent-gh.mjs git commit -m x')) === null && (await writes(here('lead', null), 'a.txt')) === null, 'the main session keeps its rights');
 
 // The records: where they are, who may write them, and what a broken one gives.
@@ -685,6 +699,8 @@ for (const name of SET) {
   // The same role text as Claude Code's agent.
   const shared = read(project, `.claude/agents/${role}.md`).split('-->\n\n')[1];
   check(instructions?.startsWith(shared), `${name}: the role text should be Claude Code's`);
+  check(['node .claude/agent-screenshots.mjs', 'immediately before', 'registered worktree', 'previously unused', '5 MiB', 'private data'].every((text) => instructions?.includes(text)), `${name}: the generated role text should carry the screenshot responsibilities`);
+  if (reviewer) check(instructions?.includes('only write beyond') && instructions?.includes('no file edit or other git/GitHub write'), `${name}: the reviewer exception must not grant another write`);
 }
 const exploreText = read(project, '.vibe/agents/explore.toml');
 check(exploreText.startsWith('# agent-kit: managed.') && exploreText.includes('\nagent_type = "subagent"\n') && /\ndescription = ".+"\n/.test(exploreText), 'explore: a marked, kit-managed subagent with a description');

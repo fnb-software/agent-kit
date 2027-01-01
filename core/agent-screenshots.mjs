@@ -1,8 +1,8 @@
-// The lead's screenshot publisher (screenshots.mjs), run through the project's own copy of the entry file:
+// The screenshot publisher (screenshots.mjs), run through the project's own copy of the entry file:
 //   node .claude/agent-screenshots.mjs <pull request number> <image>...
 // It acts on the repository this kit is installed in and its origin only, and only when run from one of its folders. It
 // commits and pushes through agent-gh.mjs, so that both show as the agents' GitHub App, and prints the Markdown to paste.
-// Any refusal exits 1, having published nothing; so does a push whose result is unknown, which says so. The git guard refuses it to subagents.
+// Any refusal exits 1, having published nothing; so does a push whose result is unknown, which says so. The git guard allows only the exact installed entry for implementer and reviewer roles; every other subagent invocation that would execute it stays refused (node --check still runs nothing).
 import { asApp, onlyFromProject, origin, PROJECT, run } from './lead-script.mjs';
 import { publish } from './screenshots.mjs';
 

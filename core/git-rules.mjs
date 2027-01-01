@@ -1,11 +1,12 @@
 // The git and gh guard, two rules. In every session, a commit, merge, push or gh write that agent-gh.mjs can run must go
 // through it, so that it shows as the agents' GitHub App (the script itself falls back to the user's account without the app).
-// And subagents may not write with git or gh beyond a short list, the lead-only scripts included (the kit's clean-up and
-// screenshot publisher, and the project's), which write to git or GitHub themselves. A tool adapter calls `configure` once, then `refusal` for each command. Tested by `npm test`.
+// Subagents may not write with git or gh beyond a short list. The kit's clean-up and the project's lead-only scripts stay
+// lead-only; the screenshot publisher has one narrow exception for the three workflow roles and its exact installed entry.
+// A tool adapter calls `configure` once, then `refusal` for each command. Tested by `npm test`.
 // It reads the command text to catch mistakes. It is not a sandbox: a script, an alias, a variable holding the command,
 // `curl` on the GitHub API or an edit of this file all get past it. So does another script named agent-gh.mjs.
-// A lead-only script is only seen run by npm, `node --run`, node or its own name: pnpm, yarn, bun, npx and other
-// runners or interpreters get past.
+// Project lead-only scripts are only seen run by npm, `node --run`, node or their own name: other runners can get past.
+// The screenshot publisher is checked separately, so npm, npx, bun and direct execution do not become new permissions.
 import { execFileSync } from 'node:child_process';
 import { readFileSync, realpathSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -15,32 +16,59 @@ const MARKER = '<!-- agent -->';
 const WRAPPER = 'agent-gh.mjs'; // runs a git or gh command as the agents' GitHub App
 const APP_WRITES = ['commit', 'merge', 'push']; // the git writes that carry an author or a login
 const COMMENTERS = ['implementer', 'code-reviewer', 'consistency-reviewer'];
-// The kit's own lead-only scripts, whatever the project lists: the clean-up, which deletes branches, folders and screenshot
-// refs (agent-cleanup.mjs), and the screenshot publisher, which has no dry run (agent-screenshots.mjs).
-const KIT_SCRIPTS = [{ file: 'agent-cleanup.mjs', name: "the lead's clean-up" },
-  { file: 'agent-screenshots.mjs', name: "the lead's screenshot publisher", noDryRun: true }];
+const SCREENSHOT_ROLES = new Set(COMMENTERS);
+const SCREENSHOT_FILE = 'agent-screenshots.mjs';
+const SCREENSHOT = { file: SCREENSHOT_FILE, name: 'the screenshot publisher', noDryRun: true, screenshot: true };
+// The kit's own scripts, whatever the project lists: the clean-up remains lead-only (a dry run is open), and the publisher
+// has no dry run and only its exact installed entry is open to implementer and reviewer roles.
+const KIT_SCRIPTS = [{ file: 'agent-cleanup.mjs', name: "the lead's clean-up" }, SCREENSHOT];
 const UNREADABLE = 'the command cannot be read';
 const UNREADABLE_HINT = 'Simplify its quoting, or pass the text with --body-file - (git commit: -F -) and a quoted heredoc.';
+const SCREENSHOT_COMMAND = 'node .claude/agent-screenshots.mjs <pull request> <image>...';
 
 let AS_APP; // how an agent is told to run the wrapper, e.g. `node .claude/agent-gh.mjs`
-let LEAD_ONLY; // the project's scripts that write to GitHub from inside: a subagent may only --dry-run them
+let LEAD_ONLY; // scripts whose other invocations are refused; project lead-only scripts may only --dry-run
+let SCREENSHOT_PATH; // this installation's absolute .claude/agent-screenshots.mjs entry
 let RULES;
 let MAIN_RULE;
 
-/** `config`: see config.mjs. `asApp` and `script`: the wrapper's usual command and its full path. `tool`: the agent tool's name. */
-export function configure({ config, asApp, script, tool }) {
+/** `config`: see config.mjs. `asApp` and `script`: the wrapper's usual command and its full path. `screenshots`: the installed publisher's full path. `tool`: the agent tool's name. */
+export function configure({ config, asApp, script, screenshots, tool }) {
   AS_APP = asApp;
+  SCREENSHOT_PATH = screenshots ? entryPath(enter(null, screenshots) ?? screenshots) : null;
   LEAD_ONLY = [...KIT_SCRIPTS, ...config.leadOnlyScripts.map((s) => ({ npm: s.npmScript, file: name(s.file), name: s.name ?? s.npmScript }))];
   RULES = {
-    implementer: `You may: git switch <branch the lead created>, add, commit, merge origin/<base>, push [-u] origin <that branch>, and gh pr comment (body starting "${MARKER}"). Commit, merge, push and comment as the app: ${AS_APP} <git|gh> ... The lead does the rest: report what is needed.`,
-    reviewer: `You may only read, and post your report with ${AS_APP} gh pr comment <number> --body-file - (first line "${MARKER}").`,
+    implementer: `You may: git switch <branch the lead created>, add, commit, merge origin/<base>, push [-u] origin <that branch>, gh pr comment (body starting "${MARKER}"), and only the exact installed screenshot publisher (${SCREENSHOT_COMMAND}). Commit, merge, push and comment as the app: ${AS_APP} <git|gh> ... The lead does the rest: report what is needed.`,
+    reviewer: `You may only read, post your report with ${AS_APP} gh pr comment <number> --body-file - (first line "${MARKER}"), and run only the exact installed screenshot publisher (${SCREENSHOT_COMMAND}). No file edit or other git/GitHub write.`,
     other: 'You may only read: the lead does every git and gh write.',
   };
   // The refusal has to be enough to get unblocked, from any tree: hence the script's full path.
   MAIN_RULE = `In every ${tool} session, a commit, merge, push or gh write runs as the agents' GitHub App: put ${AS_APP} in front (${AS_APP} git push ..., ${AS_APP} gh pr merge ...), or in a tree without the script, node "${script.replaceAll('\\', '/')}". Only -C <dir> may come between git and its subcommand, and gh takes its area first (gh pr close 7 -R owner/repo). If GitHub refuses the app a permission, the user runs the command, outside ${tool}. The script uses the user's account by itself, and says so, when the app is unavailable.`;
 }
 
-const leadOnly = (entry) => `${entry.name} is run by the lead ${entry.noDryRun ? 'only' : '(only --dry-run is open to you, after -- with npm)'}`;
+const leadOnly = (entry) => `${entry.name} is run by the lead ${entry.noDryRun ? 'only' : '(only --dry-run is open to you, after -- with npm)'}${entry.screenshot ? ', except for the exact installed entry by implementer and reviewer roles' : ''}`;
+
+/** A path as the file system resolves it, with a lexical fallback when the entry does not exist. */
+function entryPath(path) {
+  let found = path;
+  try { found = realpathSync.native(found); } catch { found = resolve(found); }
+  return process.platform === 'win32' || process.platform === 'darwin' ? found.toLowerCase() : found;
+}
+
+/** Whether a literal script word resolves to this installation's entry, not merely to the same basename. */
+function sameScreenshot(word, dir) {
+  if (!SCREENSHOT_PATH || !word || word === '-' || word.startsWith('~') || /[$`*?%]/.test(word)) return false;
+  const normalized = word.replaceAll('\\', '/');
+  if (normalized.endsWith('/') || normalized.endsWith('/.') || normalized.endsWith('/..')) return false;
+  let path = word;
+  if (process.platform === 'win32') path = path.replace(/^\/([a-z])(?=\/|$)/i, '$1:');
+  const absolute = /^([a-z]:)?[\\/]/i.test(path);
+  if (!absolute && dir === null) return false;
+  const base = dir || '.';
+  // Keep `..` in the text until realpath: collapsing it first can cross a link differently from the shell.
+  const raw = absolute ? path : `${base}${/[\\/]$/.test(base) ? '' : '/'}${path}`;
+  return entryPath(raw) === SCREENSHOT_PATH;
+}
 
 // ---- Git state ---------------------------------------------------------------------------------------------------
 
@@ -298,8 +326,33 @@ function judgeGh(args, type, cmd, state, asApp) {
 
 /** Variables that point git at another tree than the one the command runs in. */
 const GIT_REDIRECT = /^(GIT_(DIR|WORK_TREE|COMMON_DIR|INDEX_FILE)\+?=|\$?env:GIT_(DIR|WORK_TREE|COMMON_DIR|INDEX_FILE)\b)/i;
+const SCREENSHOT_RUNNERS = new Set(['node', 'nodejs', 'npm', 'npx', 'bun', 'bunx', 'deno', 'pnpm', 'yarn', 'tsx']);
+const screenshotWord = (word) => {
+  const given = word.replace(/^--run=/i, '');
+  const base = name(given);
+  const parts = given.replaceAll('\\', '/').toLowerCase().split('/');
+  return base === SCREENSHOT_FILE || base === 'agent-screenshots' || parts.includes('agent-screenshots.mjs') || parts.includes('agent-screenshots');
+};
+/** `undefined`: not a publisher invocation; `null`: the one allowed invocation; otherwise its refusal. */
+function judgeScreenshot(program, args, words, n, type, state, allow) {
+  const direct = screenshotWord(words[n]);
+  const at = args.findIndex(screenshotWord);
+  if (!direct && at < 0) return;
+  if (!direct && !SCREENSHOT_RUNNERS.has(program)) return;
+  const run = args.some((word) => /^--run(?:=|$)/i.test(word));
+  const check = args.slice(0, at < 0 ? args.length : at).some((word) => word === '--check' || word === '-c');
+  // Node's check mode still runs nothing, including for a lookalike path. Any --run stays refused.
+  if (['node', 'nodejs'].includes(program) && check && !run) return;
+  if (allow && SCREENSHOT_ROLES.has(type) && program === 'node' && n === 0 && words[0] === 'node' && at === 0) {
+    const [entry, number, ...images] = args;
+    const validNumber = /^[1-9]\d*$/.test(number ?? '') && Number.isSafeInteger(Number(number));
+    if (sameScreenshot(entry, state.dir) && validNumber && images.length && images.every((image) => image && !image.startsWith('-'))) return null;
+  }
+  return leadOnly(SCREENSHOT);
+}
+
 /** `asApp`: these words follow the wrapper, so git and gh run as the agents' GitHub App. */
-function judgeWords(words, cmd, type, state, ps, asApp = false) {
+function judgeWords(words, cmd, type, state, ps, asApp = false, allowScreenshot = false) {
   let n = 0;
   if (words.some((w) => GIT_REDIRECT.test(w))) state.elsewhere = true;
   for (;;) {
@@ -331,6 +384,10 @@ function judgeWords(words, cmd, type, state, ps, asApp = false) {
     if (ran === undefined || ran === 'whoami') return null;
     if (ran === 'git' || ran === 'gh') return judgeWords(words.slice(script + 1), cmd, type, state, ps, true);
     return type ? `a subagent runs only git, gh or whoami through ${WRAPPER}: filing an issue in another project (file-issue) is the lead's` : null;
+  }
+  if (type) {
+    const screenshot = judgeScreenshot(program, args, words, n, type, state, allowScreenshot);
+    if (screenshot !== undefined) return screenshot;
   }
   if (program === 'git') return judgeGit(args, type, state, asApp);
   // A lead-only script writes to GitHub from inside, so it is refused by name. npm hands a script only what follows `--`.
@@ -389,7 +446,9 @@ function judge(text, type, state, ps, outermost = false) {
   // Nested shells and wrappers re-enter the judge without this flag, so they cannot inherit the archive exception.
   if (outermost && type && !ps && commands.length === 1 && literalArchive(commands[0], text)) return null;
   for (const cmd of commands) {
-    const reason = judgeWords(cmd.words, cmd, type, state, ps);
+    const plain = !cmd.scope.length && !cmd.heredocs.length && !cmd.redirects.length;
+    const allowScreenshot = outermost && commands.length === 1 && plain;
+    const reason = judgeWords(cmd.words, cmd, type, state, ps, false, allowScreenshot);
     if (reason) return reason;
   }
   return null;

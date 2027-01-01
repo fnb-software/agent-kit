@@ -309,15 +309,24 @@ for (const [role, rules] of Object.entries({
   implementer: ['You do not create branches, open or edit pull requests, label, merge, close, rebase, amend or force', 'never work around it', 'Stay in your worktree',
     'Report other problems you notice as **Not addressed**, with their level and why; do not fix them or expand scope',
     'When addressing findings or writing dispositions, prefer simplicity and removal of unnecessary code, text or features over added complexity'],
-  'code-reviewer': ['Never `gh pr review` or an approval', 'Never edit', 'one write: the comment', 'first line is still `<!-- agent -->`',
+  'code-reviewer': ['Never `gh pr review` or an approval', 'Never edit', 'only write beyond your report comment', 'first line is still `<!-- agent -->`',
     'Stay on scope; clearly identify out-of-scope findings under **Not addressed** in the report, not as in-scope fixes',
     'prefer the simplest removal-first option: remove unnecessary code, text or features rather than add complexity'],
-  'consistency-reviewer': ['Never `gh pr review` or an approval', 'Never edit', 'one write: the comment', 'first line is still `<!-- agent -->`', 'A broken mandatory rule is 🔴 Blocking',
+  'consistency-reviewer': ['Never `gh pr review` or an approval', 'Never edit', 'only write beyond your report comment', 'first line is still `<!-- agent -->`', 'A broken mandatory rule is 🔴 Blocking',
     'Stay on scope; clearly identify out-of-scope findings under **Not addressed** in the report, not as required changes',
     'prefer the simplest removal-first option: remove unnecessary text, rules or features rather than add complexity'],
 })) {
   const text = read(fresh, `.claude/agents/${role}.md`);
   for (const rule of rules) check(text.includes(rule), `${role} should say "${rule}"`);
+}
+for (const role of ['implementer', 'code-reviewer', 'consistency-reviewer']) {
+  const text = read(fresh, `.claude/agents/${role}.md`);
+  for (const rule of ['node .claude/agent-screenshots.mjs', 'immediately before', 'registered worktree', 'previously unused', '5 MiB', 'private data']) {
+    check(text.includes(rule), `${role} should carry the screenshot responsibility "${rule}"`);
+  }
+}
+for (const rule of ['exact installed entry', 'Explore, unknown and general-purpose roles remain refused', 'immediately before publication', 'registered worktree', 'previously unused', '--force-with-lease', 'not a sandbox']) {
+  check(workflow.includes(rule), `the shared screenshot rule should say "${rule}"`);
 }
 // The lead's version check: it reads this kit's own tags and version file, and the installed git guard lets the command run.
 const { repository } = JSON.parse(readFileSync(join(KIT, 'package.json'), 'utf8'));
@@ -467,6 +476,7 @@ for (const guard of ['guard-git.mjs', 'guard-project.mjs']) check((await hook(fr
 check(leadText.includes('run `node .claude/agent-cleanup.mjs`') && leadText.includes('("Leftovers")') && read(fresh, '.claude/agent-cleanup.mjs').includes("import './agent-kit/core/agent-cleanup.mjs';"), 'the lead should run the clean-up that sync writes');
 check(leadText.includes('run `node .claude/agent-screenshots.mjs <pull request number> <image>...`') && read(fresh, '.claude/agent-screenshots.mjs').includes("import './agent-kit/core/agent-screenshots.mjs';")
   && workflow.includes('Nobody pushes to `refs/screenshots/` in any other way'), 'the lead should have the screenshot publisher that sync writes, and the rule on those refs');
+check(!leadText.includes('Only you run it, not your subagents') && !workflow.includes('which cannot upload images') && readmeText.includes('deliberately loosens') && changelogText.includes('deliberately loosens'), 'the lead-only screenshot text and the guard-loosening disclosure should be updated');
 // The lead names its repository in what it reads and watches, and leaves alone what another project filed.
 check(!leadText.includes('repos/{owner}/{repo}'), "the lead's gh api paths should name the repository, not the folder's");
 for (const command of ['gh issue list -R <repo> --limit 1000', 'gh pr list -R <repo> --json']) check(leadText.includes(command), `the lead should run "${command}"`);

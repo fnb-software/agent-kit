@@ -19,7 +19,8 @@ const READ_FIRST = "- These instructions are all you start with. Before anything
 const reviewer = (lines) => `## In Mistral Vibe
 
 ${READ_FIRST}
-- The guards refuse your \`write_file\` and \`edit\` calls and your git writes. They do not refuse a shell command that writes a file in the project: never write one that way. The shell is for reading and for posting your report.
+- The guards refuse your \`write_file\` and \`edit\` calls and your git writes other than the exact screenshot publisher described in \`{{workflow}}\`. They do not refuse a shell command that writes a file in the project: never write one that way. The shell is for reading, posting your report, and only that exact publisher.
+- When publishing, follow \`{{workflow}}\` under \"Screenshots\": inspect every image immediately before publication and use the registered-worktree, previously-unused-name, image-type/size and private-data requirements there. This publisher is your only write beyond the report; no file edit or other git/GitHub write.
 - Read the files of the worktree your brief names by their absolute paths, and begin a command about the branch with \`cd "<that worktree>" && \`: every shell command starts again in the project's root.
 ${lines.join('\n')}
 `;

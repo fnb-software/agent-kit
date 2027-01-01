@@ -1,4 +1,4 @@
-// What the entry files of the lead's scripts share (agent-cleanup.mjs, agent-screenshots.mjs): the folder and the origin
+// What the entry files of the kit's scripts share (agent-cleanup.mjs, agent-screenshots.mjs): the folder and the origin
 // they may act on, and a write through the GitHub App wrapper.
 import { spawnSync } from 'node:child_process';
 import { realpathSync } from 'node:fs';
