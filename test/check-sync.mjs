@@ -251,8 +251,9 @@ for (const [boundary, rule] of browserBoundaries) {
 }
 check(!workflow.includes('and sign into nothing'), 'the Browsers rule should not retain the absolute sign-in prohibition');
 const browserRule = workflow.split('\n## Browsers\n\n')[1] ?? '';
-const projectTemplateText = readFileSync(join(KIT, 'core/project.md'), 'utf8');
+const projectTemplateText = read(fresh, projectFile);
 const localDataBoundaries = [
+  ['.worktreeinclude protections', worktreeRule, 'listing a file authorizes copying it'],
   ['project naming', 'each opted-in local test sign-in and its server, the source of the copy, and the gitignored local copy', 'any test sign-in'],
   ['local server', 'the server is on this computer', 'a remote server'],
   ['existing no-data exception', 'with no real password and no real data', 'real data is required for every test sign-in'],
@@ -264,15 +265,15 @@ const localDataBoundaries = [
   ['narrow opt-in', 'not a general project-file power to loosen shared rules', 'project file may loosen shared rules'],
   ['hook limits', 'does not read the project file and does not enforce data locality, read-only sources or project configuration', 'the browser guard enforces data locality'],
   ['no automatic deletion', 'no automatic deletion is required', 'delete the copy automatically'],
-  ['sign-in boundaries', 'No browser-profile, sync or online-service sign-in is allowed.', 'browser-profile sign-in is allowed'],
+  ['sign-in boundaries', 'Browser-profile and sync sign-in remain forbidden; the ban on online-service sign-in has only the two project-named local exceptions above.', 'No browser-profile, sync or online-service sign-in is allowed.'],
   ['Edge remains banned', 'Never launch Microsoft Edge', 'Edge is allowed'],
-  ['Chromium launch flags', 'other Chromium launches still require a new empty throwaway `--user-data-dir` and `--disable-sync`', 'Chromium launches need no throwaway profile'],
 ];
 for (const [boundary, rule, forbidden] of localDataBoundaries) {
   for (const [name, text] of [['rule', browserRule], ['template', projectTemplateText]]) {
     check(text.includes(rule) && !text.includes(forbidden), `${name} should state ${boundary} without allowing "${forbidden}"`);
   }
 }
+check(projectTemplateText.includes('other Chromium launches still require a new empty throwaway `--user-data-dir` and `--disable-sync`') && !projectTemplateText.includes('Chromium launches need no throwaway profile'), 'the seeded project file should keep the Chromium launch restrictions');
 const twoReviewerBullet = workflow.split('\n').find((line) => line.includes('Any other change has two')) ?? '';
 check(twoReviewerBullet.includes('.claude/agent-kit/') && twoReviewerBullet.includes('.claude/agent-kit.json'),
   'the two-reviewer rule should name the synced kit code directory and its config');
@@ -435,6 +436,7 @@ const readmeText = readFileSync(join(KIT, 'README.md'), 'utf8');
 const changelogText = readFileSync(join(KIT, 'CHANGELOG.md'), 'utf8');
 const agentsText = readFileSync(join(KIT, 'AGENTS.md'), 'utf8');
 check(readmeText.includes(`Version ${version}`), 'README.md should record the package version');
+check(readmeText.includes('Two things they leave to it: the browser rule and the final full gate.') && readmeText.includes('Browser-profile and sync sign-in remain forbidden; the ban on online-service sign-in has only the two project-named local exceptions above.') && readmeText.includes('a source that is only read and never written') && changelogText.includes('a source that is only read and never written') && !readmeText.includes('local, gitignored, read-only copy') && !changelogText.includes('local, gitignored, read-only copy'), 'README and CHANGELOG should group the browser exceptions, qualify the online-service ban and keep the copy/source wording distinct');
 check(readmeText.includes(worktreeRule), 'README.md should make project prohibitions override `.worktreeinclude`');
 check(changelogText.includes('Existing projects must review their `.worktreeinclude` lists and project file')
   && changelogText.includes('start a fresh `lead` after updating'), 'CHANGELOG.md should tell existing projects to review and start a fresh lead');
