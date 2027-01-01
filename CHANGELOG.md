@@ -4,6 +4,11 @@ For a project deciding whether to update: what changes for it and what it has to
 
 To take any update: install `#main` by default, or `#v<version>` for a tagged update when that tag exists; then run `npx --no agent-kit sync`, review the diff and commit what it wrote. A `lead` session started before keeps the old instructions.
 
+## 0.34.0
+
+- **#151 — downstream sync review:** sync PRs review the applied configuration diff for provenance, project compatibility and local impact, rather than re-auditing the upstream implementation feature by feature. Confirmed local impact of a known upstream issue blocks; confirmed no impact links the issue; unknown impact is Not verified and needs human review. Automation may open a sync PR only from an already project-authorized branch/commit and run checks, but never commits or merges. Existing reviewer, exact-head CI and human-review rules remain. No launcher or runtime behavior changes.
+- **Update:** install `#main` by default, or `#v0.34.0` once tagged; run `npx --no agent-kit sync`, review the diff and commit what it wrote. Start a fresh `lead` session.
+
 ## 0.33.0
 
 - **#171 — narrow instruction-only rules loosening:** the shared Browsers rule and seeded project template now allow an additional project-file-named local test sign-in over a local, gitignored copy of the user's own real data, with no real account and no real password, a source that is only read and never written, and nothing from the copy leaves this computer, including derived content such as screenshots, figures, logs, paths and aggregates. The existing no-data test-sign-in exception remains. No browser-profile, sync or online-service sign-in is allowed. In this rule, an online service is a service outside this computer. The project-named local test sign-ins are permitted because each server is on this computer, not because of an exception to the online-service ban; browser-profile and sync sign-in remain forbidden even for those local exceptions. Other launch and commit/PR/comment/screenshot/private-data restrictions remain; no automatic deletion is required.

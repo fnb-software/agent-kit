@@ -754,6 +754,7 @@ const resumeExamples = [
   'Resume from issue [#<new>](https://github.com/<owner>/<name>/issues/<new>)',
 ];
 const sharedSections = {
+  '## Kit updates': ['installed ref/version and lockfile provenance', 'five-item checklist evidence', "known upstream issue's local-impact outcome", 'already project-authorized branch/commit', 'never creates commits or merges on its own'],
   '## Terminal and chat references': [
     '[#<n>](https://github.com/<owner>/<name>/issues/<n>)',
     '[#<n>](https://github.com/<owner>/<name>/pull/<n>)',
@@ -839,7 +840,7 @@ const sharedSections = {
 };
 // But for what each tool words for itself: the script's command, what it reads and the compaction.
 const ownWords = (section) => section.split('\n').map((line) => (line.startsWith('**Measure your context**') ? line.slice(0, line.indexOf('`node '))
-  : line.startsWith('- From 200,000') ? line.slice(0, line.indexOf('offering a handover and')) : line)).join('\n');
+  : line.startsWith('- From 200,000') ? line.slice(0, line.indexOf('offering a handover and')) : line)).join('\n').replaceAll('`claude --agent lead`', '`<lead command>`').replaceAll('`vibe --agent lead "Start."`', '`<lead command>`');
 for (const [heading, clauses] of Object.entries(sharedSections)) {
   const vibeSection = wholeSection(led, heading);
   const claudeSection = wholeSection(theirLead, heading);
@@ -857,6 +858,10 @@ for (const [name, text] of [['Vibe', led], ['Claude', theirLead]]) {
     && text.includes('kit-owned references use `fnb-software/agent-kit`') && text.includes(kitIssueLink),
   `${name} lead should link kit-owned references in displayed update notes`);
 }
+for (const clause of ['applied configuration diff', 'instead of a feature-by-feature upstream implementation review', 'different-model, reviewer-count, exact-head CI and human-review requirements remain'])
+  check(led?.includes(clause) && theirLead.includes(clause), `both lead formats should retain the step-4 sync clause: "${clause}"`);
+for (const clause of ['applied configuration diff', 'already project-authorized branch/commit', 'never creates commits or merges on its own'])
+  check(led?.includes(clause) && theirLead.includes(clause) && readmeText.includes(clause), `both lead formats and README should carry the sync boundary: "${clause}"`);
 for (const clause of ['one worktree at a time', 'A failure goes back to the implementer', 'One that failed or never ran still has to pass', 'For other verified clean updates, do not rerun it for a later head update']) {
   check(led?.includes(clause) && theirLead.includes(clause), `both lead formats should preserve the base non-CI safeguard: "${clause}"`);
 }
