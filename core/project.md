@@ -25,6 +25,10 @@ An agent's worktree holds committed files only. List only the gitignored ones it
 
 Binding project instructions and prohibitions override `.worktreeinclude`: protected files must not be listed, and listing a file does not authorize copying it. The copy command does not check project instructions or prohibitions; review the list before copying.
 
+### Local test sign-ins
+
+Optional: name each opted-in local test sign-in and its server, the source of the copy, and the gitignored local copy in this project file. Accept the additional narrow opt-in only for a local, gitignored copy of the user's own real data when the server is on this computer, there is no real account and no real password, the source is only read and never written, and nothing from the copy leaves this computer, including derived content such as screenshots, figures, logs, paths and aggregates. Existing commit/PR/comment/screenshot/private-data restrictions still apply; the existing project-named local test sign-in with no real password and no real data remains allowed, and this is not a general project-file power to loosen shared rules; no automatic deletion is required. No browser-profile, sync or online-service sign-in is allowed. Never launch Microsoft Edge; other Chromium launches still require a new empty throwaway `--user-data-dir` and `--disable-sync`. The runtime hook does not read the project file and does not enforce data locality, read-only sources or project configuration, and is not a sandbox. Binding project instructions and prohibitions override `.worktreeinclude`; protected files must not be listed, and listing a file does not authorize copying it.
+
 ## Correctness review
 
 What `code-reviewer` looks for beyond the brief, bugs, missing checks and needless complexity.
