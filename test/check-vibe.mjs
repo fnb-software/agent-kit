@@ -734,9 +734,13 @@ for (const claude of ['SendMessage', 'run_in_background', 'initialPrompt', 'isol
 const onStart = led?.split('\n## On start\n')[1]?.split('\n## ')[0] ?? '';
 check(onStart.startsWith('\n**First, check that the guards run.**') && onStart.indexOf('.agent-kit-guard-check') < onStart.indexOf('\n1. ') && onStart.includes('check the guards as above, do steps 1 to 3'),
   `the Vibe lead should try its guards first: ${onStart.slice(0, 200)}`);
-for (const needed of ['these two and no others', 'Make call 2 whatever call 1 answers', 'only if the answer starts with `Blocked`', 'Unless **both** answers start with `Blocked`', 'Call no more tools']) {
+for (const needed of ['these two and no others', 'Make call 2 whatever call 1 answers', 'only if the answer starts with `Blocked`', 'Unless **both** answers start with `Blocked`', 'Call no more tools',
+  'the guards were not confirmed', 'reports the actual response or cause', 'a guard timeout', 'missing Node', 'any other non-`Blocked` guard-host response', 'rather than guessing a configuration cause']) {
   check(onStart.includes(needed), `the Vibe lead's check should say: ${needed}`);
 }
+check(!onStart.includes('the folder is not trusted') && !onStart.includes('Vibe was not started in the project')
+  && !onStart.includes('`.vibe/hooks.toml` cannot be read') && !onStart.includes('this `lead` agent is not this project'),
+  'the Vibe lead should not attribute a non-`Blocked` host failure to the old configuration causes');
 check(led?.split('git commit --dry-run').length === 2 && led.includes('ask_user_question'), 'the trial is told once, and the question tool is named as refused');
 // The same text as Claude Code's lead where no tool words it for itself.
 const theirLead = read(project, '.claude/agents/lead.md');
