@@ -7,8 +7,9 @@
 // tree for a caller that works in a worktree (`worktreeOnly`), and scripts only the tool itself runs (`hookOnly`). The
 // same limits hold for these: what gets past below gets past them.
 // It reads the command text to catch mistakes, and refuses only what is clearly outside: a path or a repository it cannot
-// read passes. A recognized `agent-kit sync` is stricter: its target is refused when the guard cannot read it. It is not a
-// sandbox. Among what gets past: a script, an alias, a variable or a substitution holding a path
+// read passes. A recognized `agent-kit sync` is stricter: its target is refused when the guard cannot read it, resolve
+// its shell expansion, or know the cwd for a default or relative target. It is not a sandbox. Among what gets past: a script,
+// an alias, a variable or a substitution holding a path
 // or a repository (only `~` and the home variables are read), a path given by a pipe or a file (`xargs rm`,
 // `... | Remove-Item`), a command it cannot read, file commands it does not know (`rsync`, `curl -o`, `wget`, `tar`,
 // `unzip`, `patch`, `perl -i`, .NET calls, output options of other programs), package managers and build tools pointed
@@ -20,7 +21,7 @@
 // would only print its help there, or, in another repository, a git command that only reads but is not known here as such
 // (`git bisect terms`).
 import { execFileSync } from 'node:child_process';
-import { existsSync, readdirSync, realpathSync } from 'node:fs';
+import { existsSync, readdirSync, realpathSync, statSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path';
 import { apiWrites, GH_LOCAL, GH_READS, positionals, reads } from './git-rules.mjs';
@@ -434,20 +435,30 @@ const copy = (state) => ({ ...state, env: { ...state.env }, stack: [...state.sta
 /** The programs that run a script they are given. */
 const RUNNERS = ['node', 'nodejs', 'bun', 'deno', 'tsx', 'ts-node', 'npx'];
 
-/** The target of a recognizable, valid `agent-kit sync`; undefined for other commands and invalid CLI usage. */
-function syncTarget(program, args) {
+const expansion = (word, ps) => word && (/[*?[{]/.test(word) || (!ps && /^~[^\\/]/.test(word)));
+const directory = (path) => {
+  if (!path) return false;
+  try { return statSync(path).isDirectory(); } catch { return false; }
+};
+const PS_SYNC_EXPRESSION = /(?:node|nodejs)(?:\.exe)?\s+(?:"[^"]*agent-kit\.mjs"|'[^']*agent-kit\.mjs'|\S*agent-kit\.mjs)\s+sync\s+\(|npx(?:\.exe)?\s+(?:--no\s+)?agent-kit\s+sync\s+\(/i;
+
+/** The target of a recognizable `agent-kit sync`; undefined for other commands/invalid usage, null for an unreadable target. */
+function syncTarget(program, args, ps) {
+  const clean = ps ? args.filter((a) => a !== '--%') : args;
   let rest;
-  if (['node', 'nodejs'].includes(program) && /(^|[\\/])agent-kit\.mjs$/i.test(args[0] ?? '')) {
-    if (args[1] !== 'sync') return;
-    rest = args.slice(2);
+  if (['node', 'nodejs'].includes(program) && /(^|[\\/])agent-kit\.mjs$/i.test(clean[0] ?? '')) {
+    if (clean[1] !== 'sync') return;
+    rest = clean.slice(2);
   } else if (program === 'npx') {
-    const at = args[0] === '--no' ? 1 : 0;
-    if (args[at] !== 'agent-kit' || args[at + 1] !== 'sync') return;
-    rest = args.slice(at + 2);
+    const at = clean[0] === '--no' ? 1 : 0;
+    if (clean[at] !== 'agent-kit' || clean[at + 1] !== 'sync') return;
+    rest = clean.slice(at + 2);
   } else return;
+  if (ps && clean.length !== args.length) return null;
   if (!rest.length) return '.';
   const [target, ...more] = rest;
   if (!target || target.startsWith('-') || more.length > 1 || (more.length && more[0] !== '--overwrite')) return;
+  if (expansion(target, ps)) return null;
   return target;
 }
 
@@ -492,8 +503,10 @@ function judgeWords(words, cmd, state) {
     const named = (word) => HOOK_ONLY.test(word) || HOOK_ONLY.test(locate(word, state.dir, ps) ?? '');
     if (named(words[n]) || (RUNNERS.includes(program) && [...args, ...cmd.heredocs].some(named))) return `${words[n]} ${HOOK}`;
   }
-  const sync = syncTarget(program, args);
+  const sync = syncTarget(program, args, ps);
+  if (sync === null) return 'agent-kit sync: its target cannot be read';
   if (sync !== undefined) {
+    if (state.cwdUncertain && locate(sync, null, ps) === null) return 'agent-kit sync: its target cannot be read';
     const path = locate(sync, state.dir, ps);
     if (path === null) return 'agent-kit sync: its target cannot be read';
     const reason = barred(path, true, state.added);
@@ -509,7 +522,9 @@ function judgeWords(words, cmd, state) {
     // `cd -` and `pushd +1` go where the text does not say.
     // A bare `cd` goes home in bash; in PowerShell and cmd it stays or says where it is.
     const home = target === undefined && program === 'cd' && !ps && !state.cmd;
-    state.dir = /^[-+]\d*$/.test(target ?? '') ? null : locate(home ? '~' : target, state.dir, ps);
+    const targetWord = home ? '~' : target;
+    state.dir = /^[-+]\d*$/.test(target ?? '') ? null : locate(targetWord, state.dir, ps);
+    state.cwdUncertain = state.cwdOperatorUncertain || !directory(state.dir) || !!expansion(targetWord, ps);
     return null;
   }
   if (program === 'popd' || program === 'pop-location') { state.dir = state.stack.pop() ?? null; return null; }
@@ -571,11 +586,21 @@ function judge(text, state) {
   let commands;
   // What would read as commands and is not: a PowerShell block comment, a bash `[[ a > b ]]` test.
   const code = state.ps ? text.replace(/<#[\s\S]*?#>/g, ' ') : text.replace(/\[\[\s[^\n]*?\s\]\]/g, '[[ ]]');
+  // PowerShell can pass an unquoted subexpression as one argument after the parser splits it.
+  const syncExpression = state.ps && PS_SYNC_EXPRESSION.test(code.replaceAll('--%', ' '));
   try {
     commands = parse(code, state.ps);
   } catch {
+    if (syncExpression) return 'agent-kit sync: its target cannot be read';
     return null; // what cannot be read passes
   }
+  // A pipeline/background cd does not establish sync's cwd; a failed cd leaves the old cwd unchanged.
+  const hasChdir = commands.some((cmd) => ['cd', 'pushd', 'chdir', 'set-location', 'sl', 'push-location'].includes(name(cmd.words[0] ?? '')));
+  state.cwdOperatorUncertain ||= !state.ps && hasChdir && /(?:\||(?<![&>])&(?![&>]))/.test(code);
+  if (syncExpression && commands.some((cmd) => {
+    const program = name(cmd.words[0] ?? '');
+    return syncTarget(program, cmd.words.slice(1), true) !== undefined;
+  })) return 'agent-kit sync: its target cannot be read';
   // A `cd` in a subshell stays there.
   const scopes = new Map([['', state]]);
   const scoped = (scope) => {

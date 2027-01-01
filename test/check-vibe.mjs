@@ -243,6 +243,15 @@ const as = (who, tool, args) => call(tool, args, who, { dir: roles, names: tool 
 const sh = (who, command) => as(who, 'file_system.bash', { command });
 const writes = (who, path, tool = 'file_system.write_file') => as(who, tool, { file_path: path });
 const slashed = (path) => path.replaceAll('\\', '/');
+if (WINDOWS) {
+  const target = slashed(dirname(outside));
+  const probe = folder('argv-probe', { 'probe.ps1': `node -e "console.log(JSON.stringify(process.argv))" --% ${target}\n` });
+  const done = spawnSync('powershell.exe', ['-NoLogo', '-NoProfile', '-NonInteractive', '-File', join(probe, 'probe.ps1')], { encoding: 'utf8' });
+  let argv = [];
+  try { argv = JSON.parse(done.stdout); } catch { /* checked below */ }
+  check(done.status === 0 && argv.at(-1) === target, `PowerShell --% should pass the target literally: ${done.stdout}${done.stderr}`);
+  check((await bash(`node bin/agent-kit.mjs sync --% ${target}`, {}, { shell: '' }))?.includes('target cannot be read'), 'PowerShell stop-parsing sync target should be refused');
+}
 const commit = `cd "${slashed(inner)}" && node .claude/agent-gh.mjs git commit -m x`;
 const comment = "node .claude/agent-gh.mjs gh pr comment 1 --body-file - <<'REPORT'\n<!-- agent -->\nfine\nREPORT";
 
@@ -293,6 +302,14 @@ check((await sh(paidImpl, 'git push origin main')) !== null && (await sh(paidImp
 for (const who of [impl, paidImpl]) {
   check((await sh(who, 'node bin/agent-kit.mjs sync'))?.includes('main working tree'), `an implementer sync of the main tree should be refused: ${await sh(who, 'node bin/agent-kit.mjs sync')}`);
   check((await sh(who, `node bin/agent-kit.mjs sync "${slashed(join(roles, '.git'))}"`))?.includes('main working tree'), 'an implementer sync of the common Git directory should be refused');
+  for (const command of [
+    `cd "${slashed(inner)}" | node bin/agent-kit.mjs sync`,
+    `cd "${slashed(inner)}/definitely-missing"; node bin/agent-kit.mjs sync`,
+  ]) check((await sh(who, command))?.includes('target cannot be read'), `an implementer sync after uncertain cwd should be refused: ${command}`);
+  if (WINDOWS) {
+    const command = 'node bin/agent-kit.mjs sync (Resolve-Path ../../../..).Path';
+    check((await call('file_system.bash', { command }, who, { dir: roles, shell: '', names: ['guard-project'] }))?.includes('target cannot be read'), 'an implementer PowerShell sync subexpression should be refused');
+  }
   for (const command of [
     `cd "${slashed(inner)}" && node bin/agent-kit.mjs sync`,
     `node bin/agent-kit.mjs sync "${slashed(beside)}"`,

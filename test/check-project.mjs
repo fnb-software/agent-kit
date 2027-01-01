@@ -50,6 +50,7 @@ for (const shell of [{}, PS]) {
     `${syncRuns[3]} "${slashed(tree)}" --overwrite`,
     `${syncRuns[1]} "${slashed(join(tmpdir(), 'sync target'))}"`,
     `node bin/agent-kit.mjs sync "${data}/memory"`,
+    `node bin/agent-kit.mjs sync "${here}/sync (target)"`,
     `cd "${here}"; ${syncRuns[0]}`,
     `node other.mjs sync ${OUT}`,
     `npx other sync ${OUT}`,
@@ -65,6 +66,18 @@ for (const shell of [{}, PS]) {
     `cd ${OUT}; ${syncRuns[3]}`,
   ], shell);
 }
+add(true, [`node bin/agent-kit.mjs sync "$HOME/.claude/projects/${slug}/memory"`]);
+add(false, [
+  'node bin/agent-kit.mjs sync ~shogo/Projects/fnb',
+  'node bin/agent-kit.mjs sync adapters/clau*/../../../../../../',
+]);
+add(false, [
+  `node bin/agent-kit.mjs sync --% ${OUT}`,
+  `node --% bin/agent-kit.mjs sync ${OUT}`,
+  `npx --no agent-kit sync --% ${OUT}`,
+  'node bin/agent-kit.mjs sync (Resolve-Path ../../../..).Path',
+  'node bin/agent-kit.mjs sync (Resolve-Path ../../../..',
+], PS);
 add(false, ['node bin/agent-kit.mjs sync'], { cwd: null });
 add(true, ['node other.mjs sync'], { cwd: null });
 
@@ -213,6 +226,7 @@ symlinkSync(join(homedir()), join(project, 'link'), 'junction');
 check((await run({ tool: 'Write', path: join(project, 'link/agent-kit-check') })).code === 2, 'a write through a link out of the project should be blocked');
 check((await run({ command: 'rm link' })).code === 0, 'removing a link that leads out should pass');
 check((await run({ command: `node bin/agent-kit.mjs sync "${slashed(join(project, 'link'))}"` })).code === 2, 'a sync through a link out of the project should be blocked');
+check((await run({ command: 'node bin/agent-kit.mjs sync link/*' })).code === 2, 'a globbed sync through a link out of the project should be blocked');
 rmSync(join(project, 'link'), { recursive: false, force: true });
 
 // Without the temporary folders, which hold everything above: the repository and its worktrees are what is inside.

@@ -6,7 +6,7 @@ To take any update: install `#main` by default, or `#v<version>` for a tagged up
 
 ## 0.34.0
 
-- **#165:** the own-project guard now refuses recognizable `agent-kit sync` commands whose target is outside the caller's writable places, including a target it cannot read. Other unreadable commands and `sync` itself are unchanged.
+- **#165:** the own-project guard now refuses recognizable `agent-kit sync` commands whose target is outside the caller's writable places, or whose target, shell expansion or cwd is uncertain. Other unreadable commands and `sync` itself are unchanged.
 - **Update:** install `#main` by default, or `#v0.34.0` once tagged; run `npx --no agent-kit sync`, review the diff and commit what it wrote. No project-file migration is needed.
 
 ## 0.33.0
