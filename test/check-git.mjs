@@ -125,6 +125,16 @@ for (const agent of ['Explore', 'code-reviewer', 'consistency-reviewer', 'implem
 }
 add(false, 'implementer', ['node .claude\\agent-cleanup.mjs'], { tool: 'PowerShell' });
 add(true, null, ['node .claude/agent-cleanup.mjs'], { cwd: main });
+// The screenshot publisher has no dry run: no subagent runs it in any form.
+for (const agent of ['implementer', 'code-reviewer', 'consistency-reviewer', 'general-purpose']) {
+  add(true, agent, ['cat .claude/agent-screenshots.mjs', 'node --check core/agent-screenshots.mjs', 'node -c .claude/agent-screenshots.mjs']);
+  add(false, agent, ['node .claude/agent-screenshots.mjs 7 a.png', 'node .claude/agent-screenshots.mjs --dry-run', 'node .claude/agent-screenshots.mjs 7 a.png --dry-run',
+    'node .claude/agent-screenshots.mjs 7 a.png --check', 'node .claude/agent-screenshots.mjs 7 a.png --run', 'node .claude/agent-screenshots.mjs 7 -c', './.claude/agent-screenshots.mjs', 'node core/agent-screenshots.mjs',
+    'node .claude/agent-kit/core/agent-screenshots.mjs', 'timeout 60 node .claude/agent-screenshots.mjs 7 a.png', 'bash -c "node .claude/agent-screenshots.mjs 7 a.png"',
+    'node .claude/agent-screenshots.mjs "unclosed', `${AS_APP} git commit-tree abc -m x`]);
+}
+add(false, 'implementer', ['node .claude\\agent-screenshots.mjs 7 a.png --run', 'node .claude\\agent-screenshots.mjs 7 a.png', '& node .claude\\agent-screenshots.mjs 7 a.png'], { tool: 'PowerShell' });
+add(true, null, ['node .claude/agent-screenshots.mjs 7 a.png', `${AS_APP} git commit-tree abc -m x`], { cwd: main });
 
 // Explore and unknown agents write nothing; neither do reviewers, comments apart.
 add(false, 'Explore', [REVIEW, 'git add -A', 'git commit -m x', 'git push -u origin fix-scrum']);
@@ -310,6 +320,10 @@ writeFileSync(join(fake, 'cache.json'), JSON.stringify({ appId: '1', repo: 'owne
 const bot = await wrap(fake, {}, 'git', 'commit', '-q', '--allow-empty', '-m', 'as the app');
 const signed = 'app[bot] <2+app[bot]@users.noreply.github.com>';
 if (bot.status !== 0 || author() !== `${signed}|${signed}`) fail(`with the app's files the wrapper should commit as its bot (${author()}) ${bot.stderr}`);
+// The screenshot publisher's commit, made without a branch moving.
+const made = await wrap(fake, {}, 'git', 'commit-tree', 'HEAD^{tree}', '-p', 'HEAD', '-m', 'as the app');
+const loose = made.status === 0 ? execFileSync('git', ['-C', own, 'log', '-1', '--format=%an <%ae>|%cn <%ce>', made.stdout.trim()], { encoding: 'utf8' }).trim() : '';
+if (loose !== `${signed}|${signed}`) fail(`commit-tree through the wrapper should be the bot's (${loose}) ${made.stderr}`);
 if (`${bot.stdout}${bot.stderr}${(await wrap(fake, {}, 'whoami')).stdout}`.includes('fake-token')) fail('the wrapper printed the token');
 
 // The two paths that carry the token, tried with stand-ins that only record whether they got it. No network.

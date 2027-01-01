@@ -1,6 +1,7 @@
 // Checks the lead's clean-up (core/cleanup.mjs) on throwaway repositories with a local "origin": what it removes and what
 // it leaves, the screenshot refs that have expired, the dry run, and unread lists. A made-up `gh` answers for GitHub; the pushes are real. Then the installed
 // .claude/agent-cleanup.mjs, run as a process with the same stand-in, deletes through the GitHub App wrapper.
+// Also the screenshot publisher (core/screenshots.mjs and its installed entry), which writes the refs the clean-up removes.
 import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
@@ -8,6 +9,7 @@ import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { cleanup, keptUntil, LIMIT } from '../core/cleanup.mjs';
+import { publish } from '../core/screenshots.mjs';
 import { fixture } from './fixture.mjs';
 
 const WINDOWS = process.platform === 'win32';
@@ -385,7 +387,7 @@ childProcess.spawnSync = (program, args, options) => {
   return real(program, args, options);
 };
 require('node:module').syncBuiltinESMExports();`);
-const run = (args, cwd = project, fake = true) => spawnSync(process.execPath, [script, ...args], { cwd, encoding: 'utf8',
+const run = (args, cwd = project, fake = true, entry = script) => spawnSync(process.execPath, [entry, ...args], { cwd, encoding: 'utf8',
   env: { ...process.env, ...(fake && { NODE_OPTIONS: `--require "${join(root, 'fake.cjs').replaceAll('\\', '/')}"`, LISTS: lists }) } });
 const elsewhere = run([], root);
 check(elsewhere.status === 0 && elsewhere.stdout.includes('nothing more is removed') && existsSync(join(installed.trees, 'gone')), `from another folder it should do nothing: ${elsewhere.stdout}${elsewhere.stderr}`);
@@ -399,6 +401,115 @@ check(real.status === 0 && !branches(installed.origin).includes('done') && !bran
   `the installed script should delete through the wrapper, which says whom it acted as: ${real.stdout}${real.stderr}`);
 check(!refsOn(installed.origin).length && real.stdout.includes('no longer display'), `it should delete an expired screenshot ref through the wrapper: ${real.stdout}${real.stderr}`);
 check(!existsSync(join(installed.trees, 'gone')) && branches(installed.origin).includes('closed'), `and nothing more: ${real.stdout}`);
+
+// ---- The screenshot publisher -------------------------------------------------------------------------------------
+const pub = scene('publish');
+const put = (path, bytes) => { mkdirSync(dirname(path), { recursive: true }); writeFileSync(path, bytes); return path; };
+const magic = (hex) => Buffer.concat([Buffer.from(hex, 'hex'), Buffer.from('body')]);
+const PNG = magic('89504e470d0a1a0a');
+const GOOD = { 'shots/a.png': PNG, 'shots/b.JPG': magic('ffd8ffe0'), 'shots/c.jpeg': magic('ffd8ffe1'), 'shots/d.gif': Buffer.from('GIF89a-body'), 'shots/e.webp': Buffer.from('RIFF0000WEBPbody') };
+const BAD = { 'x.svg': Buffer.from('<svg/>'), 'text.png': Buffer.from('plain text'), 'named.gif': PNG, 'noext': PNG, 'a b.png': PNG, '.hidden.png': PNG, 'a(1).png': PNG,
+  'big.png': Buffer.concat([PNG, Buffer.alloc(5 * 1024 * 1024)]), 'other/A.png': PNG };
+for (const [name, bytes] of Object.entries({ ...GOOD, ...BAD, 'more/f.png': PNG, 'more/g.png': PNG, 'again/A.PNG': PNG })) put(join(pub.dir, name), bytes);
+const outside = put(join(root, 'outside-images', 'out.png'), PNG);
+symlinkSync(dirname(outside), join(pub.dir, 'linked-out'), WINDOWS ? 'junction' : 'dir');
+symlinkSync(join(pub.dir, 'shots'), join(pub.dir, 'linked-in'), WINDOWS ? 'junction' : 'dir');
+// A file link takes a privilege on Windows.
+let fileLink = true;
+try { symlinkSync(join(pub.dir, 'shots', 'a.png'), join(pub.dir, 'link.png')); } catch { fileLink = false; }
+git(pub.dir, 'add', 'shots/a.png');
+pub.lists.prs = { 7: { number: 7, state: 'OPEN' }, 8: { number: 8, state: 'MERGED' }, 9: { number: 10, state: 'OPEN' }, 11: { number: 11, state: 'CLOSED' } };
+const commitIn = (dir) => (words) => ({ status: 0, stdout: git(dir, 'commit-tree', ...words), stderr: '' });
+const post = (args, options = {}) => publish({ root: pub.dir, cwd: pub.dir, args, repo: 'owner/repo', gh: answers(pub.lists), commit: commitIn(pub.dir), push: pushFrom(pub.dir), ...options });
+const denial = (args, options) => { try { post(args, options); return null; } catch (error) { return error.message; } };
+const onRef = (ref = 'refs/screenshots/pr-7') => { try { return git(pub.origin, 'rev-parse', '--verify', '--quiet', ref); } catch { return null; } };
+const here = () => [git(pub.dir, 'status', '--porcelain'), git(pub.dir, 'for-each-ref'), git(pub.dir, 'rev-parse', 'HEAD'), git(pub.dir, 'symbolic-ref', 'HEAD'), git(pub.dir, 'ls-files', '--stage')].join('\n');
+const index = () => fs.readFileSync(join(pub.dir, '.git', 'index'));
+const before = here();
+const indexBefore = index();
+
+for (const [why, args, expected, options] of [
+  ...['0', '07', '7x', '-7', '7.0', '', 'refs/heads/main', '99999999999999999999'].map((n) => [`the number ${n}`, [n, 'shots/a.png'], 'usage:']),
+  ['no image', ['7'], 'usage:'],
+  ['a merged pull request', ['8', 'shots/a.png'], 'not an open pull request'], ['a closed one', ['11', 'shots/a.png'], 'not an open pull request'],
+  ['another number in the answer', ['9', 'shots/a.png'], 'not an open pull request'], ['an unknown one', ['12', 'shots/a.png'], 'Could not resolve'],
+  ['a fork', ['7', 'shots/a.png'], 'fork', { gh: answers({ ...pub.lists, repo: { isFork: true } }) }],
+  ['no GitHub origin', ['7', 'shots/a.png'], 'not GitHub', { repo: null, noRepo: 'not GitHub' }],
+  ['another push address', ['7', 'shots/a.png'], 'elsewhere', { noPush: 'pushes elsewhere' }],
+  ['SVG', ['7', 'x.svg'], 'not a PNG'], ['text named as an image', ['7', 'text.png'], 'not a PNG'], ['a wrong extension', ['7', 'named.gif'], 'extension .png'],
+  ['no extension', ['7', 'noext'], 'extension .png'], ['a space', ['7', 'a b.png'], 'a name may hold'], ['a leading dot', ['7', '.hidden.png'], 'a name may hold'],
+  ['a parenthesis', ['7', 'a(1).png'], 'a name may hold'], ['over 5 MiB', ['7', 'big.png'], 'over 5 MiB'], ['a folder', ['7', 'shots'], 'not a regular file'],
+  ['a missing file', ['7', 'absent.png'], 'ENOENT'], ['outside every worktree', ['7', outside], 'not inside a worktree'],
+  ['a linked folder leading out', ['7', 'linked-out/out.png'], 'is a link'], ['a linked folder staying in', ['7', 'linked-in/a.png'], 'is a link'],
+  ...(fileLink ? [['a linked file', ['7', 'link.png'], 'is a link']] : []),
+  ['one name twice', ['7', 'shots/a.png', 'other/A.png'], 'two images are named'],
+  ['one bad image among good ones', ['7', 'shots/a.png', 'text.png'], 'not a PNG'],
+]) {
+  const said = denial(args, options);
+  check(said?.includes(expected) && !onRef(), `${why} should be refused, with nothing pushed: ${said}`);
+}
+
+const first = post(['7', ...Object.keys(GOOD)]);
+const one = onRef();
+const url = (commit, name) => `![${name}](https://github.com/owner/repo/blob/${commit}/${name}?raw=true)`;
+const published = Object.keys(GOOD).map((n) => n.slice('shots/'.length));
+check(JSON.stringify(first) === JSON.stringify(published.map((n) => url(one, n))), `the Markdown of each image: ${first}`);
+check(git(pub.origin, 'ls-tree', '--name-only', one) === published.join('\n') && git(pub.origin, 'cat-file', 'blob', `${one}:a.png`) === PNG.toString().trim()
+  && git(pub.origin, 'rev-list', '--count', one) === '1', 'the first publication should hold the images alone');
+for (const [why, args] of [['the same name', ['7', 'shots/a.png']], ['a name differing in case', ['7', 'more/f.png', 'again/A.PNG']]]) {
+  const said = denial(args);
+  check(said?.includes('already has an image named') && onRef() === one, `${why} as one on the ref should be refused: ${said}`);
+}
+const second = post(['7', 'more/f.png']);
+const two = onRef();
+check(second[0] === url(two, 'f.png') && git(pub.origin, 'rev-parse', `${two}^`) === one && git(pub.origin, 'ls-tree', '--name-only', two) === [...published, 'f.png'].join('\n'),
+  `a second publication should add a commit on the first and keep its images: ${second}`);
+check(here() === before && index().equals(indexBefore), `the working tree, index, refs and HEAD should be unchanged: ${here()}`);
+
+// The ref moves, appears or goes between the reading and the push.
+const stray = pub.at.done;
+const moving = (ref, target) => (words) => { git(pub.origin, ...(target ? ['update-ref', ref, target] : ['update-ref', '-d', ref])); return pushFrom(pub.dir)(words); };
+git(pub.dir, 'push', '-q', 'origin', `${two}:refs/heads/keep`);
+for (const [why, number, target] of [['moved', 7, stray], ['appeared', 13, stray], ['gone', 7, null]]) {
+  const ref = `refs/screenshots/pr-${number}`;
+  pub.lists.prs[number] = { number, state: 'OPEN' };
+  if (why === 'gone') git(pub.origin, 'update-ref', ref, two);
+  const said = denial([String(number), 'more/g.png'], { push: moving(ref, target) });
+  check(said?.includes('origin refused the push') && said.includes('stale info') && onRef(ref) === target, `a ref that ${why} meanwhile should fail clearly and stay: ${said}`);
+}
+
+// A push whose result is unknown: it went through, but nothing says so.
+pub.lists.prs[14] = { number: 14, state: 'OPEN' };
+for (const [why, stdout] of [['a timeout', ''], ['no report from origin', '!\tx:refs/screenshots/pr-14\t[remote failure] (remote failed to report status)\n']]) {
+  git(pub.origin, 'update-ref', '-d', 'refs/screenshots/pr-14');
+  let thrown;
+  try { post(['14', 'shots/a.png'], { push: (words) => { pushFrom(pub.dir)(words); return { status: null, stdout, stderr: 'spawnSync node ETIMEDOUT' }; } }); } catch (error) { thrown = error; }
+  const sent = onRef('refs/screenshots/pr-14');
+  check(thrown?.unknown && sent && thrown.message.includes('is unknown') && !thrown.message.includes('refused') && thrown.message.includes(`shows ${sent}`) && thrown.message.includes(url(sent, 'a.png')),
+    `after ${why} the result should be said unknown, and how to tell: ${thrown?.message}`);
+}
+
+// A project in a folder of its repository keeps the ref's images, and sees their names.
+pub.lists.prs[15] = { number: 15, state: 'OPEN' };
+const inSub = { root: join(pub.dir, 'more') };
+post(['15', 'shots/a.png'], inSub);
+post(['15', 'more/f.png'], inSub);
+const again = denial(['15', 'shots/a.png'], inSub);
+check(again?.includes('already has an image named') && git(pub.origin, 'ls-tree', '--name-only', 'refs/screenshots/pr-15') === 'a.png\nf.png',
+  `a project in a subfolder should keep the earlier images and refuse their names: ${again}`);
+
+// The installed script, run like the clean-up's above: origin reads as GitHub's, and it commits and pushes through the wrapper.
+installed.lists.prs[5] = { number: 5, state: 'OPEN' };
+writeFileSync(lists, JSON.stringify(installed.lists));
+put(join(project, 'shots', 'a.png'), PNG);
+Object.assign(process.env, { GIT_AUTHOR_NAME: 'check', GIT_AUTHOR_EMAIL: 'check@example.com', GIT_COMMITTER_NAME: 'check', GIT_COMMITTER_EMAIL: 'check@example.com' });
+const publisher = join(project, '.claude', 'agent-screenshots.mjs');
+const posted = run(['5', 'shots/a.png'], project, true, publisher);
+const done5 = (() => { try { return sha(installed.origin, 'refs/screenshots/pr-5'); } catch { return null; } })();
+check(posted.status === 0 && posted.stdout === `${url(done5, 'a.png')}\n` && posted.stderr.includes("user's own account"),
+  `the installed script should publish through the wrapper and print the Markdown alone: ${posted.stdout}${posted.stderr}`);
+const away = run(['5', join(project, 'shots', 'a.png')], root, true, publisher);
+check(away.status === 1 && away.stderr.includes('Nothing was published') && sha(installed.origin, 'refs/screenshots/pr-5') === done5, `from another folder it should publish nothing: ${away.stderr}`);
 
 rmSync(root, { recursive: true, force: true, maxRetries: 5 });
 rmSync(project, { recursive: true, force: true, maxRetries: 5 });

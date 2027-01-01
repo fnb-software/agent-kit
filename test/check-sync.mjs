@@ -217,7 +217,7 @@ const ROLES = ['lead', 'implementer', 'code-reviewer', 'consistency-reviewer'];
 const managedFiles = ['.claude/rules/agent-kit.md', ...ROLES.map((r) => `.claude/agents/${r}.md`)];
 const ENTRY_PATHS = [
   '.claude/hooks/guard-git.mjs', '.claude/hooks/guard-browser.mjs', '.claude/hooks/guard-project.mjs',
-  '.claude/agent-gh.mjs', '.claude/agent-cleanup.mjs',
+  '.claude/agent-gh.mjs', '.claude/agent-cleanup.mjs', '.claude/agent-screenshots.mjs',
 ];
 const projectFile = '.claude/rules/agent-kit-project.md';
 const worktreeRule = 'Binding project instructions and prohibitions override `.worktreeinclude`: protected files must not be listed, and listing a file does not authorize copying it. The copy command does not check project instructions or prohibitions; review the list before copying.';
@@ -440,6 +440,8 @@ check(readFileSync(join(KIT, 'README.md'), 'utf8').includes('"requiredMinimumVer
 for (const guard of ['guard-git.mjs', 'guard-project.mjs']) check((await hook(fresh, guard, 'claude --version')).status === 0, `${guard} should let the lead read the version`);
 // Both leads run the clean-up at start, through the entry file sync writes.
 check(leadText.includes('run `node .claude/agent-cleanup.mjs`') && leadText.includes('("Leftovers")') && read(fresh, '.claude/agent-cleanup.mjs').includes("import './agent-kit/core/agent-cleanup.mjs';"), 'the lead should run the clean-up that sync writes');
+check(leadText.includes('run `node .claude/agent-screenshots.mjs <pull request number> <image>...`') && read(fresh, '.claude/agent-screenshots.mjs').includes("import './agent-kit/core/agent-screenshots.mjs';")
+  && workflow.includes('Nobody pushes to `refs/screenshots/` in any other way'), 'the lead should have the screenshot publisher that sync writes, and the rule on those refs');
 // The lead names its repository in what it reads and watches, and leaves alone what another project filed.
 check(!leadText.includes('repos/{owner}/{repo}'), "the lead's gh api paths should name the repository, not the folder's");
 for (const command of ['gh issue list -R <repo> --limit 1000', 'gh pr list -R <repo> --json']) check(leadText.includes(command), `the lead should run "${command}"`);
@@ -560,13 +562,13 @@ for (const [variant, bom, crlf] of [
   ['crlf', false, true],
   ['bom-crlf', true, true],
 ]) {
-  const dir = folder(`v018-${variant}`, Object.fromEntries(ENTRY_PATHS.map((path) => {
+  const dir = folder(`v018-${variant}`, Object.fromEntries(Object.keys(V018_ENTRIES).map((path) => {
     const historical = V018_ENTRIES[path];
     const text = `${bom ? '\uFEFF' : ''}${crlf ? historical.replaceAll('\n', '\r\n') : historical}`;
     return [path, text];
   })));
   const done = run('sync', dir);
-  check(done.status === 0 && ENTRY_PATHS.every((path) => read(dir, path) === read(fresh, path))
+  check(done.status === 0 && Object.keys(V018_ENTRIES).every((path) => read(dir, path) === read(fresh, path))
     && !done.stdout.includes('Overwrote') && !done.stderr.includes('Overwrote'),
   `historical v0.18 entries (${variant}) should update without --overwrite: ${done.stdout}${done.stderr}`);
 }
