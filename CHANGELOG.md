@@ -4,6 +4,11 @@ For a project deciding whether to update: what changes for it and what it has to
 
 To take any update: install `#main` by default, or `#v<version>` for a tagged update when that tag exists; then run `npx --no agent-kit sync`, review the diff and commit what it wrote. A `lead` session started before keeps the old instructions.
 
+## 0.31.0
+
+- **#130 part B2:** both leads run the persistent watch (`core/watch-cli.mjs`) instead of a shell loop or `core/watch.mjs`, which is removed: an item is pending until the lead acknowledges it, so a restart no longer skips one. `adapters/vibe/watch.mjs <repo> <since> <seen>` still works, as the persistent watch.
+- **Update:** install `#main` by default, or `#v0.31.0` once tagged; run `npx --no agent-kit sync`, review the diff and commit what it wrote, and start a fresh `lead` session. A Claude Code `lead` already running keeps the old loop.
+
 ## 0.29.0
 
 - **#130 part B1:** `sync` also installs `core/watch-poll.mjs`. The standalone `watch-cli.mjs` now polls GitHub: its `<repo> <since> <seen>` and `--resume` forms wait until the user writes or opens an issue (comments and issues independently, every page of open issues) instead of returning at once; pending items are replayed immediately. The lead's watch is unchanged until B2.

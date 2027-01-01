@@ -1,15 +1,13 @@
-**For as long as the session runs**, keep one watch running, in the background. It covers the conversation comments of every issue and pull request and the issues the user opens, costs no tokens while it waits, and ends when the user writes. Nothing watches between sessions.
+**For as long as the session runs**, keep one watch running, in the background. It covers the conversation comments of every issue and pull request and the issues the user opens, and ends when there is something of the user's to read. Nothing watches between sessions.
 
-```bash
-REPO=<repo>
-SINCE=<time of the newest comment you have read>
-SEEN=<highest number of the open issues you have read, 0 if none>
-until ME=$(gh api user --jq .login); do sleep 60; done
-MINE="def mine: .user.login == \"$ME\" and ((.body // \"\") | startswith(\"<!-- agent -->\") | not);"
-until comments=$(gh api --paginate "repos/$REPO/issues/comments?since=$SINCE&per_page=100" --jq "$MINE .[] | select(mine and .created_at > \"$SINCE\") | \"\(.created_at) \(.html_url)\n\(.body)\"") &&
-  issues=$(gh api "repos/$REPO/issues?per_page=100" --jq "$MINE .[] | select(mine and .pull_request == null and .number > $SEEN) | \"new issue #\(.number): \(.title)\"") &&
-  [ -n "$comments$issues" ]; do sleep 60; done
-printf '%s\n' "$comments" "$issues"
+Start it with this command, the values in place of the three in angle brackets: the repository, the time of the newest comment you have read (`1970-01-01T00:00:00Z` if there is none) and the highest number of the open issues you have read (`0` if none):
+
+```
+node .claude/agent-kit/core/watch-cli.mjs --shell posix <repo> <since> <seen>
 ```
 
-Act on what it prints, then start it again with `SINCE` the last comment time printed and `SEEN` the highest issue number printed, each unchanged if none was; if it ends without printing anything, start it again with the same ones.
+It serves every start, in a new or resumed session too: a watch that already has a state goes on from it and ignores the three values. {{watchRun}}
+
+When it ends, it has printed the items, a `Resume:` command and an `Acknowledge` command for each item. Run an item's `Acknowledge` command once it is handled, or its request is recorded on GitHub, never merely because you read it. While any item is unacknowledged, it looks for nothing newer: acknowledge every printed item and start it again at once, with the `Resume:` command. An item may come twice (after a restart, or the comment at exactly `<since>` on a first start), so check whether it is handled already. Never advance or edit the watch's state by hand. If it ended without printing anything, start it again.
+
+If it ends with a `watch-state:` error, read it: start it again if the cause is gone, otherwise tell the user. A lock is never stolen. One still held after the command's own retries is stale only if no process has the pid it names (`node -e "process.kill(<pid>, 0)"` then fails with `ESRCH`): the user decides on removing it.

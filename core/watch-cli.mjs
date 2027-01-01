@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// The standalone watch command (#130), not yet the lead's: the legacy arguments (which only initialize an absent state)
+// The watch the lead runs in the background (#130): the start arguments (which only initialize an absent state)
 // and --resume wait until there is something to deliver; --ack acknowledges one item and does not call GitHub.
 import { setTimeout } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';

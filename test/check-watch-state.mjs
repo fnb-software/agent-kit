@@ -12,7 +12,7 @@ const CLI = join(KIT, 'core/watch-cli.mjs');
 const MODULE = join(KIT, 'core/watch-state.mjs');
 const SINCE = '1970-01-01T00:00:00Z';
 const INVALID_TIMES = ['2026-02-29T00:00:00Z', '2026-02-30T00:00:00Z', '2026-01-01T24:00:00Z', '2026-01-01T23:60:00Z'];
-const INVALID_LEGACY = [['bad', SINCE, '0'], ['o/r', 'bad', '0'], ['o/r', SINCE, 'x'], ...INVALID_TIMES.map((at) => ['o/r', at, '0'])];
+const INVALID_LEGACY = [['bad', SINCE, '0'], ['o/r?x', SINCE, '0'], ['o/r', 'x" or true', '0'], ['o/r', SINCE, '1)'], ['o/r', 'bad', '0'], ['o/r', SINCE, 'x'], ...INVALID_TIMES.map((at) => ['o/r', at, '0'])];
 const root = mkdtempSync(join(tmpdir(), 'agent-kit-watch-state-'));
 const url = (name) => `https://github.com/o/r/issues/1#issuecomment-${name}`;
 const environment = { ...process.env };
@@ -283,7 +283,9 @@ try {
   // An earlier user comment survives a newer agent comment; others' comments, marked issues and pull requests are left.
   github.comments = [comment('A', 1), comment('C', 2, '<!-- agent -->\nreply'), comment('x', 3, 'answer', 'other')];
   github.issues = [opened(5, { body: '<!-- agent -->' }), opened(6, { pull_request: {} })];
-  assert.deepEqual(await wait(), [text('A', 1)]);
+  // A `gh` that fails on the first call is tried again.
+  let offline = 1;
+  assert.deepEqual(await wait({ gh: async (args) => { if (offline-- > 0) throw new Error('offline'); return answer(args); } }), [text('A', 1)]);
   // Unacknowledged items are delivered again, even without GitHub, and acknowledged ones are not.
   let unwanted = 0;
   assert.deepEqual(await wait({ gh: async () => { unwanted++; return ''; } }), [text('A', 1)]);
@@ -292,7 +294,7 @@ try {
   assert.equal(stateOf(polled).cursors.comment, at(1));
   assert.equal(await wait({ during: noLock }), null);
   // The same time as the cursor: the new comment is delivered, the known one is dropped.
-  github.comments = [comment('A', 1), comment('equal', 1)];
+  github.comments = [comment('older', 0), comment('A', 1), comment('equal', 1)];
   assert.deepEqual(await wait(), [text('equal', 1)]);
   acknowledge(url('equal'));
 

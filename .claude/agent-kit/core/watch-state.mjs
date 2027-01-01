@@ -1,4 +1,4 @@
-// Part A of #130: a standalone, local watch outbox (watch-poll.mjs fills it). It does not change the lead's watch.
+// The local watch outbox (#130) of the lead's watch command (watch-cli.mjs); watch-poll.mjs fills it.
 // State and its lock live below the checkout's own Git directory; a linked worktree therefore has its own state.
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
