@@ -1,5 +1,5 @@
 // Checks the lead's clean-up (core/cleanup.mjs) on throwaway repositories with a local "origin": what it removes and what
-// it leaves, the dry run, and unread lists. A made-up `gh` answers for GitHub; the pushes are real. Then the installed
+// it leaves, the screenshot refs that have expired, the dry run, and unread lists. A made-up `gh` answers for GitHub; the pushes are real. Then the installed
 // .claude/agent-cleanup.mjs, run as a process with the same stand-in, deletes through the GitHub App wrapper.
 import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -7,7 +7,7 @@ import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, rmSync, symli
 import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { cleanup, LIMIT } from '../core/cleanup.mjs';
+import { cleanup, keptUntil, LIMIT } from '../core/cleanup.mjs';
 import { fixture } from './fixture.mjs';
 
 const WINDOWS = process.platform === 'win32';
@@ -78,6 +78,7 @@ function scene(name, { project, full = false } = {}) {
 function answer(lists, args) {
   if (args[0] === 'repo') return JSON.stringify(lists.repo);
   if (args[0] === 'api') return args[1].includes('protected=true') ? (lists.guarded ?? []).join('\n') : JSON.stringify(lists.rules?.[decodeURIComponent(args[1].split('/').pop())] ?? []);
+  if (args[0] === 'pr' && args[1] === 'view') { if (!lists.prs?.[args[2]]) throw new Error('Could not resolve to a PullRequest'); return JSON.stringify(lists.prs[args[2]]); }
   if (args.includes('--base')) return JSON.stringify((lists.bases ?? []).includes(args[args.indexOf('--base') + 1]) ? [{ number: 1 }] : []);
   return JSON.stringify(lists[args[args.indexOf('--state') + 1]]);
 }
@@ -299,11 +300,79 @@ const hooked = scene('hooked');
 const whole = clean(hooked, { push: () => ({ stdout: '', stderr: 'To https://github.com/owner/repo.git\nerror: failed to push some refs\n' }) });
 check(whole.includes('origin refused: error: failed to push some refs'), `a failed push should give its reason: ${whole}`);
 
+// ---- Screenshot refs ----------------------------------------------------------------------------------------------
+for (const [closed, until] of [
+  ['2026-01-15T10:00:00Z', '2026-04-15T10:00:00.000Z'],
+  ['2025-11-30T10:00:00Z', '2026-02-28T10:00:00.000Z'],
+  ['2027-11-30T23:59:59Z', '2028-02-29T23:59:59.000Z'],
+  ['2026-01-31T00:00:00Z', '2026-04-30T00:00:00.000Z'],
+  ['2026-10-31T00:00:00Z', '2027-01-31T00:00:00.000Z'],
+  ['2026-02-28T00:00:00Z', '2026-05-28T00:00:00.000Z'],
+]) check(keptUntil(closed).toISOString() === until, `closed ${closed}, a ref should be kept until ${until}: ${keptUntil(closed).toISOString()}`);
+
+// The scene of the failed push: nothing went from it.
+const shots = hooked;
+const tip = shots.at.done;
+const shot = (name) => git(shots.dir, 'push', '-q', 'origin', `${tip}:refs/screenshots/${name}`);
+const refsOn = (dir) => git(dir, 'for-each-ref', '--format=%(refname)', 'refs/screenshots').split('\n').filter(Boolean).map((r) => r.slice('refs/screenshots/'.length)).sort();
+const view = (number, state, closedAt) => ({ number, state, closedAt });
+const now = new Date('2026-05-15T10:00:00Z');
+shots.lists.prs = {
+  1: view(1, 'MERGED', '2026-01-01T00:00:00Z'), // long past
+  2: view(2, 'CLOSED', '2026-02-15T10:00:00Z'), // exactly at the threshold
+  3: view(3, 'MERGED', '2026-02-15T10:00:01Z'), // a second short of it
+  4: view(4, 'OPEN', '2026-01-01T00:00:00Z'), // reopened
+  6: view(6, 'MERGED', null),
+  7: view(70, 'MERGED', '2026-01-01T00:00:00Z'),
+  8: view(8, 'MERGED', '1'),
+};
+const names = ['pr-1', 'pr-2', 'pr-3', 'pr-4', 'pr-5', 'pr-6', 'pr-7', 'pr-8', 'pr-01', 'notes', 'pr-9/x'];
+// With them, a branch whose name only ends like a screenshot ref.
+git(shots.dir, 'push', '-q', 'origin', ...names.map((n) => `${tip}:refs/screenshots/${n}`), `${tip}:refs/heads/refs/screenshots/odd`);
+const all = [...names].sort();
+const gone = ['pr-1', 'pr-2'];
+// The branches cannot be read, which also spares the checks below their processes: the screenshot refs are handled all the same.
+const unlisted = (lists = shots.lists) => (args) => { if (args.includes('--state')) throw new Error('boom'); return answers(lists)(args); };
+const drySaid = clean(shots, { now, gh: unlisted(), dryRun: true, push: () => { throw new Error('a dry run pushed'); } });
+check(same(shots.origin, ['closed', 'done', 'main', 'refs/screenshots/odd']) && JSON.stringify(refsOn(shots.origin)) === JSON.stringify(all), `a dry run should delete no screenshot ref: ${drySaid}`);
+for (const name of gone) check(removedLine(drySaid, `screenshot ref refs/screenshots/${name} on origin`, 'would remove'), `a dry run should list ${name}: ${drySaid}`);
+for (const [why, options, expected] of [
+  ['another push address', { noPush: 'origin does not push to the repository it fetches from' }, 'does not push'],
+  ['a fork', { gh: unlisted({ ...shots.lists, repo: { defaultBranchRef: { name: 'main' }, isFork: true } }) }, 'origin is a fork'],
+  ['no GitHub origin', { repo: null, noRepo: 'no GitHub origin' }, 'no GitHub origin'],
+  ['the repository unread', { gh: () => { throw new Error('no network'); } }, 'no network'],
+]) {
+  const got = clean(shots, { now, gh: unlisted(), ...options });
+  check(JSON.stringify(refsOn(shots.origin)) === JSON.stringify(all) && got.includes(expected), `${why}: no screenshot ref should go: ${got}`);
+}
+const shotSaid = clean(shots, { now, gh: unlisted() });
+check(JSON.stringify(refsOn(shots.origin)) === JSON.stringify(all.filter((n) => !gone.includes(n))), `only an expired ref should go: ${refsOn(shots.origin)}\n${shotSaid}`);
+check(shotSaid.includes(`removed: screenshot ref refs/screenshots/pr-1 on origin (${tip.slice(0, 12)}): pull request #1 was merged on 2026-01-01: images embedded from it in that pull request's comments no longer display`), `it should say what no longer displays: ${shotSaid}`);
+for (const [name, why] of [['pr-3', 'kept until 2026-05-15T10:00:01'], ['pr-4', 'is open'], ['pr-5', 'could not be read (Could not resolve'], ['pr-6', 'could not be read'],
+  ['pr-7', 'could not be read'], ['pr-8', 'could not be read'], ['pr-01', 'its name is not'], ['notes', 'its name is not'], ['pr-9/x', 'its name is not']]) {
+  check(shotSaid.split('\n').some((l) => l.startsWith(`left: screenshot ref refs/screenshots/${name} on origin`) && l.includes(why)), `${name} should be left, as ${why}: ${shotSaid}`);
+}
+// A ref that moved since it was checked stays, and a failed push of refs does not stop the branches.
+shot('pr-1');
+const movedSaid = clean(shots, { now, gh: unlisted(), push: (args) => { if (args.join(' ').includes('refs/screenshots/')) git(shots.origin, 'update-ref', 'refs/screenshots/pr-1', shots.at.closed); return pushFrom(shots.dir)(args); } });
+check(refsOn(shots.origin).includes('pr-1') && /left: screenshot ref refs\/screenshots\/pr-1 on origin .*origin refused: .*stale info/.test(movedSaid), `a moved ref should stay, with the reason: ${movedSaid}`);
+git(shots.dir, 'push', '-q', 'origin', 'closed:refs/heads/also');
+shots.lists.merged.push({ number: 9, headRefName: 'also', headRefOid: shots.at.closed, isCrossRepository: false });
+const threw = clean(shots, { now, push: (args) => { if (args.join(' ').includes('refs/screenshots/pr-1:')) throw new Error('boom'); return pushFrom(shots.dir)(args); } });
+check(refsOn(shots.origin).includes('pr-1') && threw.includes('origin refused: boom') && !branches(shots.origin).includes('also'), `a failed push of refs should not stop the branches: ${threw}`);
+check(!shotSaid.includes('screenshots/odd on origin') && !drySaid.includes('screenshot ref refs/heads'), `a branch is no screenshot ref: ${shotSaid}`);
+// Without such a ref, GitHub is asked nothing for them.
+const asked = [];
+clean(long, { gh: (args) => { asked.push(args.join(' ')); return answers(long.lists)(args); } });
+check(asked.filter((a) => a.startsWith('repo view')).length === 1 && !asked.some((a) => a.startsWith('pr view')), `with no screenshot ref GitHub should not be asked about any: ${asked}`);
+
 // ---- The installed script -----------------------------------------------------------------------------------------
 const project = fixture();
 writeFileSync(join(project, '.claude', 'agent-kit.json'), '{ "githubApp": null, "leadOnlyScripts": [] }\n');
 const installed = scene('installed', { project });
 const script = join(project, '.claude', 'agent-cleanup.mjs');
+git(project, 'push', '-q', 'origin', `${installed.at.done}:refs/screenshots/pr-1`);
+installed.lists.prs = { 1: { number: 1, state: 'MERGED', closedAt: '2020-01-01T00:00:00Z' } };
 const lists = join(root, 'lists.json');
 writeFileSync(lists, JSON.stringify(installed.lists));
 // In node only: `gh` is answered from the file, and origin's address reads as a GitHub one, while git itself pushes to the local one.
@@ -328,6 +397,7 @@ check(local.status === 0 && local.stdout.includes('origin is not a GitHub reposi
 const real = run([]);
 check(real.status === 0 && !branches(installed.origin).includes('done') && !branches(project).includes('done') && real.stdout.includes("user's own account"),
   `the installed script should delete through the wrapper, which says whom it acted as: ${real.stdout}${real.stderr}`);
+check(!refsOn(installed.origin).length && real.stdout.includes('no longer display'), `it should delete an expired screenshot ref through the wrapper: ${real.stdout}${real.stderr}`);
 check(!existsSync(join(installed.trees, 'gone')) && branches(installed.origin).includes('closed'), `and nothing more: ${real.stdout}`);
 
 rmSync(root, { recursive: true, force: true, maxRetries: 5 });
