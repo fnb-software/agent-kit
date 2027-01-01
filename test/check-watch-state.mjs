@@ -1,10 +1,11 @@
-// Focused part-A checks: injected discoveries, durable cursors, commands, locks and fail-closed files.
+// Focused watch checks: injected discoveries, durable cursors, commands, locks, fail-closed files and polling.
 import assert from 'node:assert/strict';
-import { spawn, spawnSync } from 'node:child_process';
+import { execFile, spawn, spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { ghRunner, waitForItems } from '../core/watch-poll.mjs';
 import { openWatchState, resolveGitDir, statePaths, validateLegacy } from '../core/watch-state.mjs';
 const KIT = fileURLToPath(new URL('..', import.meta.url));
 const CLI = join(KIT, 'core/watch-cli.mjs');
@@ -60,8 +61,8 @@ const bad = (done) => assert.notEqual(done.status, 0);
 try {
   // Legacy validation, first-run initialization and no reset or repository switch.
   const project = repo("project with spaces % $ & ^ # ; ' !IMPORTANT!");
-  let done = run(project, ['o/r', SINCE, '0']);
-  ok(done);
+  open(project, { initialize: { repository: 'o/r', since: SINCE, seen: '0' } }).close();
+  let done;
   const original = read(project);
   assert.deepEqual(stateOf(project).cursors, { comment: SINCE, issue: '0' });
   assert.deepEqual(stateOf(project).pending, []);
@@ -69,8 +70,8 @@ try {
   for (const args of INVALID_LEGACY) {
     done = run(project, args); bad(done); assert.match(done.stderr, /usage/); assert.equal(read(project), original);
   }
-  done = run(project, ['o/r', '2020-01-01T00:00:00Z', '99']); ok(done);
-  assert.equal(read(project), original); assert.match(done.stdout, /Resume:/);
+  open(project, { initialize: { repository: 'o/r', since: '2020-01-01T00:00:00Z', seen: '99' } }).close();
+  assert.equal(read(project), original);
   done = run(project, ['other/r', SINCE, '0']); bad(done); assert.equal(read(project), original);
   // Injected discoveries deduplicate by exact URL and replay in discovery order.
   const a = 'https://github.com/o/r/issues/1?next=%24&cost=$&x=1!IMPORTANT!#issuecomment-a', b = url('b'), issue = 'https://github.com/o/r/issues/8';
@@ -195,7 +196,7 @@ try {
   assert.throws(() => atomic.enqueue('comment', url('atomic'), '2026-01-01T00:00:03Z', 'atomic'), /Cannot write/);
   assert.equal(readFileSync(atomic.statePath, 'utf8'), atomicBefore);
   assert.equal(readdirSync(dirname(atomic.statePath)).some((file) => file.endsWith('.tmp')), false); atomic.close();
-  const broken = repo('broken'); ok(run(broken, ['o/r', SINCE, '0']));
+  const broken = repo('broken'); open(broken, { initialize: { repository: 'o/r', since: SINCE, seen: '0' } }).close();
   const brokenPath = paths(broken).statePath;
   const validBroken = JSON.parse(readFileSync(brokenPath, 'utf8'));
   for (const content of ['{bad', '{"version":1}']) {
@@ -218,7 +219,7 @@ try {
   const owner = JSON.parse(readFileSync(held.lockPath, 'utf8')).pid;
   done = run(locked, ['--resume']); bad(done);
   assert.match(done.stderr, new RegExp(held.lockPath.replaceAll('\\', '\\\\'))); assert.match(done.stderr, new RegExp(String(owner)));
-  held.close(); ok(run(locked, ['--resume']));
+  held.close(); open(locked).close();
   const stale = JSON.stringify({ pid: 99999999, token: 'stale' }); writeFileSync(held.lockPath, stale);
   assert.throws(() => open(locked)); done = run(locked, ['--resume']); bad(done); assert.equal(readFileSync(held.lockPath, 'utf8'), stale);
   writeFileSync(held.lockPath, 'not json'); assert.throws(() => open(locked), /unreadable lock/);
@@ -243,7 +244,143 @@ try {
   const linkedState = openWatchState(linked, { initialize: { repository: 'o/r', since: SINCE, seen: '0' } });
   assert.deepEqual(linkedState.replay(), []); linkedState.close();
   assert.equal(JSON.parse(readFileSync(paths(main).statePath, 'utf8')).pending.length, 1);
-  assert.equal(existsSync(marker), false, 'the CLI must not invoke gh or write GitHub');
+  assert.equal(existsSync(marker), false, 'acknowledging and replaying pending items must not invoke gh');
+  // Part B1: polling into the outbox, with an injected gh and pause. Nothing here reaches GitHub.
+  const polled = repo('polled');
+  const at = (second) => `2026-02-01T00:00:0${second}Z`;
+  const comment = (name, second, body = 'answer', login = 'me') => ({ html_url: url(name), created_at: at(second), body, user: { login } });
+  const opened = (number, extra) => ({ html_url: `https://github.com/o/r/issues/${number}`, number, title: `T${number}`, body: null, user: { login: 'me' }, ...extra });
+  const github = { comments: [], issues: [] };
+  const noLock = () => assert.equal(existsSync(paths(polled).lockPath), false, 'no lock while the watch waits or calls gh');
+  const answer = async (args) => {
+    noLock();
+    if (args[1] === 'user') return 'me\n';
+    assert.equal(args[1], '--paginate');
+    const list = github[args[2].includes('/issues/comments?') ? 'comments' : 'issues'];
+    // `gh` fails as a whole when a later page does.
+    if (!list) throw new Error('HTTP 502 on page 3');
+    return list.map((item) => `${JSON.stringify(item)}\n`).join('');
+  };
+  const stopped = new Error('still waiting');
+  // Waits at most `turns` pauses; returns the delivered payloads, or null when there is still nothing.
+  const wait = async ({ turns = 2, during = () => {}, gh = answer } = {}) => {
+    let session;
+    try {
+      session = await waitForItems({ root: polled, gitDir: gitDir(polled), gh, initialize: { repository: 'o/r', since: at(0), seen: '0' },
+        pause: async () => { during(); if (!turns--) throw stopped; } });
+    } catch (error) {
+      if (error === stopped) return null;
+      throw error;
+    }
+    const delivered = session.replay().map((entry) => entry.payload);
+    session.close();
+    return delivered;
+  };
+  const acknowledge = (...urls) => { const s = open(polled); for (const each of urls) s.acknowledge(each); s.close(); };
+  const pendingUrls = () => stateOf(polled).pending.map((entry) => entry.url);
+  const text = (name, second) => `${at(second)} ${url(name)}\nanswer`;
+
+  // An earlier user comment survives a newer agent comment; others' comments, marked issues and pull requests are left.
+  github.comments = [comment('A', 1), comment('C', 2, '<!-- agent -->\nreply'), comment('x', 3, 'answer', 'other')];
+  github.issues = [opened(5, { body: '<!-- agent -->' }), opened(6, { pull_request: {} })];
+  assert.deepEqual(await wait(), [text('A', 1)]);
+  // Unacknowledged items are delivered again, even without GitHub, and acknowledged ones are not.
+  let unwanted = 0;
+  assert.deepEqual(await wait({ gh: async () => { unwanted++; return ''; } }), [text('A', 1)]);
+  assert.equal(unwanted, 0, 'pending items need no gh');
+  acknowledge(url('A'));
+  assert.equal(stateOf(polled).cursors.comment, at(1));
+  assert.equal(await wait({ during: noLock }), null);
+  // The same time as the cursor: the new comment is delivered, the known one is dropped.
+  github.comments = [comment('A', 1), comment('equal', 1)];
+  assert.deepEqual(await wait(), [text('equal', 1)]);
+  acknowledge(url('equal'));
+
+  // Comments down for long: issues are delivered, the comment cursor stays, and nothing is lost on recovery.
+  github.comments = null;
+  github.issues = [opened(8)];
+  assert.deepEqual(await wait(), ['new issue #8: T8']);
+  acknowledge(opened(8).html_url);
+  assert.equal(await wait({ turns: 5 }), null);
+  assert.deepEqual(stateOf(polled).cursors, { comment: at(1), issue: '8' });
+  github.comments = [comment('late', 4), comment('early', 3)];
+  assert.deepEqual(await wait(), [text('early', 3), text('late', 4)]);
+  acknowledge(url('early'), url('late'));
+  // Issues down (a later page fails): comments are delivered and the issue cursor stays.
+  github.issues = null;
+  github.comments = [comment('during', 5)];
+  assert.deepEqual(await wait(), [text('during', 5)]);
+  acknowledge(url('during'));
+  assert.equal(await wait({ turns: 5 }), null);
+  assert.equal(stateOf(polled).cursors.issue, '8');
+  // Recovery, over several pages listed newest first: all are stored oldest first, and an unacknowledged one holds the cursor.
+  github.issues = Array.from({ length: 250 }, (_, index) => opened(258 - index));
+  assert.equal((await wait()).length, 250);
+  assert.deepEqual(pendingUrls().slice(0, 2), [opened(9).html_url, opened(10).html_url]);
+  acknowledge(opened(258).html_url);
+  assert.equal(stateOf(polled).cursors.issue, '8');
+  acknowledge(...pendingUrls());
+  assert.equal(stateOf(polled).cursors.issue, '258');
+
+  // Acknowledging works while the watch waits, from another process.
+  let acknowledged = null;
+  assert.equal(await wait({ during: () => { acknowledged ??= run(polled, ['--ack', url('during')]); } }), null);
+  ok(acknowledged);
+  // One category hanging does not hold up the other, and its `gh` is stopped, in both orderings.
+  for (const [hanging, found, expected] of [['issues', { comments: [comment('prompt', 6)] }, text('prompt', 6)],
+    ['comments', { issues: [opened(300)] }, 'new issue #300: T300']]) {
+    Object.assign(github, { comments: [], issues: [] }, found);
+    let signal;
+    const gh = (args, given) => (args[1] !== 'user' && args[2].includes('/issues/comments?') === (hanging === 'comments')
+      ? new Promise((_, failed) => { signal = given; given.addEventListener('abort', () => failed(new Error('stopped'))); }) : answer(args));
+    assert.deepEqual(await wait({ gh }), [expected]);
+    assert.equal(signal.aborted, true);
+    acknowledge(...pendingUrls());
+  }
+  github.issues = [];
+  // A `gh` that fails without a word is reported; a stopped one is not, and its process ends.
+  const reports = [];
+  const report = (said) => reports.push(said);
+  await assert.rejects(ghRunner((program, args, options, done) => done(new Error('spawn gh ENOENT'), '', ''), report)([]));
+  await assert.rejects(ghRunner((program, args, options, done) => done(Object.assign(new Error(), { killed: true }), '', ''), report)([]));
+  assert.match(reports.join(''), /spawn gh ENOENT[^]*timed out/);
+  const stop = new AbortController();
+  let child;
+  const hung = ghRunner((program, args, options, done) => { child = execFile(process.execPath, ['-e', 'setTimeout(() => {}, 60000)'], options, done); },
+    () => assert.fail('a stopped gh is not reported'))([], stop.signal);
+  const ended = new Promise((done) => child.on('exit', done));
+  stop.abort();
+  await assert.rejects(hung);
+  await ended;
+  // A lock that is briefly busy is tried again; one that stays busy is reported.
+  github.comments = [comment('after', 6)];
+  let holder = open(polled);
+  assert.deepEqual(await wait({ during: () => holder.close() }), [text('after', 6)]);
+  holder = open(polled);
+  await assert.rejects(wait({ turns: 9 }), /already held/);
+  // --ack tries a busy lock again as the watch does: two half-second pauses before it gives up.
+  const started = Date.now();
+  done = run(polled, ['--ack', url('after')]); bad(done); assert.match(done.stderr, /already held/);
+  assert.ok(Date.now() - started >= 900);
+  holder.close();
+  // The command itself, with a `gh` on PATH (Windows would pass over a script for the real gh.exe): the comments are
+  // delivered and it exits, without the issues, whose `gh` hangs after some output.
+  if (process.platform !== 'win32') {
+    const command = repo('command');
+    const bin = join(root, 'polling bin');
+    mkdirSync(bin);
+    writeFileSync(join(bin, 'gh'), `#!/bin/sh
+case "$*" in
+  *"api user"*) echo me ;;
+  *issues/comments*) echo '${JSON.stringify(comment('cli', 1))}' ;;
+  *) echo '${JSON.stringify(opened(3))}'; exec sleep 60 ;;
+esac
+`, { mode: 0o755 });
+    done = spawnSync(process.execPath, [CLI, 'o/r', SINCE, '0'], { cwd: command, encoding: 'utf8', timeout: 30_000,
+      env: { ...environment, PATH: `${bin}${delimiter}${environment.PATH}` } });
+    ok(done);
+    assert.ok(done.stdout.includes(text('cli', 1)) && done.stdout.includes('Resume: ') && !done.stdout.includes('new issue'));
+  }
   console.log('Watch state: focused checks passed.');
 } finally {
   rmSync(root, { recursive: true, force: true });
