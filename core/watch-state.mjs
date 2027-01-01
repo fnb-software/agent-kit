@@ -286,7 +286,7 @@ export function openWatchState(root = process.cwd(), options = {}) {
       throw new Error(`Watch state repository mismatch: ${paths.statePath} belongs to ${state.repository}, not ${init.repository ?? init.repo}`);
     }
     if (!state) {
-      if (!init) throw new Error(`Watch state is absent at ${paths.statePath}; initialize it with the legacy repository, since and seen arguments`);
+      if (!init) throw new Error(`Watch state is absent at ${paths.statePath}; initialize it with the repository, since and seen arguments`);
       state = initialState(init);
       writeState(paths.statePath, state, options.rename ?? renameSync);
     }
@@ -297,7 +297,7 @@ export function openWatchState(root = process.cwd(), options = {}) {
     throw error;
   }
 }
-/** Convenience for injected discoveries and part B; the four discovery arguments are the public internal API. */
+/** Convenience for injected discoveries; the four discovery arguments are the public internal API. */
 export function enqueue(wanted, url, orderedPosition, payload, options = {}) {
   const session = openWatchState(options.root ?? process.cwd(), options);
   try { return session.enqueue(wanted, url, orderedPosition, payload); }
