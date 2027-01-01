@@ -8,11 +8,13 @@ The agent kit itself: a shared agent workflow that other projects install from g
 
 ## Commands and checks
 
-After the last edit, `npm test` (about a minute on Windows, more on a slow or busy machine: give it a timeout of 10 minutes), whatever was touched: it is the only check (no type check, lint or build). It warns over 60 s, and in CI fails over 120 s. One part alone: `node test/check-git.mjs`, `node test/check-browser.mjs`, `node test/check-project.mjs`, `node test/check-sync.mjs`, `node test/check-watch-state.mjs`, `node test/check-cleanup.mjs`, `node test/check-vibe.mjs` or `node test/check-time.mjs`.
+Map each affected file to its focused test: `test/check-git.mjs` for Git/gh rules, `test/check-browser.mjs` for browser rules, `test/check-project.mjs` for project/ownership guards, `test/check-sync.mjs` for sync, shared rules and generated Claude files, `test/check-watch-state.mjs` for watch state, `test/check-cleanup.mjs` for clean-up, `test/check-vibe.mjs` for Vibe rules and generated files, and `test/check-time.mjs` for full-suite timing. Run the corresponding `node test/<name>.mjs` command after the last edit.
+Before every commit, also run `node --check` on each edited JavaScript file, `node bin/agent-kit.mjs sync .` when generated files change, and `git diff --check`, then inspect `git status` and `git diff`. A full `npm test` before every commit is not required.
 
 ## Full check
 
-`npm test`, for every change; the lead's, never listed by a reviewer as not verified. A CI run stands in for the lead's own run: workflow `test.yml`, jobs `test (ubuntu-latest)` and `test (windows-latest)`, both.
+The merge gate is workflow `test.yml`, jobs `test (ubuntu-latest)` and `test (windows-latest)`, both successful on the exact final head, repeated after every final-head or base update. Pending jobs are awaited. Failed, timed-out, cancelled and dependency-skipped jobs return to the implementer, and no local run overrides them. Successful required exact-head CI remains merge-eligible through the normal human-review path.
+Missing, absent or unavailable CI, non-dependency skips, CI workflow/reusable-action changes and direct runner changes require an explicit PR and review-record warning, a graded Not verified item and `needs-human-review`; never claim a full check passed or silently merge. No local full-test fallback is required. Any optional local run is reported separately, never overrides failed CI, and never claims that the exact-head CI gate passed. "Workflow changes" means the CI workflow/repository-local reusable workflow or action, not `core/workflow.md`; a direct runner is a change to the package.json test script, `test/all.mjs` or `test/verdict.mjs`; a version-only package edit or ordinary check-file edit is not one. Until this project manually migrates its old project-owned sections, its stricter existing rule remains binding.
 
 ## Implementing
 

@@ -325,6 +325,8 @@ check(leadText.includes('the description refers to it as `#<n>`') && leadText.in
 const nextTask = sectionOf(leadText, '## The next task');
 const severalChanges = sectionOf(leadText, '## Several changes at once');
 const loopRules = sectionOf(leadText, '## Loop, for each change');
+const generalCheckRules = loopRules.split('8. **Full check.**')[1]?.split('   **A CI run as the full check.**')[0] ?? '';
+const ciCheckRules = loopRules.split('   **A CI run as the full check.**')[1]?.split('\n9. **Final head.**')[0] ?? '';
 const mergeWordRules = sectionOf(leadText, "## The user's comments and issues");
 const pullRequestRules = sectionOf(workflow, '## Pull requests');
 const mergingRules = sectionOf(workflow, '## Merging');
@@ -367,13 +369,13 @@ for (const [name, text, clauses] of [
 }
 check(!severalChanges.includes('changes that edit the same code or the same generated file'), 'shared files must not trigger blanket same-file serialization');
 check(['Agents may resolve textual conflicts', 'integration brief', 'semantic/source resolution', 'Regenerate generated files from the resolved sources', 'never hand-merge generated hunks', 'non-clean updates', 'fresh review', 'new bare `merge` word'].every((clause) => severalChanges.includes(clause)), 'the lead should distinguish textual and semantic/source conflicts and require fresh review');
-check(['merge-tree command alone is insufficient', 'preserves the pull request\'s own diff', 'integration-time `package.json` version or `CHANGELOG.md` edit', 'exact final head', 'earlier-head evidence does not count', 'every job named by the project file must succeed on that exact head'].every((clause) => loopRules.includes(clause)), 'the lead should require verified clean updates and exact-final-head checks');
+check(['merge-tree command alone is insufficient', 'preserves the pull request\'s own diff', 'integration-time `package.json` version or `CHANGELOG.md` edit', 'exact final head', 'earlier-head evidence does not count', 'every project-named job on that exact head'].every((clause) => loopRules.includes(clause)), 'the lead should require verified clean updates and exact-final-head checks');
 check(!loopRules.includes('a fix, or any commit that fails either check')
   && ['Non-fix changes that are not clean updates', 'Fixes are handled only under steps 5 and 9', '🔴 or 🟠 fixes and fixes for a failed clean-update check need a new record and fresh review', 'other 🟡 fixes follow step 5\'s exception and step 9'].every((clause) => loopRules.includes(clause)),
   'clean-update review must preserve the step-5 minor-fix exception');
-check(['--match-head-commit', '`--admin`'].every((clause) => loopRules.includes(clause)) && ['`merge` comment', 'new bare `merge` word', 'bare `merge` comment or chat path', 'step 8\'s full check', 'exact head being merged', 'every project-named CI job', 'repeated after any base update', 'otherwise return the PR to the loop and do not merge'].every((clause) => `${severalChanges}\n${mergeWordRules}`.includes(clause)), 'the lead should retain human-review, no-admin, bare-merge and exact-final-head merge safeguards');
+check(['--match-head-commit', '`--admin`'].every((clause) => loopRules.includes(clause)) && ['`merge` comment', 'new bare `merge` word', 'bare `merge` comment or chat path', 'step 8\'s full check', 'exact head being merged', 'every project-named CI job', 'repeated after every final-head or base update', 'no local run overrides them', 'Successful required exact-head CI remains merge-eligible through the normal human-review path'].every((clause) => `${severalChanges}\n${mergeWordRules}`.includes(clause)), 'the lead should retain human-review, no-admin, bare-merge and exact-final-head merge safeguards');
 check(['verified clean, conflict-free merges', 'no integration-time version/changelog edit', 'exclusive ownership by its loop', 'textual conflicts', 'semantic/source resolutions', 'Regenerate generated files from resolved sources', 'non-clean updates'].every((clause) => pullRequestRules.includes(clause)), 'the shared workflow should bind every role to the integration rules');
-check(['verified clean update', 'merge-tree command alone is insufficient', 'fresh review', 'new bare `merge` word', 'a `merge` comment on it, or in chat', 'exact head being merged', 'repeated after any base update', 'otherwise return the PR to the loop and do not merge'].every((clause) => mergingRules.includes(clause)), 'the shared workflow should narrow the prior-merge exception without weakening merge safeguards');
+check(['verified clean update', 'merge-tree command alone is insufficient', 'fresh review', 'new bare `merge` word', 'a `merge` comment on it, or in chat', 'exact head being merged', 'repeated after every final-head or base update', 'no local run overrides them', 'Successful required exact-head CI remains merge-eligible through the normal human-review path'].every((clause) => mergingRules.includes(clause)), 'the shared workflow should narrow the prior-merge exception without weakening merge safeguards');
 check(['- it changes, or may change', '- it touches the guardrails', '- there is doubt', '- a Mistral Vibe reviewer of the free set reviewed it', '- the project file names it'].every((clause) => humanReviewRules.includes(clause)), 'the shared workflow should retain its human-review list');
 const newIssuesText = leadText.split('## New issues\n')[1]?.split('\n## ')[0] ?? '';
 for (const rule of [
@@ -412,6 +414,10 @@ check(readmeText.includes(`Version ${version}`), 'README.md should record the pa
 check(readmeText.includes(worktreeRule), 'README.md should make project prohibitions override `.worktreeinclude`');
 check(changelogText.includes('Existing projects must review their `.worktreeinclude` lists and project file')
   && changelogText.includes('start a fresh `lead` after updating'), 'CHANGELOG.md should tell existing projects to review and start a fresh lead');
+check(changelogText.includes('manually review and migrate') && changelogText.includes('never overwrites that file')
+  && changelogText.includes('stricter existing rule') && changelogText.includes('fresh `lead`')
+  && leadText.includes('manually migrate') && leadText.includes('stricter existing rule'),
+  'update notes should require manual project-file migration, the stricter-rule transition and a fresh lead');
 check(readmeText.includes(`Version ${version} holds`) && readmeText.includes(issueLink) && readmeText.includes(pullRequestLink)
   && readmeText.includes(kitIssueLink) && readmeText.includes('repository owning')
   && readmeText.includes('legacy `Resume from issue #<n>` input remains accepted'), 'README.md should name the package version and document linked references');
@@ -592,24 +598,69 @@ const twin = folder('twin', { '.claude/agents/team/review.md': '---\nname: code-
 const doubled = run('sync', twin);
 check(doubled.status === 1 && doubled.stderr.includes('review.md is also an agent named "code-reviewer"'), `sync should report a namesake: ${doubled.stderr}`);
 
-// The limits of a CI run that stands in for the lead's full check: a permission, so none of them may be dropped.
-for (const limit of ['Only where the "Full check" section of the project file says that a CI run stands in for yours, and names the workflow and every job that has to pass',
-  'Only runs on the very commit you would have checked count',
-  '--commit <head>',
-  'It has passed when every job named has concluded `success` on that commit and none of them has failed there',
-  'A failed, missing or pending one does not count',
-  'A job that failed, timed out or was cancelled (a job stopped at its time limit can end as `cancelled`), or was skipped because a job it `needs` failed in one of these ways, is a failed one: it goes back to the implementer, and no run of your own overrides it',
-  'no run on that commit, or skipped for another reason, or absent',
-  'A pass does not count for a pull request that changes the workflow named, or a reusable workflow or action of the repository that it uses',
-  'For overlapping or generated changes, require the full check on the exact final head after the last integration edit',
-  'earlier-head evidence does not count',
-  'Where CI stands in, every job named by the project file must succeed on that exact head',
-  'For other verified clean updates, do not rerun it']) {
-  check(leadText.includes(limit), `the lead's CI full check should keep "${limit}"`);
+// Focused pre-commit checks replace the old mandatory local full suite; exact-head CI remains the gate.
+const implementerText = read(fresh, '.claude/agents/implementer.md');
+const projectTemplate = readFileSync(join(KIT, 'core/project.md'), 'utf8');
+const repoProjectFile = readFileSync(join(KIT, projectFile), 'utf8');
+for (const [name, text] of [['project template', projectTemplate], ['AGENTS.md', agentsText], ['repository project file', repoProjectFile]]) {
+  check(text.includes('A full `npm test` before every commit is not required'), `${name} should retain the approved pre-commit full-suite waiver`);
 }
-check(!loopRules.includes('Once passed, it is a passed full check as above: do not wait for the runs of later heads')
-  && ['for changes other than overlapping or generated changes, do not wait for the runs of later heads', 'every job named by the project file must succeed on the exact later/final head', 'including after a verified clean base merge'].every((clause) => loopRules.includes(clause)),
-  'later-head CI must not waive exact-final-head checks for overlapping or generated changes');
+for (const clause of ['focused tests', 'node --check', 'sync command', 'git diff --check', 'inspect `git status` and `git diff`']) {
+  check(implementerText.includes(clause) && projectTemplate.includes(clause), `focused pre-commit guidance should say "${clause}"`);
+}
+check(implementerText.includes(`project file's "Commands and checks"`) && implementerText.includes('stricter existing project rule remains binding') && implementerText.includes('manually migrates'),
+  'the shared implementer should defer to the project file and preserve an unmigrated stricter rule');
+check(!implementerText.includes('A full `npm test` before every commit is not required'),
+  'the shared implementer should not universally waive a stricter project rule');
+check(implementerText.includes('For unavailable or unvalidated CI only') && implementerText.includes('Successful required exact-head CI does not trigger that warning'),
+  'the implementer warning should be limited to unavailable or unvalidated CI');
+check(agentsText.includes('focused tests') && agentsText.includes('node --check') && agentsText.includes('node bin/agent-kit.mjs sync .') && agentsText.includes('git diff --check')
+  && agentsText.includes('add a case for any behaviour you add or change') && repoProjectFile.includes('node bin/agent-kit.mjs sync .'),
+  'AGENTS.md and the project file should require focused, syntax, sync, diff and regression checks before commits');
+for (const file of ['check-git.mjs', 'check-browser.mjs', 'check-project.mjs', 'check-sync.mjs', 'check-watch-state.mjs', 'check-cleanup.mjs', 'check-vibe.mjs', 'check-time.mjs']) {
+  check(repoProjectFile.includes(`test/${file}`), `the repository project file should map ${file} to a focused test`);
+}
+check(['test (ubuntu-latest)', 'test (windows-latest)'].every((job) => agentsText.includes(job) && repoProjectFile.includes(job) && readmeText.includes(job)),
+  'AGENTS.md, the project file and README.md should keep both exact-head CI jobs');
+for (const clause of ['one worktree at a time', 'A failure goes back to the implementer', 'One that failed or never ran still has to pass', 'For other verified clean updates, do not rerun it for a later head update', 'if the change is one that needs it', 'exact final head after the last integration edit']) {
+  check(generalCheckRules.includes(clause), `the base non-CI full-check rules should preserve "${clause}"`);
+}
+for (const clause of ['exact head', 'Only runs on the very commit you would have checked count', '--commit <head>', 'The jobs pass when every job named has concluded `success` on that commit and none has failed there', 'every project-named job remains mandatory on the exact final head', 'after every final-head, integration or base update', 'earlier-head evidence does not count', 'For CI, this exact-head check applies even to a verified clean update', 'an unavailable or unvalidated CI case triggers the warning', 'Conflict resolutions, integration-time version/changelog edits and other non-clean updates independently require fresh review', 'even with successful CI', 'fresh human merge decision']) {
+  check(ciCheckRules.includes(clause), `the CI full-check rules should say "${clause}"`);
+}
+check(ciCheckRules.includes('Conflict resolutions, integration-time version/changelog edits and other non-clean updates independently require fresh review and, where human review applies, a new record and a new bare merge word, even with successful CI'),
+  'successful CI must not remove fresh review for conflict or integration edits');
+check(projectTemplate.includes('which changes need it') && projectTemplate.includes('if the change is one that needs it') && projectTemplate.includes('every job named must succeed on the exact final head') && !projectTemplate.includes('documentation-only changes need not run a local suite'),
+  'the project template should preserve project-defined applicability without category-based exemptions or weakening exact-head CI');
+for (const [name, clauses] of Object.entries({
+  pending: ['Await pending jobs in the background', 'do not merge while one is pending'],
+  failed: ['failed, timed-out or cancelled', 'skipped because a job it `needs` failed', 'returns to the implementer', 'no local run overrides it'],
+  unavailable: ['Missing/absent/unavailable CI', 'no run on that commit', 'absent named job', 'non-dependency skip', 'skipped for another reason', 'CI workflow/reusable-action change', 'direct runner change', 'graded Not verified item', 'needs-human-review', 'no full-check-pass claim', 'do not silently agent-merge'],
+})) {
+  for (const clause of clauses) check(loopRules.includes(clause), `${name} CI rules should say "${clause}"`);
+}
+for (const clause of ['Pending jobs are awaited', 'Failed, timed-out, cancelled and dependency-skipped jobs return to the implementer, and no local run overrides them', 'Missing/absent/unavailable CI', 'non-dependency skips', 'CI workflow/reusable-action changes', 'direct runner changes', 'graded Not verified item', 'needs-human-review', 'no full-check-pass claim', 'no silent agent merge', 'leave the PR for that human review', 'Successful required exact-head CI remains merge-eligible through the normal human-review path', 'an unavailable or unvalidated CI case triggers the warning', 'Conflict resolutions, integration-time version/changelog edits and other non-clean updates independently require fresh review and, where human review applies, a new record and a new bare merge word, even with successful CI', 'fresh human merge decision']) {
+  check(mergingRules.includes(clause), `shared merge rules should say "${clause}"`);
+}
+for (const clause of ['not `core/workflow.md`', 'each project file defines what counts as a direct runner change']) {
+  check(loopRules.includes(clause) && mergingRules.includes(clause) && readmeText.includes(clause) && projectTemplate.includes(clause), `shared CI definitions should defer to the project file: "${clause}"`);
+}
+for (const path of ['package.json test script', '`test/all.mjs`', '`test/verdict.mjs`']) {
+  check(!loopRules.includes(path) && !mergingRules.includes(path) && !readmeText.includes(path) && !projectTemplate.includes(path), `shared text should not hard-code ${path}`);
+  check(repoProjectFile.includes(path), `the repository project file should retain ${path}`);
+}
+check(repoProjectFile.includes('version-only package edit'), 'the repository project file should retain the version-only exception');
+for (const clause of ['No local full-test fallback is required', 'Any optional local run is reported separately', 'never overrides failed CI', 'never claims that the exact-head CI gate passed']) {
+  check([loopRules, readmeText, projectTemplate, repoProjectFile, agentsText, changelogText, implementerText].every((text) => text.includes(clause)), `local-run wording should agree: "${clause}"`);
+}
+for (const old of ['run the full check yourself', 'do not wait for the runs of later heads', 'Once passed, it is a passed full check as above']) {
+  check(!leadText.includes(old) && !readmeText.includes(old), `old local-fallback/later-head policy should be removed: "${old}"`);
+}
+check(generalCheckRules.includes('For other verified clean updates, do not rerun it for a later head update')
+  && ciCheckRules.includes('Recheck every project-named job on that exact head after every final-head, integration or base update'),
+  'non-CI clean-update preservation and CI exact-head repetition should remain separately scoped');
+check(!readmeText.includes('instead of running a local full-suite fallback') && !changelogText.includes('with no local fallback'),
+  'README and CHANGELOG should not contradict the unified local-run wording');
 
 // A second run changes nothing, and clears what an older version left in the managed folder.
 const before = snapshot(fresh);

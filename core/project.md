@@ -10,11 +10,12 @@ What this project builds, in a sentence, and what the user decides themselves (d
 
 ## Commands and checks
 
-How to verify a change: type check, lint, tests, and which to run after touching which files.
+Map each affected file to its focused tests and run those after the last edit. Before every commit, also run `node --check` on each edited JavaScript file, the project's sync command when generated files change, and `git diff --check`; inspect `git status` and `git diff`. A full `npm test` before every commit is not required.
 
 ## Full check
 
-The command the lead runs on a finished pull request, and which changes need it. Reviewers leave it to the lead. A CI run on the pull request's head commit stands in for the lead's run only if this section says so, naming the workflow file and every job that has to pass.
+Name the final full gate here and which changes need it. A non-CI local full check runs only if the change is one that needs it. Where CI stands in, name its workflow and every required job; every job named must succeed on the exact final head, repeated after every final-head or base update. Await pending jobs. Failed, timed-out, cancelled and dependency-skipped jobs return to the implementer, and no local run overrides them. Successful required exact-head CI remains merge-eligible through the normal human-review path.
+Missing, absent or unavailable CI, non-dependency skips, CI workflow/reusable-action changes and direct runner changes require an explicit PR and review-record warning, a graded Not verified item and `needs-human-review`: no full-check-pass claim and no silent agent merge. "Workflow changes" means the CI workflow/repository-local reusable workflow or action, not `core/workflow.md`; each project file defines what counts as a direct runner change. No local full-test fallback is required. Any optional local run is reported separately, never overrides failed CI, and never claims that the exact-head CI gate passed.
 
 ## Implementing
 
