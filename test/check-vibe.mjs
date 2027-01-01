@@ -754,7 +754,6 @@ const resumeExamples = [
   'Resume from issue [#<new>](https://github.com/<owner>/<name>/issues/<new>)',
 ];
 const sharedSections = {
-  '## Kit updates': ['installed ref/version and lockfile provenance', 'five-item checklist evidence', "known upstream issue's local-impact outcome", 'already project-authorized branch/commit', 'never creates commits or merges on its own'],
   '## Terminal and chat references': [
     '[#<n>](https://github.com/<owner>/<name>/issues/<n>)',
     '[#<n>](https://github.com/<owner>/<name>/pull/<n>)',
@@ -840,13 +839,21 @@ const sharedSections = {
 };
 // But for what each tool words for itself: the script's command, what it reads and the compaction.
 const ownWords = (section) => section.split('\n').map((line) => (line.startsWith('**Measure your context**') ? line.slice(0, line.indexOf('`node '))
-  : line.startsWith('- From 200,000') ? line.slice(0, line.indexOf('offering a handover and')) : line)).join('\n').replaceAll('`claude --agent lead`', '`<lead command>`').replaceAll('`vibe --agent lead "Start."`', '`<lead command>`');
+  : line.startsWith('- From 200,000') ? line.slice(0, line.indexOf('offering a handover and')) : line)).join('\n');
 for (const [heading, clauses] of Object.entries(sharedSections)) {
   const vibeSection = wholeSection(led, heading);
   const claudeSection = wholeSection(theirLead, heading);
   check(vibeSection && claudeSection && ownWords(vibeSection) === ownWords(claudeSection)
     && clauses.every((clause) => vibeSection.includes(clause) && claudeSection.includes(clause)),
   `the Vibe lead's complete ${heading} section should equal Claude Code's and contain every shared clause`);
+}
+for (const [name, section, command, wrong] of [
+  ['Vibe', wholeSection(led, '## Kit updates'), 'vibe --agent lead "Start."', 'claude --agent lead'],
+  ['Claude', wholeSection(theirLead, '## Kit updates'), 'claude --agent lead', 'vibe --agent lead "Start."'],
+]) {
+  check(section?.includes(`\`${command}\``) && !section.includes(`\`${wrong}\``), `${name} Kit updates should use its own fresh-session command`);
+  for (const clause of ['installed ref/version and lockfile provenance', 'five-item checklist evidence', 'reviewed set of known issues relevant to the installed ref, applied diff or release notes', "lead/reviewer's record of how that set was established", 'If relevance cannot be established, the review remains Not verified/incomplete', 'This policy names no automation and grants no new write permission', "Only a separate automation explicitly named in a project user's separate authorization may open a sync PR and run checks", 'that authorization must name the exact already-pushed head produced through the existing lead/implementer flow', 'Only that named automation and head are excepted from the lead-only PR-opening rule', 'That automation never commits, pushes or merges', 'Commits and pushes remain with the authorized implementer', 'merges with the lead/main session', 'implementer, Vibe and guarded-tool prohibitions remain unchanged'])
+    check(section?.includes(clause), `${name} Kit updates should say "${clause}"`);
 }
 for (const [name, text] of [['Vibe', led], ['Claude', theirLead]]) {
   check(typeof text === 'string' && resumeExamples.every((example) => text.includes(example))
@@ -858,9 +865,9 @@ for (const [name, text] of [['Vibe', led], ['Claude', theirLead]]) {
     && text.includes('kit-owned references use `fnb-software/agent-kit`') && text.includes(kitIssueLink),
   `${name} lead should link kit-owned references in displayed update notes`);
 }
-for (const clause of ['applied configuration diff', 'instead of a feature-by-feature upstream implementation review', 'different-model, reviewer-count, exact-head CI and human-review requirements remain'])
+for (const clause of ['applied configuration diff', 'instead of a feature-by-feature upstream implementation review', 'record of how the reviewed known-issue set was established', 'different-model, reviewer-count, exact-head CI and human-review requirements remain'])
   check(led?.includes(clause) && theirLead.includes(clause), `both lead formats should retain the step-4 sync clause: "${clause}"`);
-for (const clause of ['applied configuration diff', 'already project-authorized branch/commit', 'never creates commits or merges on its own'])
+for (const clause of ['applied configuration diff', 'This policy names no automation and grants no new write permission', "Only a separate automation explicitly named in a project user's separate authorization may open a sync PR and run checks", 'that authorization must name the exact already-pushed head produced through the existing lead/implementer flow', 'Only that named automation and head are excepted from the lead-only PR-opening rule', 'That automation never commits, pushes or merges', 'Commits and pushes remain with the authorized implementer', 'merges with the lead/main session', 'implementer, Vibe and guarded-tool prohibitions remain unchanged'])
   check(led?.includes(clause) && theirLead.includes(clause) && readmeText.includes(clause), `both lead formats and README should carry the sync boundary: "${clause}"`);
 for (const clause of ['one worktree at a time', 'A failure goes back to the implementer', 'One that failed or never ran still has to pass', 'For other verified clean updates, do not rerun it for a later head update']) {
   check(led?.includes(clause) && theirLead.includes(clause), `both lead formats should preserve the base non-CI safeguard: "${clause}"`);
