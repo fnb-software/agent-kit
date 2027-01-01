@@ -9,6 +9,11 @@ To take any update: install `#main` by default, or `#v<version>` for a tagged up
 - **#83 part B — a new write to GitHub:** `node .claude/agent-screenshots.mjs <pull request> <image>...` lets the `lead` publish PNG, JPEG, GIF or WebP images (5 MiB each at most) from a worktree to `refs/screenshots/pr-<number>` of that open pull request, and prints the Markdown that embeds them. It commits and pushes as the app and only adds to the ref; `agent-gh.mjs` now also runs `git commit-tree` for it. The git guard refuses it to subagents. The clean-up deletes the ref three months after the pull request ends. No script can tell whether an image shows private data.
 - **Update:** install `#main` by default, or `#v0.32.0` once tagged; run `npx --no agent-kit sync`, review the diff and commit what it wrote, and start a fresh `lead` session.
 
+## 0.31.0
+
+- **#130 part B2:** both leads run the persistent watch (`core/watch-cli.mjs`) instead of a shell loop or `core/watch.mjs`, which is removed: an item is pending until the lead acknowledges it, so a restart no longer skips one. `adapters/vibe/watch.mjs <repo> <since> <seen>` still works, as the persistent watch.
+- **Update:** install `#main` by default, or `#v0.31.0` once tagged; run `npx --no agent-kit sync`, review the diff and commit what it wrote, and start a fresh `lead` session. A Claude Code `lead` already running keeps the old loop.
+
 ## 0.30.0
 
 - **#83 part A — the clean-up may delete more:** the clean-up the `lead` runs at start now also deletes, on `origin`, `refs/screenshots/pr-<number>` once that pull request of this repository has been merged or closed for three UTC calendar months. Images embedded from such a ref in the pull request's comments then no longer display. It does so only on the commit it checked, never on a fork or an `origin` that pushes elsewhere, and leaves other names and whatever it cannot read. Nothing in the kit creates these refs yet.

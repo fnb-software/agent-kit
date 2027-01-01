@@ -7,8 +7,8 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { homedir, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { watch } from '../core/watch.mjs';
 import { WORKERS } from '../core/compose.mjs';
+import { openWatchState } from '../core/watch-state.mjs';
 import { changed, close, inProcess } from './hooks.mjs';
 
 const BIN = fileURLToPath(new URL('../bin/agent-kit.mjs', import.meta.url));
@@ -478,12 +478,21 @@ for (const tool of beyond) {
   check((await as(here('lead', null), tool, {})) === null, `another main session keeps ${tool}`);
 }
 check((await spawns(here('lead', null), undefined)) === null, 'another main session may start a generic agent');
-const loop = ['git worktree add .claude/worktrees/three -b three', 'node .claude/agent-kit/adapters/vibe/watch.mjs o/r 1970-01-01T00:00:00Z 0',
+// The watch: the command the lead's text holds, and the resume and acknowledge commands it then prints.
+const START = 'node .claude/agent-kit/core/watch-cli.mjs --shell posix <repo> <since> <seen>';
+const watchState = folder('watch-state');
+const watching = openWatchState(project, { gitDir: watchState, shell: 'posix', cliPath: join(project, '.claude/agent-kit/core/watch-cli.mjs'),
+  initialize: { repository: 'o/r', since: '1970-01-01T00:00:00Z', seen: '0' } });
+const answered = 'https://github.com/o/r/issues/1#issuecomment-2';
+const printed = [watching.resumeCommand(), watching.ackCommand(answered)];
+watching.close();
+const loop = ['git worktree add .claude/worktrees/three -b three', START.replace('<repo> <since> <seen>', 'o/r 1970-01-01T00:00:00Z 0'),
+  'node .claude/agent-kit/adapters/vibe/watch.mjs o/r 1970-01-01T00:00:00Z 0', ...printed, 'node -e "process.kill(1234, 0)"',
   'node .claude/agent-kit/adapters/vibe/worktree-files.mjs .claude/worktrees/three',
   'node .claude/agent-kit/adapters/vibe/plan.mjs', 'node .claude/agent-kit/adapters/vibe/context.mjs',
   'git fetch', `${gh} gh pr merge 1 --squash`, `${gh} git commit -m x`, 'node .claude/agent-cleanup.mjs'];
 for (const command of loop) check((await sh(chief, command)) === null, `the lead's command should run: ${command} ${await sh(chief, command)}`);
-check((await as(chief, 'process.start', { command: loop[1] })) === null, 'the lead may start the watch');
+for (const command of [loop[1], ...printed]) check((await as(chief, 'process.start', { command })) === null, `the lead may start the watch: ${command}`);
 // What its instructions try first, to see that the guards run.
 // Both refusals start with "Blocked", the only answer the lead takes for a guard's.
 const tried = await sh(chief, 'git commit --dry-run');
@@ -515,27 +524,19 @@ check((await writes(chief, 'a.txt')) === null, 'a session that left the lead has
 
 // ---- The watch ---------------------------------------------------------------------------------------------------
 
-/** The watch with a `gh` that answers in turn from a list; an error in it is a failing call. */
-const watched = async (answers, args = {}) => {
-  const calls = [];
-  let pauses = 0;
-  const found = await watch({ repo: 'o/r', since: '2026-01-02T03:04:05Z', seen: '7', ...args,
-    gh: async (a) => { calls.push(a); const next = answers.shift(); if (next === undefined || next instanceof Error) throw next ?? new Error('no more'); return next; },
-    pause: async () => { if (++pauses > 9) throw new Error('paused too often'); } });
-  return { found, calls, pauses };
-};
-const quiet = await watched([new Error('offline'), 'me\n', '', '', new Error('502'), '2026 url\nplease\n', new Error('502'), '2026 url\nplease\n', '']);
-check(quiet.found === '2026 url\nplease' && quiet.pauses === 4, `the watch should wait, retry and end on a comment: ${JSON.stringify(quiet)}`);
-const asked = quiet.calls.at(-2);
-check(asked.includes('repos/o/r/issues/comments?since=2026-01-02T03:04:05Z&per_page=100') && asked.at(-1).includes('.user.login == "me"')
-  && asked.at(-1).includes('startswith("<!-- agent -->") | not') && asked.at(-1).includes('.created_at > "2026-01-02T03:04:05Z"'), `comments of the user, newer and unmarked: ${asked}`);
-check(quiet.calls.at(-1).at(-1).includes('.pull_request == null and .number > 7'), 'new issues of the user');
-check((await watched(['me', '', 'new issue #8: x\n'])).found === 'new issue #8: x', 'the watch should end on a new issue');
-for (const args of [{ repo: 'o' }, { repo: 'o/r?x' }, { since: '' }, { since: 'x" or true' }, { seen: '1)' }, { seen: undefined }]) {
-  check(await watched([], args).then(() => false, (error) => error.message.startsWith('usage')), `the watch should refuse ${JSON.stringify(args)}`);
-}
-const bad = spawnSync(process.execPath, [join(project, '.claude/agent-kit/adapters/vibe/watch.mjs')], { encoding: 'utf8' });
-check(bad.status === 1 && bad.stderr.includes('usage'), `the installed watch should run and say its usage: ${bad.stderr}`);
+// The command of the instructions before 0.31.0, as installed: it goes to the persistent watch, which has something
+// pending here and so calls no gh.
+const oldWatch = join(project, '.claude/agent-kit/adapters/vibe/watch.mjs');
+const bad = spawnSync(process.execPath, [oldWatch], { cwd: project, encoding: 'utf8' });
+check(bad.status === 1 && bad.stderr.includes('usage'), `the installed old watch should run and say its usage: ${bad.stderr}`);
+const forwarded = folder('forwarded');
+check(spawnSync('git', ['init', '--quiet'], { cwd: forwarded }).status === 0, 'the old watch fixture should be a Git repository');
+const held = openWatchState(forwarded, { initialize: { repository: 'o/r', since: '1970-01-01T00:00:00Z', seen: '0' } });
+held.enqueue('comment', answered, '2026-01-02T03:04:05Z', 'please');
+held.close();
+const ran = spawnSync(process.execPath, [oldWatch, 'o/r', '2026-01-02T03:04:05Z', '7'], { cwd: forwarded, encoding: 'utf8' });
+check(ran.status === 0 && ran.stdout.includes('run each Acknowledge command') && ran.stdout.includes('\nplease\n')
+  && ran.stdout.includes("'--shell' 'posix' '--resume'") && ran.stdout.includes(`Acknowledge ${answered}: `), `the old watch command should print what is pending and how to acknowledge it: ${ran.stdout}${ran.stderr}`);
 
 // ---- The plan ----------------------------------------------------------------------------------------------------
 
@@ -718,7 +719,7 @@ const [, led] = /\ninstructions = '''\n([\s\S]*)'''\n$/.exec(lead) ?? [];
 const worktreeRule = 'Binding project instructions and prohibitions override `.worktreeinclude`: protected files must not be listed, and listing a file does not authorize copying it. The copy command does not check project instructions or prohibitions; review the list before copying.';
 check(led?.includes(worktreeRule), 'the Vibe lead should make project prohibitions override `.worktreeinclude`');
 check(led && !led.includes("'''") && !/\{\{|\r/.test(lead), 'the lead: instructions, with no placeholder or CR left');
-for (const needed of ['git commit --dry-run', '.agent-kit-guard-check', 'git worktree add', 'node .claude/agent-kit/adapters/vibe/worktree-files.mjs .claude/worktrees/<short-name>', 'node .claude/agent-kit/adapters/vibe/watch.mjs <repo> <since> <seen>',
+for (const needed of ['git commit --dry-run', '.agent-kit-guard-check', 'git worktree add', 'node .claude/agent-kit/adapters/vibe/worktree-files.mjs .claude/worktrees/<short-name>', START, 'never merely because you read it', 'acknowledge every printed item and start it again at once', 'Never advance or edit the watch', '`watch-state:` error', 'process.kill(<pid>, 0)', 'process.start', 'Keep one watch only',
   'node .claude/agent-kit/adapters/vibe/plan.mjs', 'node .claude/agent-kit/adapters/vibe/context.mjs', 'Take the paid set only on an answer that starts with `paid`', 'take the free set and warn the user', 'every change they review: it needs a human review, never merge one without the user\'s `merge`',
   'A paid reviewer\'s verdict does not count for a change that a session on `mistral-5-0-flash` wrote any of', 'call `wait`', 'config_name', 'agents.send_message', 'needs a human review', 'vibe --agent lead', 'vibe --version', '.claude/ .vibe/',
   'kit-managed exploring agent is `explore`', 'enabled_tools = ["bash","git_bash","powershell","read_file","skill"]', 'disabled_tools = ["write_file","edit"]', 'skill.read',
@@ -726,7 +727,7 @@ for (const needed of ['git commit --dry-run', '.agent-kit-guard-check', 'git wor
   check(led?.includes(needed), `the Vibe lead should be told: ${needed}`);
 }
 check(!led?.includes('under `auto-approve` Vibe may bypass profile lists'), 'the Vibe lead should not claim that auto-approve overrides the explore profile');
-for (const claude of ['SendMessage', 'run_in_background', 'initialPrompt', 'isolation:', 'claude --version', 'Monitor', 'requiredMinimumVersion', 'In Claude Code\n', 'until ME=']) {
+for (const claude of ['SendMessage', 'run_in_background', 'initialPrompt', 'isolation:', 'claude --version', 'Monitor', 'requiredMinimumVersion', 'In Claude Code\n', 'until ME=', 'adapters/vibe/watch.mjs']) {
   check(!led?.includes(claude), `the Vibe lead should have nothing of Claude Code's alone: ${claude}`);
 }
 // The guards are tried first: in "On start", ahead of its steps, and again in a resumed session.

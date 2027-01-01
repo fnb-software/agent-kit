@@ -1,5 +1,5 @@
-// Part B1 of #130: polls GitHub into the watch outbox (watch-state.mjs), by the filter of watch.mjs, the current lead
-// watch, except that comments at exactly the cursor's time are read too. It only reads GitHub, with plain `gh`, and holds
+// Polls GitHub into the watch outbox (watch-state.mjs): the comments and open issues of the user's account that do not
+// start with the marker, comments at exactly the cursor's time included. It only reads GitHub, with plain `gh`, and holds
 // the state lock only while it reads or writes state.
 import { execFile } from 'node:child_process';
 import { openWatchState, WATCH_BUSY } from './watch-state.mjs';

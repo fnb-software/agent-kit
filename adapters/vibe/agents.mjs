@@ -43,17 +43,10 @@ const LEAD_VALUES = {
   compaction: 'a compaction (`vibe.compact_context`, which you call)',
   delegate: 'Give it a worktree (`git worktree add .claude/worktrees/<short-name> <short-name>`: Vibe gives a subagent none). Binding project instructions and prohibitions override `.worktreeinclude`: protected files must not be listed, and listing a file does not authorize copying it. The copy command does not check project instructions or prohibitions; review the list before copying. Copy into it the local files the project lists in `.worktreeinclude` (`node .claude/agent-kit/adapters/vibe/worktree-files.mjs .claude/worktrees/<short-name>`, after every `git worktree add`; if it fails, say so and go on), and delegate to `implementer` with the absolute path of that worktree in the brief.',
   guardFiles: 'instructions, `.claude/` or `.vibe/`', guardPaths: '.claude/ .vibe/',
-  watch: `**For as long as the session runs**, keep one watch running, as a background process. It covers the conversation comments of every issue and pull request and the issues the user opens, and ends when the user writes. Nothing watches between sessions.
+  watch: coreText('roles/lead-watch.md').trimEnd(),
+  watchRun: `Start it, and each \`Resume:\` command, with \`process.start\` (\`tools.process.start\` inside \`run_typescript\`), as a background process.
 
-Start it with \`process.start\` (\`tools.process.start\` inside \`run_typescript\`), with this command, the values in place of the three in angle brackets: the repository, the time of the newest comment you have read (\`1970-01-01T00:00:00Z\` if there is none) and the highest number of the open issues you have read (\`0\` if none):
-
-\`\`\`
-node .claude/agent-kit/adapters/vibe/watch.mjs <repo> <since> <seen>
-\`\`\`
-
-Then, **whenever you have nothing left to do but wait** (for an agent, for a long command, or for the user), call \`wait\` with \`timeout_ms\` 3600000, one hour, and nothing else in the same step. Do not end your turn: nothing wakes you after it, and what the watch finds would go unread. \`wait\` returns when the user types (what they typed is then in your context), when an agent or a background process ends, or at the timeout: then call it again. Never wait with \`sleep\`, in the shell or otherwise, and do not poll: what the user types reaches you in a \`wait\`.
-
-When the watch has ended, read what it printed with \`process.output\`, act on it, then start it again with \`<since>\` the last comment time printed and \`<seen>\` the highest issue number printed, each unchanged if none was; if it ended without printing a comment or an issue, start it again with the same ones, after reading why. Keep one watch only: \`process.list\` shows what runs. If background processes are not offered, tell the user that you cannot watch, and ask them to tell you when they have commented.`,
+**Whenever you have nothing left to do but wait** (for an agent, for a long command, or for the user), call \`wait\` with \`timeout_ms\` 3600000, one hour, and nothing else in the same step. Do not end your turn: nothing wakes you after it, and what the watch finds would go unread. \`wait\` returns when the user types (what they typed is then in your context), when an agent or a background process ends, or at the timeout: then call it again. Never wait with \`sleep\`, in the shell or otherwise, and do not poll: what the user types reaches you in a \`wait\`. Read what an ended watch printed with \`process.output\`. Keep one watch only: \`process.list\` shows what runs. If background processes are not offered, tell the user that you cannot watch, and ask them to tell you when they have commented.`,
 };
 const LEAD = `## In Mistral Vibe
 

@@ -5,6 +5,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, 
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { openWatchState } from '../core/watch-state.mjs';
 import { close, inProcess } from './hooks.mjs';
 
 const KIT = fileURLToPath(new URL('..', import.meta.url));
@@ -443,13 +444,34 @@ check(leadText.includes('run `node .claude/agent-screenshots.mjs <pull request n
   && workflow.includes('Nobody pushes to `refs/screenshots/` in any other way'), 'the lead should have the screenshot publisher that sync writes, and the rule on those refs');
 // The lead names its repository in what it reads and watches, and leaves alone what another project filed.
 check(!leadText.includes('repos/{owner}/{repo}'), "the lead's gh api paths should name the repository, not the folder's");
-for (const command of ['gh issue list -R <repo> --limit 1000', 'gh pr list -R <repo> --json', 'repos/$REPO/issues/comments', 'REPO=<repo>']) check(leadText.includes(command), `the lead should run "${command}"`);
+for (const command of ['gh issue list -R <repo> --limit 1000', 'gh pr list -R <repo> --json']) check(leadText.includes(command), `the lead should run "${command}"`);
 for (const listed of leadText.match(/`gh (issue|pr) list [^`]*`/g) ?? []) check(listed.includes('-R <repo>'), `the lead's lists should name the repository: ${listed}`);
 // An issue the user asked about stays in the state while it is worked on or waits for an answer.
 check(leadText.includes('any(.labels[]; .name == "queued" or .name == "in-progress" or .name == "needs-answer")'), 'the lead should keep reading an issue from another project that is queued, in progress or waiting for an answer');
 check(leadText.includes('<!-- agent-kit: filed from another project -->') && readFileSync(join(KIT, 'core/agent-gh.mjs'), 'utf8').includes("'<!-- agent-kit: filed from another project -->'"), 'the lead and the wrapper should use the same mark');
-const watch = /```bash\n(REPO=[\s\S]*?)```/.exec(leadText)?.[1] ?? '';
-for (const command of [watch, listTags]) check(command !== '' && (await hook(fresh, 'guard-project.mjs', command)).status === 0, `the own-project guard should let the lead's commands run: ${command}`);
+check(listTags !== '' && (await hook(fresh, 'guard-project.mjs', listTags)).status === 0, `the own-project guard should let the lead's commands run: ${listTags}`);
+// The watch: the start command of the lead's text, and the resume and acknowledge commands the installed one prints, which
+// has something pending here and so calls no gh.
+const start = 'node .claude/agent-kit/core/watch-cli.mjs --shell posix <repo> <since> <seen>';
+for (const needed of [start, 'never merely because you read it', 'acknowledge every printed item and start it again at once', 'Never advance or edit the watch', '`watch-state:` error']) {
+  check(leadText.includes(needed), `the lead should be told: ${needed}`);
+}
+check(!leadText.includes('until ME='), 'the lead should no longer run the shell loop');
+rmSync(statePath);
+const watching = openWatchState(stateProject, { initialize: { repository: 'o/r', since: '1970-01-01T00:00:00Z', seen: '0' } });
+watching.enqueue('comment', 'https://github.com/o/r/issues/1#issuecomment-2', '2026-01-02T03:04:05Z', 'please');
+watching.close();
+const first3 = start.replace('<repo> <since> <seen>', 'o/r 1970-01-01T00:00:00Z 0');
+const started = spawnSync(first3, { cwd: stateProject, shell: true, encoding: 'utf8' });
+const resume = /^Resume: (.*)$/m.exec(started.stdout ?? '')?.[1];
+const ack = /^Acknowledge \S+: (.*)$/m.exec(started.stdout ?? '')?.[1];
+check(started.status === 0 && resume && ack, `the start command should print the resume and acknowledge commands: ${started.stdout}${started.stderr}`);
+for (const command of [first3, resume, ack]) {
+  for (const guard of ['guard-git.mjs', 'guard-browser.mjs', 'guard-project.mjs']) {
+    const judged = await hook(stateProject, guard, command ?? '');
+    check(judged.status === 0, `${guard} should let the lead's watch run: ${command} ${judged.stderr}`);
+  }
+}
 check(read(fresh, projectFile).includes('\nStatus: not filled in.\n') && first.stdout.includes('needs a human review'), 'a new project file should say it is not filled in');
 check(JSON.parse(read(fresh, '.claude/settings.json')).worktree.baseRef === 'head', 'worktrees should start from HEAD by default');
 // A managed file is put back; the project file is the project's.

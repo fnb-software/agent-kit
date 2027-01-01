@@ -30,6 +30,7 @@ const VALUES = {
   compaction: '{{tool}}\'s `/compact`, which they type',
   delegate: 'Delegate to `implementer`, in a worktree of its own and in the background.',
   watch: core('roles/lead-watch.md').trimEnd(),
+  watchRun: 'It costs no tokens while it waits.',
   guardCheck: '',
   guardFiles: 'instructions or `{{toolDir}}`', guardPaths: '{{toolDir}}',
 };
