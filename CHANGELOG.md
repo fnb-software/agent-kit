@@ -4,6 +4,11 @@ For a project deciding whether to update: what changes for it and what it has to
 
 To take any update: install `#main` by default, or `#v<version>` for a tagged update when that tag exists; then run `npx --no agent-kit sync`, review the diff and commit what it wrote. A `lead` session started before keeps the old instructions.
 
+## 0.29.0
+
+- **#130 part B1:** `sync` also installs `core/watch-poll.mjs`. The standalone `watch-cli.mjs` now polls GitHub: its `<repo> <since> <seen>` and `--resume` forms wait until the user writes or opens an issue (comments and issues independently, every page of open issues) instead of returning at once; pending items are still replayed immediately. The lead's watch is unchanged until B2.
+- **Update:** install `#main` by default, or `#v0.29.0` once tagged; run `npx --no agent-kit sync`, review the diff and commit what it wrote, and start a fresh `lead` session.
+
 ## 0.28.0
 
 - **#157 — rules loosened narrowly:** local pre-commit verification now uses focused affected tests plus syntax, sync and diff checks instead of a mandatory full `npm test`; the exact-final-head `test (ubuntu-latest)` and `test (windows-latest)` CI jobs remain the merge gate. No local full-test fallback is required when CI is unavailable or cannot validate the change. Any optional local run is reported separately, never overrides failed CI, and never claims that the exact-head CI gate passed. Unavailable or unvalidated cases require an explicit warning, a graded Not verified item and human review. Existing projects must manually review and migrate their project-owned "Commands and checks" and "Full check" sections because `sync` never overwrites that file; until then the stricter existing rule remains binding. Start a fresh `lead` after updating (an existing lead keeps old instructions).
