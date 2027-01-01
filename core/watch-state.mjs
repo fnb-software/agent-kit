@@ -1,10 +1,11 @@
-// Part A of #130: a standalone, local watch outbox. It does not poll GitHub or change the lead's watch.
+// Part A of #130: a standalone, local watch outbox (watch-poll.mjs fills it). It does not change the lead's watch.
 // State and its lock live below the checkout's own Git directory; a linked worktree therefore has its own state.
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { closeSync, lstatSync, mkdirSync, openSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+export const WATCH_BUSY = 'WATCH_BUSY';
 const VERSION = 1;
 const KINDS = new Set(['comment', 'issue']);
 const SHELLS = new Set(['cmd', 'powershell', 'posix']);
@@ -135,7 +136,13 @@ function acquireLock(path) {
   let fd;
   try { fd = openSync(path, 'wx'); }
   catch (error) {
-    if (error.code === 'EEXIST') throw new Error(`Watch state lock ${path} is already held by ${lockOwner(path)}; refusing a second writer (stale locks are not stolen)`);
+    // Windows answers EPERM for a lock that another process is just removing.
+    if (error.code === 'EEXIST' || (error.code === 'EPERM' && process.platform === 'win32')) {
+      const busy = new Error(error.code === 'EEXIST'
+        ? `Watch state lock ${path} is already held by ${lockOwner(path)}; refusing a second writer (stale locks are not stolen)`
+        : `Cannot lock watch state ${path}: ${error.message} (the lock is being removed, or permission is missing)`);
+      throw Object.assign(busy, { code: WATCH_BUSY });
+    }
     throw new Error(`Cannot lock watch state ${path}: ${error.message}`);
   }
   const owner = { pid: process.pid, token: randomUUID() };

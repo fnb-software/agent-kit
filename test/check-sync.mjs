@@ -181,7 +181,7 @@ check(first.status === 0, `sync into an empty folder should pass: ${first.stderr
 allWired(JSON.parse(read(fresh, '.claude/settings.json')), 'fresh project');
 const { version } = JSON.parse(readFileSync(join(KIT, 'package.json'), 'utf8'));
 check(JSON.parse(read(fresh, '.claude/agent-kit/version.json')).version === version, 'the kit version should be recorded');
-for (const file of ['core/watch-cli.mjs', 'core/watch-state.mjs']) check(existsSync(join(fresh, '.claude/agent-kit', file)) && read(fresh, `.claude/agent-kit/${file}`) === readFileSync(join(KIT, file), 'utf8'), `${file} should be installed from common FILES`);
+for (const file of ['core/watch-cli.mjs', 'core/watch-poll.mjs', 'core/watch-state.mjs']) check(existsSync(join(fresh, '.claude/agent-kit', file)) && read(fresh, `.claude/agent-kit/${file}`) === readFileSync(join(KIT, file), 'utf8'), `${file} should be installed from common FILES`);
 const stateProject = folder('state-preservation');
 check(spawnSync('git', ['init', '--quiet'], { cwd: stateProject }).status === 0, 'the state-preservation fixture should be a Git repository');
 const stateGit = spawnSync('git', ['rev-parse', '--git-dir'], { cwd: stateProject, encoding: 'utf8' });
