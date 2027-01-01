@@ -72,7 +72,7 @@ function openPullRequest(repo, gh, number) {
  * `root`: the project's folder. `cwd`: what relative paths are read from. `args`: the pull request's number, then the
  * images. `repo`, `noRepo`, `noPush`, `gh`: as for `cleanup`. `commit(words)` runs `git commit-tree` with them and
  * `push(words)` runs `git push`, both as the app, and return `{ status, stdout, stderr }`. Returns the Markdown of each
- * image, or throws having published nothing.
+ * image, or throws having published nothing, unless the error says `unknown`: the push may then have gone through.
  */
 export function publish({ root, cwd, args, repo, noRepo = '', noPush = null, gh, commit, push }) {
   const [given = '', ...files] = args;
@@ -92,7 +92,7 @@ export function publish({ root, cwd, args, repo, noRepo = '', noPush = null, gh,
   if (old) {
     // The commit's objects, to build on it. The empty --refmap keeps any configured refspec from making a local ref.
     git(root, ['fetch', '--quiet', '--no-tags', '--no-recurse-submodules', '--no-write-fetch-head', '--refmap=', 'origin', ref]);
-    entries = git(root, ['ls-tree', '-z', old]);
+    entries = git(root, ['ls-tree', '--full-tree', '-z', old]); // all of it, wherever in the repository the project is
     const there = new Set(entries.toString().split('\0').filter(Boolean).map((e) => e.slice(e.indexOf('\t') + 1).toLowerCase()));
     const taken = batch.find((image) => there.has(image.name.toLowerCase()));
     if (taken) throw new Error(`${ref} already has an image named ${taken.name}`);
@@ -104,9 +104,11 @@ export function publish({ root, cwd, args, repo, noRepo = '', noPush = null, gh,
   if (made.status !== 0 || !/^[0-9a-f]{40,64}$/.test(sha)) throw new Error(`the commit could not be made: ${reason(made.stderr)}`);
   // The lease: only if origin still has what was read, or still nothing. The commit being its child, it is a fast-forward.
   const sent = push(['--porcelain', '--no-follow-tags', `--force-with-lease=${ref}:${old ?? ''}`, 'origin', `${sha}:${ref}`]);
-  if (sent.status !== 0) {
-    const refused = sent.stdout.split(/\r?\n/).find((line) => line.startsWith('!'))?.split('\t')[2];
-    throw new Error(`origin refused the push: ${refused ?? reason(sent.stderr)}. If ${ref} moved meanwhile, run it again`);
-  }
-  return batch.map(({ name }) => `![${name}](https://github.com/${repo}/blob/${sha}/${name}?raw=true)`);
+  const markdown = batch.map(({ name }) => `![${name}](https://github.com/${repo}/blob/${sha}/${name}?raw=true)`);
+  if (sent.status === 0) return markdown;
+  // Only a `!` line says origin did not take it, and not that of a report that never came.
+  const refused = sent.stdout.split(/\r?\n/).find((line) => line.startsWith('!') && !line.includes('[remote failure]'))?.split('\t')[2];
+  if (refused) throw new Error(`origin refused the push: ${refused}. If ${ref} moved meanwhile, run it again`);
+  throw Object.assign(new Error([`whether the images were published is unknown (${reason(sent.stderr)}). They were if \`git ls-remote origin ${ref}\` shows ${sha}, and their Markdown is then:`,
+    ...markdown].join('\n')), { unknown: true });
 }

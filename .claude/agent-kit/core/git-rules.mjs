@@ -334,7 +334,9 @@ function judgeWords(words, cmd, type, state, ps, asApp = false) {
   }
   if (program === 'git') return judgeGit(args, type, state, asApp);
   // A lead-only script writes to GitHub from inside, so it is refused by name. npm hands a script only what follows `--`.
-  if (type && (program === 'npm' || (['node', 'nodejs'].includes(program) && args.includes('--run')))) {
+  // A --run after the name of a script without a dry run is that script's, not node's.
+  const own = args.findIndex((a) => LEAD_ONLY.some((e) => e.noDryRun && name(a) === e.file));
+  if (type && (program === 'npm' || (['node', 'nodejs'].includes(program) && args.slice(0, own < 0 ? args.length : own).includes('--run')))) {
     const entry = LEAD_ONLY.find((e) => args.includes(e.npm));
     if (!entry) return null;
     const passed = args.includes('--') ? args.slice(args.indexOf('--') + 1) : [];

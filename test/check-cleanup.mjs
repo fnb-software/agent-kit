@@ -478,6 +478,26 @@ for (const [why, number, target] of [['moved', 7, stray], ['appeared', 13, stray
   check(said?.includes('origin refused the push') && said.includes('stale info') && onRef(ref) === target, `a ref that ${why} meanwhile should fail clearly and stay: ${said}`);
 }
 
+// A push whose result is unknown: it went through, but nothing says so.
+pub.lists.prs[14] = { number: 14, state: 'OPEN' };
+for (const [why, stdout] of [['a timeout', ''], ['no report from origin', '!\tx:refs/screenshots/pr-14\t[remote failure] (remote failed to report status)\n']]) {
+  git(pub.origin, 'update-ref', '-d', 'refs/screenshots/pr-14');
+  let thrown;
+  try { post(['14', 'shots/a.png'], { push: (words) => { pushFrom(pub.dir)(words); return { status: null, stdout, stderr: 'spawnSync node ETIMEDOUT' }; } }); } catch (error) { thrown = error; }
+  const sent = onRef('refs/screenshots/pr-14');
+  check(thrown?.unknown && sent && thrown.message.includes('is unknown') && !thrown.message.includes('refused') && thrown.message.includes(`shows ${sent}`) && thrown.message.includes(url(sent, 'a.png')),
+    `after ${why} the result should be said unknown, and how to tell: ${thrown?.message}`);
+}
+
+// A project in a folder of its repository keeps the ref's images, and sees their names.
+pub.lists.prs[15] = { number: 15, state: 'OPEN' };
+const inSub = { root: join(pub.dir, 'more') };
+post(['15', 'shots/a.png'], inSub);
+post(['15', 'more/f.png'], inSub);
+const again = denial(['15', 'shots/a.png'], inSub);
+check(again?.includes('already has an image named') && git(pub.origin, 'ls-tree', '--name-only', 'refs/screenshots/pr-15') === 'a.png\nf.png',
+  `a project in a subfolder should keep the earlier images and refuse their names: ${again}`);
+
 // The installed script, run like the clean-up's above: origin reads as GitHub's, and it commits and pushes through the wrapper.
 installed.lists.prs[5] = { number: 5, state: 'OPEN' };
 writeFileSync(lists, JSON.stringify(installed.lists));

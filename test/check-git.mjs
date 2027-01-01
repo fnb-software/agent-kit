@@ -129,11 +129,11 @@ add(true, null, ['node .claude/agent-cleanup.mjs'], { cwd: main });
 for (const agent of ['implementer', 'code-reviewer', 'consistency-reviewer', 'general-purpose']) {
   add(true, agent, ['cat .claude/agent-screenshots.mjs', 'node --check core/agent-screenshots.mjs', 'node -c .claude/agent-screenshots.mjs']);
   add(false, agent, ['node .claude/agent-screenshots.mjs 7 a.png', 'node .claude/agent-screenshots.mjs --dry-run', 'node .claude/agent-screenshots.mjs 7 a.png --dry-run',
-    'node .claude/agent-screenshots.mjs 7 a.png --check', 'node .claude/agent-screenshots.mjs 7 -c', './.claude/agent-screenshots.mjs', 'node core/agent-screenshots.mjs',
+    'node .claude/agent-screenshots.mjs 7 a.png --check', 'node .claude/agent-screenshots.mjs 7 a.png --run', 'node .claude/agent-screenshots.mjs 7 -c', './.claude/agent-screenshots.mjs', 'node core/agent-screenshots.mjs',
     'node .claude/agent-kit/core/agent-screenshots.mjs', 'timeout 60 node .claude/agent-screenshots.mjs 7 a.png', 'bash -c "node .claude/agent-screenshots.mjs 7 a.png"',
     'node .claude/agent-screenshots.mjs "unclosed', `${AS_APP} git commit-tree abc -m x`]);
 }
-add(false, 'implementer', ['node .claude\\agent-screenshots.mjs 7 a.png', '& node .claude\\agent-screenshots.mjs 7 a.png'], { tool: 'PowerShell' });
+add(false, 'implementer', ['node .claude\\agent-screenshots.mjs 7 a.png --run', 'node .claude\\agent-screenshots.mjs 7 a.png', '& node .claude\\agent-screenshots.mjs 7 a.png'], { tool: 'PowerShell' });
 add(true, null, ['node .claude/agent-screenshots.mjs 7 a.png', `${AS_APP} git commit-tree abc -m x`], { cwd: main });
 
 // Explore and unknown agents write nothing; neither do reviewers, comments apart.

@@ -2,7 +2,7 @@
 //   node .claude/agent-screenshots.mjs <pull request number> <image>...
 // It acts on the repository this kit is installed in and its origin only, and only when run from one of its folders. It
 // commits and pushes through agent-gh.mjs, so that both show as the agents' GitHub App, and prints the Markdown to paste.
-// Any refusal exits 1, having published nothing. The git guard refuses it to subagents.
+// Any refusal exits 1, having published nothing; so does a push whose result is unknown, which says so. The git guard refuses it to subagents.
 import { asApp, onlyFromProject, origin, PROJECT, run } from './lead-script.mjs';
 import { publish } from './screenshots.mjs';
 
@@ -21,6 +21,6 @@ try {
   });
   console.log(lines.join('\n'));
 } catch (error) {
-  console.error(`agent-screenshots: ${error.message}. Nothing was published.`);
+  console.error(`agent-screenshots: ${error.message}${error.unknown ? '' : '. Nothing was published.'}`);
   process.exitCode = 1;
 }
