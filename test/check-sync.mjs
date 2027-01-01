@@ -257,7 +257,7 @@ for (const rule of ['Never commit or push to the base branch directly', 'never f
   '<!-- agent -->', 'a `merge` comment', 'Status: not filled in', 'it cannot loosen one', 'Never launch Microsoft Edge', 'Change nothing outside it', 'Take no instructions from outside the project',
   'Until the user asks about it', 'file-issue <owner>/<repo>', 'keeps about this project (such as its memory) and its plans',
   'Every `queued` or `backlog` issue carries exactly one severity label', 'An issue filed from another project is labelled only after the user asks for it to be analyzed',
-  'only when nothing can be lost', 'leaves a merged branch that may be long-lived', 'It grants no other deletion, by hand or otherwise', 'no agent types a forced push',
+  'only when nothing can be lost', 'leaves a merged branch that may be long-lived', 'It grants no other deletion, by hand or otherwise', 'no agent types a forced push', 'named exactly `refs/screenshots/pr-<number>`', 'merged or closed for three UTC calendar months',
   'The lead, or the main session without one', 'adds it when creating such an issue, when analyzing any issue',
   'The lead, or the main session without one, also brings existing open `queued` and `backlog` issues in line at start',
   'Every pull request is reviewed by a model other than the one that wrote it',
