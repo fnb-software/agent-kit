@@ -6,7 +6,7 @@ import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { generateKeyPairSync } from 'node:crypto';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
-import { basename, delimiter, dirname, join } from 'node:path';
+import { basename, delimiter, dirname, join, relative } from 'node:path';
 import { configure, fileRefusal, refusal } from '../core/project-rules.mjs';
 import { fixture } from './fixture.mjs';
 import { inProcess } from './hooks.mjs';
@@ -38,6 +38,35 @@ const data = `~/.claude/projects/${slug}`;
 const cases = [];
 const add = (allowed, commands, extra = {}) => cases.push(...commands.map((command) => ({ allowed, command, ...extra })));
 const PS = { tool: 'PowerShell' };
+
+// A sync writes its target, so recognize only the valid forms of that command. Other unreadable paths still pass.
+const syncRuns = ['node bin/agent-kit.mjs sync', 'nodejs bin/agent-kit.mjs sync', 'npx agent-kit sync', 'npx --no agent-kit sync'];
+const outsideRelative = slashed(relative(project, OUT));
+for (const shell of [{}, PS]) {
+  add(true, [
+    ...syncRuns,
+    `${syncRuns[0]} . --overwrite`,
+    `${syncRuns[2]} "${here}"`,
+    `${syncRuns[3]} "${slashed(tree)}" --overwrite`,
+    `${syncRuns[1]} "${slashed(join(tmpdir(), 'sync target'))}"`,
+    `node bin/agent-kit.mjs sync "${data}/memory"`,
+    `cd "${here}"; ${syncRuns[0]}`,
+    `node other.mjs sync ${OUT}`,
+    `npx other sync ${OUT}`,
+  ], shell);
+  add(false, [
+    ...syncRuns.map((run) => `${run} ${OUT}`),
+    `${syncRuns[0]} "${OUT}/sync target"`,
+    `${syncRuns[1]} ${outsideRelative}`,
+    `${syncRuns[2]} ${OUT} --overwrite`,
+    `${syncRuns[3]} "$OUT"`,
+    `${syncRuns[0]} $(pwd)`,
+    `cd ${OUT}; ${syncRuns[0]}`,
+    `cd ${OUT}; ${syncRuns[3]}`,
+  ], shell);
+}
+add(false, ['node bin/agent-kit.mjs sync'], { cwd: null });
+add(true, ['node other.mjs sync'], { cwd: null });
 
 // Ordinary work, in the project and its worktrees.
 add(true, ['ls', 'npm test 2>&1 | tail -5', 'npm test > /dev/null 2>&1', 'rm -rf node_modules dist', 'rm -f *.log', 'mv a b', `cp ${OUT}/a .`, `cp -r ${OUT}/dir "${here}/copy"`,
@@ -183,6 +212,7 @@ await Promise.all(Array.from({ length: 6 }, async () => {
 symlinkSync(join(homedir()), join(project, 'link'), 'junction');
 check((await run({ tool: 'Write', path: join(project, 'link/agent-kit-check') })).code === 2, 'a write through a link out of the project should be blocked');
 check((await run({ command: 'rm link' })).code === 0, 'removing a link that leads out should pass');
+check((await run({ command: `node bin/agent-kit.mjs sync "${slashed(join(project, 'link'))}"` })).code === 2, 'a sync through a link out of the project should be blocked');
 rmSync(join(project, 'link'), { recursive: false, force: true });
 
 // Without the temporary folders, which hold everything above: the repository and its worktrees are what is inside.

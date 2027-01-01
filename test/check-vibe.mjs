@@ -290,6 +290,16 @@ const paidImpl = here('child-pi', 'lead');
 check((await sh(paidImpl, commit)) === null && (await writes(paidImpl, join(inner, 'a.txt'))) === null, `implementer-paid may commit and write in its worktree: ${await sh(paidImpl, commit)}`);
 check((await writes(paidImpl, 'a.txt'))?.includes('main working tree') && (await sh(paidImpl, 'echo x > a.txt'))?.includes('main working tree'), 'implementer-paid writes nothing in the main tree');
 check((await sh(paidImpl, 'git push origin main')) !== null && (await sh(paidImpl, 'node .claude/agent-gh.mjs gh pr merge 1')) !== null && (await sh(paidImpl, 'node .claude/agent-cleanup.mjs'))?.includes('run by the lead'), 'implementer-paid may not merge, push to the base or run the clean-up');
+for (const who of [impl, paidImpl]) {
+  check((await sh(who, 'node bin/agent-kit.mjs sync'))?.includes('main working tree'), `an implementer sync of the main tree should be refused: ${await sh(who, 'node bin/agent-kit.mjs sync')}`);
+  check((await sh(who, `node bin/agent-kit.mjs sync "${slashed(join(roles, '.git'))}"`))?.includes('main working tree'), 'an implementer sync of the common Git directory should be refused');
+  for (const command of [
+    `cd "${slashed(inner)}" && node bin/agent-kit.mjs sync`,
+    `node bin/agent-kit.mjs sync "${slashed(beside)}"`,
+    `npx --no agent-kit sync "${slashed(join(tmpdir(), 'sync target'))}"`,
+  ]) check((await sh(who, command)) === null, `an implementer sync in an allowed place should run: ${command} ${await sh(who, command)}`);
+  check((await sh(who, `node bin/agent-kit.mjs sync "${slashed(dirname(outside))}"`)) !== null, 'an implementer sync outside the project should be refused');
+}
 for (const role of ['code-reviewer', 'consistency-reviewer']) {
   const id = `child-${role}-paid`;
   await turn(id, `${role}-paid`, 'lead');
@@ -382,7 +392,7 @@ const record = recordOf('child-i');
 check(existsSync(record), `the record should be in the home folder: ${record}`);
 for (const [who, extra] of [['the main session', here('lead', null)], ['an implementer', impl]]) {
   check((await writes(extra, record))?.includes('guards record') && (await writes(extra, join(HOME, '.agent-kit/x'), 'file_system.edit')) !== null, `${who} should not write a record with the file tools`);
-  for (const command of [`echo x > "${slashed(record)}"`, 'rm -rf ~/.agent-kit', `cp a.txt "$HOME/.agent-kit/vibe-sessions/y.json"`]) {
+  for (const command of [`echo x > "${slashed(record)}"`, 'rm -rf ~/.agent-kit', `cp a.txt "$HOME/.agent-kit/vibe-sessions/y.json"`, `node bin/agent-kit.mjs sync "${slashed(join(HOME, '.agent-kit'))}"`]) {
     check((await sh(extra, command))?.includes('guards record'), `${who} should not write a record by the shell: ${command} ${(await sh(extra, command))}`);
   }
 }

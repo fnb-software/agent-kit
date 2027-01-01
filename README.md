@@ -1,6 +1,6 @@
 # agent-kit
 
-A shared agent workflow for projects, installed from git and synced into each one. Version 0.33.0 holds the four agent roles (`lead`, `implementer`, `code-reviewer`, `consistency-reviewer`), the rules they follow, the guard hooks, the GitHub App wrapper, a clean-up of leftover branches, folders and expired screenshot refs, and a screenshot publisher for pull requests, for Claude Code. A project may also run the workflow with [Mistral Vibe](#mistral-vibe).
+A shared agent workflow for projects, installed from git and synced into each one. Version 0.34.0 holds the four agent roles (`lead`, `implementer`, `code-reviewer`, `consistency-reviewer`), the rules they follow, the guard hooks, the GitHub App wrapper, a clean-up of leftover branches, folders and expired screenshot refs, and a screenshot publisher for pull requests, for Claude Code. A project may also run the workflow with [Mistral Vibe](#mistral-vibe).
 
 A change goes: the `lead` creates a branch and has `implementer` make it, opens the pull request, has one or two reviewers judge it, then merges it or leaves it for you. Run it with `claude --agent lead`. It needs `gh`, signed in to a GitHub repository.
 
@@ -334,6 +334,7 @@ Agents change nothing outside the project the session was started in, and take n
 
 - **Inside**: the repository's folder and its worktrees, temporary folders, and Claude Code's own data about this project (`~/.claude/projects/<this project>/`, such as its memory) and its plans (`~/.claude/plans/`). A Vibe session has neither of those two: only the repository, its worktrees and temporary folders. Anything else is outside, your home folder and `~/.claude/settings.json` included.
 - **Refused outside**: the file tools (Edit, Write, NotebookEdit); shell file commands and redirects whose paths can be read (`rm`, `mv`, `cp`, `>`, `Remove-Item`, `Set-Content` and the like), a path through a link included; git writes; `gh` writes to another repository; `git config --global`. A push or a `gh` write goes to the `origin` repository (or the one set with `gh repo set-default`) only, not to another remote such as a fork's `upstream`. Reading stays open.
+- **Sync targets**: recognizable `node`, `nodejs` and `npx` invocations of `agent-kit sync` are refused for targets outside those places, and for targets the guard cannot read. That unreadable-target refusal is specific to sync; unrelated unreadable commands still pass, and `sync` itself is unchanged.
 - **Issues elsewhere**: the one write in another repository is a new issue:
 
   ```sh

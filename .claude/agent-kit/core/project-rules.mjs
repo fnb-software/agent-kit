@@ -7,7 +7,8 @@
 // tree for a caller that works in a worktree (`worktreeOnly`), and scripts only the tool itself runs (`hookOnly`). The
 // same limits hold for these: what gets past below gets past them.
 // It reads the command text to catch mistakes, and refuses only what is clearly outside: a path or a repository it cannot
-// read passes. It is not a sandbox. Among what gets past: a script, an alias, a variable or a substitution holding a path
+// read passes. A recognized `agent-kit sync` is stricter: its target is refused when the guard cannot read it. It is not a
+// sandbox. Among what gets past: a script, an alias, a variable or a substitution holding a path
 // or a repository (only `~` and the home variables are read), a path given by a pipe or a file (`xargs rm`,
 // `... | Remove-Item`), a command it cannot read, file commands it does not know (`rsync`, `curl -o`, `wget`, `tar`,
 // `unzip`, `patch`, `perl -i`, .NET calls, output options of other programs), package managers and build tools pointed
@@ -433,6 +434,23 @@ const copy = (state) => ({ ...state, env: { ...state.env }, stack: [...state.sta
 /** The programs that run a script they are given. */
 const RUNNERS = ['node', 'nodejs', 'bun', 'deno', 'tsx', 'ts-node', 'npx'];
 
+/** The target of a recognizable, valid `agent-kit sync`; undefined for other commands and invalid CLI usage. */
+function syncTarget(program, args) {
+  let rest;
+  if (['node', 'nodejs'].includes(program) && /(^|[\\/])agent-kit\.mjs$/i.test(args[0] ?? '')) {
+    if (args[1] !== 'sync') return;
+    rest = args.slice(2);
+  } else if (program === 'npx') {
+    const at = args[0] === '--no' ? 1 : 0;
+    if (args[at] !== 'agent-kit' || args[at + 1] !== 'sync') return;
+    rest = args.slice(at + 2);
+  } else return;
+  if (!rest.length) return '.';
+  const [target, ...more] = rest;
+  if (!target || target.startsWith('-') || more.length > 1 || (more.length && more[0] !== '--overwrite')) return;
+  return target;
+}
+
 function judgeWords(words, cmd, state) {
   const { ps } = state;
   const env = { ...state.env };
@@ -473,6 +491,13 @@ function judgeWords(words, cmd, state) {
   if (HOOK_ONLY && !wrapped) {
     const named = (word) => HOOK_ONLY.test(word) || HOOK_ONLY.test(locate(word, state.dir, ps) ?? '');
     if (named(words[n]) || (RUNNERS.includes(program) && [...args, ...cmd.heredocs].some(named))) return `${words[n]} ${HOOK}`;
+  }
+  const sync = syncTarget(program, args);
+  if (sync !== undefined) {
+    const path = locate(sync, state.dir, ps);
+    if (path === null) return 'agent-kit sync: its target cannot be read';
+    const reason = barred(path, true, state.added);
+    return reason && `agent-kit sync: ${reason}`;
   }
   const script = program === WRAPPER ? n : ['node', 'nodejs'].includes(program) ? words.findIndex((w, i) => i > n && name(w) === WRAPPER) : -1;
   if (script >= 0) return ['git', 'gh'].includes(words[script + 1]) ? judgeWords(words.slice(script + 1), cmd, { ...state, env }) : null;
