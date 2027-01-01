@@ -4,6 +4,11 @@ For a project deciding whether to update: what changes for it and what it has to
 
 To take any update: install `#main` by default, or `#v<version>` for a tagged update when that tag exists; then run `npx --no agent-kit sync`, review the diff and commit what it wrote. A `lead` session started before keeps the old instructions.
 
+## 0.35.0
+
+- **#65 — honest Vibe guard-check failures:** when either guard trial does not start with `Blocked`, the Vibe lead now says the guards were not confirmed and reports the actual response or cause, including a timeout, missing Node or another guard-host failure, instead of guessing one of the four old configuration causes. The two-`Blocked` requirement and stop-without-tools rule are unchanged; no guard runtime behavior changes.
+- **Update:** install `#main` by default, or `#v0.35.0` once tagged; run `npx --no agent-kit sync`, review the diff and commit what it wrote. Start a fresh `lead` session.
+
 ## 0.34.0
 
 - **#151 — downstream sync review:** sync PRs review the applied configuration diff for provenance, project compatibility and local impact, rather than re-auditing the upstream implementation feature by feature. For the reviewed set of known issues relevant to the installed ref, applied diff or release notes, with the lead/reviewer's record of how that set was established, confirmed local impact blocks; confirmed no impact links the issue; unknown impact is Not verified and needs human review; if relevance cannot be established, the review remains Not verified/incomplete. This policy names no automation and grants no new write permission. Only a separate automation explicitly named in a project user's separate authorization may open a sync PR and run checks, and that authorization must name the exact already-pushed head produced through the existing lead/implementer flow. Only that named automation and head are excepted from the lead-only PR-opening rule. That automation never commits, pushes or merges. Commits and pushes remain with the authorized implementer, merges with the lead/main session, and implementer and guarded-tool prohibitions remain unchanged. Existing reviewer, exact-head CI and human-review rules remain. No launcher or runtime behavior changes.
