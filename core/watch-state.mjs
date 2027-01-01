@@ -138,7 +138,9 @@ function acquireLock(path) {
   catch (error) {
     // Windows answers EPERM for a lock that another process is just removing.
     if (error.code === 'EEXIST' || (error.code === 'EPERM' && process.platform === 'win32')) {
-      const busy = new Error(`Watch state lock ${path} is already held by ${lockOwner(path)}; refusing a second writer (stale locks are not stolen)`);
+      const busy = new Error(error.code === 'EEXIST'
+        ? `Watch state lock ${path} is already held by ${lockOwner(path)}; refusing a second writer (stale locks are not stolen)`
+        : `Cannot lock watch state ${path}: ${error.message} (the lock is being removed, or permission is missing)`);
       throw Object.assign(busy, { code: WATCH_BUSY });
     }
     throw new Error(`Cannot lock watch state ${path}: ${error.message}`);

@@ -6,7 +6,7 @@ To take any update: install `#main` by default, or `#v<version>` for a tagged up
 
 ## 0.29.0
 
-- **#130 part B1:** `sync` also installs `core/watch-poll.mjs`. The standalone `watch-cli.mjs` now polls GitHub: its `<repo> <since> <seen>` and `--resume` forms wait until the user writes or opens an issue (comments and issues independently, every page of open issues) instead of returning at once; pending items are still replayed immediately. The lead's watch is unchanged until B2.
+- **#130 part B1:** `sync` also installs `core/watch-poll.mjs`. The standalone `watch-cli.mjs` now polls GitHub: its `<repo> <since> <seen>` and `--resume` forms wait until the user writes or opens an issue (comments and issues independently, every page of open issues) instead of returning at once; pending items are replayed immediately. The lead's watch is unchanged until B2.
 - **Update:** install `#main` by default, or `#v0.29.0` once tagged; run `npx --no agent-kit sync`, review the diff and commit what it wrote, and start a fresh `lead` session.
 
 ## 0.28.0

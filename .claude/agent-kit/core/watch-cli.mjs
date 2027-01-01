@@ -1,28 +1,15 @@
 #!/usr/bin/env node
 // The standalone watch command (#130), not yet the lead's: the legacy arguments (which only initialize an absent state)
 // and --resume wait until there is something to deliver; --ack acknowledges one item and does not call GitHub.
-import { execFile } from 'node:child_process';
 import { setTimeout } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
-import { waitForItems } from './watch-poll.mjs';
-import { openWatchState, validateLegacy } from './watch-state.mjs';
+import { ghRunner, openWhenFree, waitForItems } from './watch-poll.mjs';
+import { validateLegacy } from './watch-state.mjs';
 const args = process.argv.slice(2);
 const cliPath = fileURLToPath(import.meta.url);
 let shell = process.platform === 'win32' ? 'cmd' : 'posix';
 let session;
-const gh = (command) => new Promise((done, failed) => {
-  // The timeout makes a `gh` that hangs a failure, which does not hold up the other category for good.
-  execFile('gh', command, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, timeout: 120_000 }, (error, stdout, stderr) => {
-    process.stderr.write(stderr);
-    if (error) failed(error);
-    else done(stdout);
-  });
-});
-const printCommands = () => {
-  console.log(`Resume: ${session.resumeCommand()}`);
-  for (const entry of session.replay()) console.log(`Acknowledge ${entry.url}: ${session.ackCommand(entry.url)}`);
-};
-const payload = (value) => console.log(typeof value === 'string' ? value : JSON.stringify(value));
+const pause = (ms = 60_000) => setTimeout(ms);
 try {
   if (args[0] === '--shell') {
     if (args.length < 2 || !['cmd', 'powershell', 'posix'].includes(args[1])) throw new Error('usage: --shell <cmd|powershell|posix>');
@@ -37,13 +24,17 @@ try {
     initialize = { repository: valid.repository, since: valid.since, seen: valid.seen };
   } else if (args.length !== 1 || args[0] !== '--resume') throw new Error('usage: watch-cli.mjs [--shell <cmd|powershell|posix>] <owner>/<name> <since> <seen> | --resume | --ack <exact-html_url>');
   if (acknowledgement !== null) {
-    session = openWatchState(process.cwd(), { cliPath, shell });
+    session = await openWhenFree(process.cwd(), { cliPath, shell }, pause);
     session.acknowledge(acknowledgement);
-  } else {
-    session = await waitForItems({ initialize, cliPath, shell, gh, pause: (ms = 60_000) => setTimeout(ms) });
-    for (const entry of session.replay()) payload(entry.payload);
-  }
-  printCommands();
+  } else session = await waitForItems({ initialize, cliPath, shell, gh: ghRunner(), pause });
+  const pending = session.replay();
+  const lines = acknowledgement !== null ? []
+    : pending.map((entry) => typeof entry.payload === 'string' ? entry.payload : JSON.stringify(entry.payload));
+  lines.push(`Resume: ${session.resumeCommand()}`);
+  for (const entry of pending) lines.push(`Acknowledge ${entry.url}: ${session.ackCommand(entry.url)}`);
+  // Released before printing, which waits for whoever reads it.
+  session.close();
+  for (const line of lines) console.log(line);
 } catch (error) {
   console.error(`watch-state: ${error.message}`);
   process.exitCode = 1;

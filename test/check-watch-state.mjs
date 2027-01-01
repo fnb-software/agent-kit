@@ -1,11 +1,11 @@
 // Focused watch checks: injected discoveries, durable cursors, commands, locks, fail-closed files and polling.
 import assert from 'node:assert/strict';
-import { spawn, spawnSync } from 'node:child_process';
+import { execFile, spawn, spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { waitForItems } from '../core/watch-poll.mjs';
+import { ghRunner, waitForItems } from '../core/watch-poll.mjs';
 import { openWatchState, resolveGitDir, statePaths, validateLegacy } from '../core/watch-state.mjs';
 const KIT = fileURLToPath(new URL('..', import.meta.url));
 const CLI = join(KIT, 'core/watch-cli.mjs');
@@ -285,7 +285,9 @@ try {
   github.issues = [opened(5, { body: '<!-- agent -->' }), opened(6, { pull_request: {} })];
   assert.deepEqual(await wait(), [text('A', 1)]);
   // Unacknowledged items are delivered again, even without GitHub, and acknowledged ones are not.
-  assert.deepEqual(await wait({ gh: () => assert.fail('pending items need no gh') }), [text('A', 1)]);
+  let unwanted = 0;
+  assert.deepEqual(await wait({ gh: async () => { unwanted++; return ''; } }), [text('A', 1)]);
+  assert.equal(unwanted, 0, 'pending items need no gh');
   acknowledge(url('A'));
   assert.equal(stateOf(polled).cursors.comment, at(1));
   assert.equal(await wait({ during: noLock }), null);
@@ -324,15 +326,45 @@ try {
   let acknowledged = null;
   assert.equal(await wait({ during: () => { acknowledged ??= run(polled, ['--ack', url('during')]); } }), null);
   ok(acknowledged);
+  // One category hanging does not hold up the other, and its `gh` is stopped, in both orderings.
+  for (const [hanging, found, expected] of [['issues', { comments: [comment('prompt', 6)] }, text('prompt', 6)],
+    ['comments', { issues: [opened(300)] }, 'new issue #300: T300']]) {
+    Object.assign(github, { comments: [], issues: [] }, found);
+    let signal;
+    const gh = (args, given) => (args[1] !== 'user' && args[2].includes('/issues/comments?') === (hanging === 'comments')
+      ? new Promise((_, failed) => { signal = given; given.addEventListener('abort', () => failed(new Error('stopped'))); }) : answer(args));
+    assert.deepEqual(await wait({ gh }), [expected]);
+    assert.equal(signal.aborted, true);
+    acknowledge(...pendingUrls());
+  }
+  github.issues = [];
+  // A `gh` that fails without a word is reported; a stopped one is not, and its process ends.
+  const reports = [];
+  const report = (said) => reports.push(said);
+  await assert.rejects(ghRunner((program, args, options, done) => done(new Error('spawn gh ENOENT'), '', ''), report)([]));
+  await assert.rejects(ghRunner((program, args, options, done) => done(Object.assign(new Error(), { killed: true }), '', ''), report)([]));
+  assert.match(reports.join(''), /spawn gh ENOENT[^]*timed out/);
+  const stop = new AbortController();
+  let child;
+  const hung = ghRunner((program, args, options, done) => { child = execFile(process.execPath, ['-e', 'setTimeout(() => {}, 60000)'], options, done); },
+    () => assert.fail('a stopped gh is not reported'))([], stop.signal);
+  const ended = new Promise((done) => child.on('exit', done));
+  stop.abort();
+  await assert.rejects(hung);
+  await ended;
   // A lock that is briefly busy is tried again; one that stays busy is reported.
   github.comments = [comment('after', 6)];
   let holder = open(polled);
   assert.deepEqual(await wait({ during: () => holder.close() }), [text('after', 6)]);
   holder = open(polled);
   await assert.rejects(wait({ turns: 9 }), /already held/);
+  // --ack tries a busy lock again as the watch does: two half-second pauses before it gives up.
+  const started = Date.now();
+  done = run(polled, ['--ack', url('after')]); bad(done); assert.match(done.stderr, /already held/);
+  assert.ok(Date.now() - started >= 900);
   holder.close();
   // The command itself, with a `gh` on PATH (Windows would pass over a script for the real gh.exe): the comments are
-  // delivered, and the issues, whose `gh` fails after some output, are not.
+  // delivered and it exits, without the issues, whose `gh` hangs after some output.
   if (process.platform !== 'win32') {
     const command = repo('command');
     const bin = join(root, 'polling bin');
@@ -341,7 +373,7 @@ try {
 case "$*" in
   *"api user"*) echo me ;;
   *issues/comments*) echo '${JSON.stringify(comment('cli', 1))}' ;;
-  *) echo '${JSON.stringify(opened(3))}'; exit 1 ;;
+  *) echo '${JSON.stringify(opened(3))}'; exec sleep 60 ;;
 esac
 `, { mode: 0o755 });
     done = spawnSync(process.execPath, [CLI, 'o/r', SINCE, '0'], { cwd: command, encoding: 'utf8', timeout: 30_000,
