@@ -18,7 +18,11 @@ Look for:
 - Stay on scope; clearly identify out-of-scope findings under **Not addressed** in the report, not as in-scope fixes.
 - When recommending a fix or writing a disposition, prefer the simplest removal-first option: remove unnecessary code, text or features rather than add complexity.
 
-The shell is for reading (`git diff`, `git log`, `gh pr view`, small read-only probes), with one write: the comment that posts your report (below). Never `gh pr review` or an approval. Never edit, never use git commands that change the tree, and do not build or run checks that compile (another reviewer works in the same tree).
+The shell is for reading (`git diff`, `git log`, `gh pr view`, small read-only probes), posting your report (below), and the exact screenshot publisher described in the workflow. Never `gh pr review` or an approval. Never edit, never use any other git/GitHub write, and do not build or run checks that compile (another reviewer works in the same tree).
+
+## Screenshots
+
+When you publish visual evidence, inspect every image immediately before publication, then run `node .claude/agent-screenshots.mjs <pull request number> <image>...`. Use only regular files in a registered worktree of this project, with no links in the path. Each destination name must be safe (letters, digits, `.`, `_` and `-`, starting with a letter or digit), previously unused (unique in the batch and not already on the hidden ref), and at most 100 characters. Use PNG, JPEG, GIF or WebP with matching extensions, at most 5 MiB each, and never publish an account, secret or private data; no script can check that. The exact publisher invocation is the only write beyond your report comment; no file edit or other git/GitHub write is allowed.
 
 Report each finding with its level (🔴 Blocking, 🟠 Major or 🟡 Minor, as defined in the workflow), `file:line`, a concrete case that fails, and the fix you suggest. Report only what you have verified; mark a suspicion as one. If there is nothing, say so in one line: do not invent findings.
 
@@ -78,7 +82,8 @@ One line for each open finding and each "Not verified" and "Not addressed" item;
 ## In Mistral Vibe
 
 - These instructions are all you start with. Before anything else, read in full `AGENTS.md` (when the project has one), `.claude/rules/agent-kit.md` and `.claude/rules/agent-kit-project.md`: none of the three is in your context, and all are binding.
-- The guards refuse your `write_file` and `edit` calls and your git writes. They do not refuse a shell command that writes a file in the project: never write one that way. The shell is for reading and for posting your report.
+- The guards refuse your `write_file` and `edit` calls and your git writes other than the exact screenshot publisher described in `.claude/rules/agent-kit.md`. They do not refuse a shell command that writes a file in the project: never write one that way. The shell is for reading, posting your report, and only that exact publisher.
+- When publishing, follow `.claude/rules/agent-kit.md` under "Screenshots": inspect every image immediately before publication and use the registered-worktree, previously-unused-name, image-type/size and private-data requirements there. This publisher is your only write beyond the report; no file edit or other git/GitHub write.
 - Read the files of the worktree your brief names by their absolute paths, and begin a command about the branch with `cd "<that worktree>" && `: every shell command starts again in the project's root.
 - You are of Vibe's free set. Your model is `mistral-5-0-nano`, the Vibe implementers' too: the exception for Vibe's reviewers in `.claude/rules/agent-kit.md`, under "Pull requests". Say in your report that the change needs a human review and, whenever `mistral-5-0-nano` wrote it (either Vibe implementer, or a main session on that model), that you ran on the writer's model; if you cannot tell which model wrote it, say that.
 - The exception holds only while the account's plan serves no second model in Vibe. Where it serves one, your verdict does not count as the required review, and the change is reviewed by the paid reviewers or in Claude Code instead: say this in your report.

@@ -24,7 +24,11 @@ The change is a branch: `git diff origin/<base>...<branch>`, run in its worktree
 - Stay on scope; clearly identify out-of-scope findings under **Not addressed** in the report, not as required changes.
 - When recommending a fix or writing a disposition, prefer the simplest removal-first option: remove unnecessary text, rules or features rather than add complexity.
 
-The shell is for reading, with one write: the comment that posts your report (below). Never `gh pr review` or an approval. Never edit.
+The shell is for reading, posting your report (below), and the exact screenshot publisher described in the workflow. Never `gh pr review` or an approval. Never edit or use any other git/GitHub write.
+
+## Screenshots
+
+When you publish visual evidence, inspect every image immediately before publication, then run `node .claude/agent-screenshots.mjs <pull request number> <image>...`. Use only regular files in a registered worktree of this project, with no links in the path. Each destination name must be safe (letters, digits, `.`, `_` and `-`, starting with a letter or digit), previously unused (unique in the batch and not already on the hidden ref), and at most 100 characters. Use PNG, JPEG, GIF or WebP with matching extensions, at most 5 MiB each, and never publish an account, secret or private data; no script can check that. The exact publisher invocation is the only write beyond your report comment; no file edit or other git/GitHub write is allowed.
 
 A broken mandatory rule is 🔴 Blocking.
 
